@@ -1,6 +1,6 @@
 # Story — Monthly goals (S2)
 
-> **Status:** Ready for user review (rev. 4, 2026-12-26). [Spec](spec-s2-goals.md) approved in round 2, score 4.8. Story analysis: GO in round 2; rev. 3 applies its two LOW findings and rev. 4 aligns the wording of D14 with the spec
+> **Status:** Implemented (2026-12-26), pending the user's manual test. Rev. 5. Approved by the user with one change: sellers have no access to Settings (D22). [Spec](spec-s2-goals.md) approved in round 2, score 4.8, then updated with D22. Story analysis: GO in round 2; rev. 3 applies its two LOW findings and rev. 4 aligns the wording of D14 with the spec
 > **Branch:** `feat/s2-goals` (created during planning, at the user's request)
 > **Original request:** "S2 — Goals. Owner/manager sets a monthly company goal and per-seller goals. Acceptance: one goal per seller per month (unique constraint); editing a goal writes to `audit_log`." (`docs/PROJECT_BRIEF.md` §6)
 > **Working rule:** the agent applies migrations to the local Supabase only; remote databases are the user's job; no commit without an explicit request.
@@ -27,7 +27,7 @@ Goals are money for a calendar month, so each organization also gets a currency 
 
 **Server** (`src/server/organizations/`)
 
-- `requireOrganization` returns `id`, `name` and `role`, and renders the 404 page for non-members (`service.ts:26-30`). It reads the fields selected in `listMyOrganizations` (`service.ts:15`), so settings can come from the same query.
+- `requireOrganization` returns `id`, `name` and `role`, and renders the 404 page for non-members (`service.ts:26-30`). It reads the fields selected in `listMyOrganizations` (`service.ts:15`), so the currency can come from the same query (the time zone cannot, see D22).
 - `createOrganizationSchema` validates only the two names (`schema.ts:12-15`).
 - `parseForm` turns a Zod failure into field errors for the form (`src/server/form.ts:8-22`).
 
@@ -50,9 +50,10 @@ Goals are money for a calendar month, so each organization also gets a currency 
 
 | Action | Owner | Manager | Seller | Non-member |
 | --- | --- | --- | --- | --- |
-| See goals and settings | yes | yes | yes, read-only | 404 |
+| See goals | yes | yes | yes, read-only | 404 |
+| Open Settings and read the time zone | yes | yes | 404 | 404 |
 | Set, change or remove a goal | yes | yes | no | 404 |
-| Change currency and time zone | yes | yes | no | 404 |
+| Change currency and time zone | yes | yes | 404 | 404 |
 | Read `audit_log` through the API | yes | yes | no | no |
 
 ## 3. Decisions
@@ -80,7 +81,7 @@ Goals are money for a calendar month, so each organization also gets a currency 
 | D19 | Organizations created before this story get USD and UTC, which they can change in Settings. The new columns keep no default. | Existing rows need a value. Without a default, a forgotten value fails instead of silently becoming USD. | technical proposal |
 | D20 | The page opens on the organization's current month and can move to any other month. | There is no limit to how far ahead goals can be set, since none was requested. The page address accepts months from 2000 to 2099; anything else opens the current month. | technical proposal |
 | D21 | UTC is always offered and accepted as a time zone, and Settings always shows the stored one. | Node.js leaves UTC out of its own list, so a form built only from that list could replace the stored zone without anyone noticing. | technical proposal |
-| D22 | Sellers can open Settings, read-only. | They already see amounts in that currency and months in that time zone. | technical proposal |
+| D22 | Sellers have no access to Settings, on the page or through the API. They get the 404 page and no link to it, and the API refuses to give them the time zone. The currency stays readable, because it is part of every amount they see. | The user's choice. | user, 2026-12-26 |
 | D23 | Amounts are typed with a point for decimals and no thousands separator (`50000.00`), and shown in the US English format (`$50,000.00`, `R$50,000.00`, `€50,000.00`). A comma is refused with a message that shows the expected format. | The interface is in English. Refusing commas avoids reading `50,000` as 50. | technical proposal |
 | D24 | Switching organizations keeps opening Members, as today. | Not requested; Members is still the landing page. | technical proposal |
 | D25 | When creating an organization, the currency starts empty ("Choose a currency") and must be chosen. The time zone starts with the browser's, when it is in the list, and empty otherwise. | The currency locks at the first goal, so nobody should get one without noticing. The browser's time zone is almost always the right one, and it stays visible. | technical proposal |
@@ -97,30 +98,59 @@ Goals are money for a calendar month, so each organization also gets a currency 
 - [ ] **AC8** A seller sees every goal of their organization and has no way to change one, on the page or through the API.
 - [ ] **AC9** An amount that is zero, negative, not a number, too large, or has a comma or more than two decimals shows a readable error and changes nothing. The database also refuses invalid amounts sent through the API, and does not round extra decimals.
 - [ ] **AC10** Creating an organization requires one of the three currencies and a valid time zone, on the page and through the API. UTC is accepted. The form never picks a currency by itself, and suggests the browser's time zone.
-- [ ] **AC11** An owner or manager can change the time zone at any time, and the currency only while there are no goals. Each change is recorded with the old and new values. Saving only one setting never changes the other. A seller sees both settings and cannot change either.
+- [ ] **AC11** An owner or manager can change the time zone at any time, and the currency only while there are no goals. Each change is recorded with the old and new values. Saving only one setting never changes the other. A seller gets the 404 page in Settings, and cannot read the time zone or change either setting through the API.
 - [ ] **AC12** A member of organization A cannot read or write goals, settings or audit entries of organization B. Signed-out visitors cannot either. Through the API, an organization that does not exist and one the user does not belong to give the same error. The automated isolation test covers both new tables.
 - [ ] **AC13** No client can add, change or delete `audit_log` entries directly, and sellers cannot read them. Owners and managers can read those of their own organization through the API.
-- [ ] **AC14** The header links to Goals, Members and Settings for every role, and the new pages work on mobile and desktop.
+- [ ] **AC14** The header links to Goals and Members for every role, and to Settings only for owners and managers, and the new pages work on mobile and desktop.
 - [ ] **AC15** The seed has goals for both demo organizations, and running the generator twice gives the same file.
 - [ ] **AC16** Lint, typecheck, Vitest and pgTAP tests are green, with new tests covering AC2 to AC13 and AC17.
 - [ ] **AC17** The goals page opens on the current month of the organization's time zone, and the user can move to the previous and next months, including past ones.
 
 ## 5. Tasks
 
-- [ ] New migration — settings on `organizations`; `goals` and `audit_log` with constraints, RLS and grants; functions to set and remove a goal and to change settings; new `create_organization`, with the two-argument version dropped so that it cannot be called. Rollback SQL in the spec. Applied locally by the agent, remotely by the user (AC1-AC6, AC8, AC10-AC13)
-- [ ] `src/server/goals/` — schema, service and actions (AC1, AC5-AC9)
-- [ ] `src/server/organizations/` — settings in creation, reading and editing (AC10, AC11)
-- [ ] `src/app/org/[orgId]/goals/` — goals page with month navigation (AC1, AC5, AC7-AC9, AC14, AC17)
-- [ ] `src/app/org/[orgId]/settings/` — settings page (AC11, AC14)
-- [ ] `src/app/onboarding/` — currency and time zone fields (AC10)
-- [ ] `src/app/org/[orgId]/layout.tsx` — navigation (AC14)
-- [ ] `scripts/generate-seed.ts`, `supabase/seed.sql` and `src/types/database.ts` (AC15)
-- [ ] pgTAP: new goals and settings tests; both new tables in the isolation test; existing `create_organization` calls and organization inserts in all three files (AC2-AC6, AC8, AC10-AC13)
-- [ ] Vitest: schemas, month and money helpers, and action validation (AC5, AC7, AC9, AC10)
-- [ ] Documentation — README features and the architecture decision about SQL functions; data model, story and out-of-scope notes in `docs/PROJECT_BRIEF.md` (settings, one currency per organization)
-- [ ] Manual test (spec §5)
+- [x] New migration — settings on `organizations`; `goals` and `audit_log` with constraints, RLS and grants; functions to set and remove a goal and to change settings; new `create_organization`, with the two-argument version dropped so that it cannot be called. Rollback SQL in the spec. Applied locally by the agent, remotely by the user (AC1-AC6, AC8, AC10-AC13)
+- [x] `src/server/goals/` — schema, service and actions (AC1, AC5-AC9)
+- [x] `src/server/organizations/` — settings in creation, reading and editing (AC10, AC11)
+- [x] `src/app/org/[orgId]/goals/` — goals page with month navigation (AC1, AC5, AC7-AC9, AC14, AC17)
+- [x] `src/app/org/[orgId]/settings/` — settings page (AC11, AC14)
+- [x] `src/app/onboarding/` — currency and time zone fields (AC10)
+- [x] `src/app/org/[orgId]/layout.tsx` — navigation (AC14)
+- [x] `scripts/generate-seed.ts`, `supabase/seed.sql` and `src/types/database.ts` (AC15)
+- [x] pgTAP: new goals and settings tests; both new tables in the isolation test; existing `create_organization` calls and organization inserts in all three files (AC2-AC6, AC8, AC10-AC13)
+- [x] Vitest: schemas, month and money helpers, and action validation (AC5, AC7, AC9, AC10)
+- [x] Documentation — README features and the architecture decision about SQL functions; data model, story and out-of-scope notes in `docs/PROJECT_BRIEF.md` (settings, one currency per organization)
+- [x] Manual test (spec §5)
 
-**File List:** *(filled in during implementation)*
+**File List:**
+
+New:
+
+- `supabase/migrations/20261226120000_goals_and_settings.sql`
+- `supabase/tests/goals.test.sql`, `supabase/tests/settings.test.sql`
+- `src/lib/money.ts`, `src/lib/month.ts`
+- `src/server/goals/schema.ts`, `src/server/goals/summary.ts`, `src/server/goals/service.ts`, `src/server/goals/actions.ts`
+- `src/server/organizations/time-zones.ts`
+- `src/app/org/[orgId]/goals/page.tsx`, `src/app/org/[orgId]/goals/goal-form.tsx`
+- `src/app/org/[orgId]/settings/page.tsx`, `src/app/org/[orgId]/settings/settings-forms.tsx`
+- `src/app/org/[orgId]/organization-nav.tsx`
+- `tests/lib/money.test.ts`, `tests/lib/month.test.ts`
+- `tests/server/goals/schema.test.ts`, `tests/server/goals/summary.test.ts`, `tests/server/goals/service.test.ts`
+- `tests/server/organizations/service.test.ts`
+
+Changed:
+
+- `src/server/organizations/schema.ts`, `src/server/organizations/service.ts`, `src/server/organizations/actions.ts`
+- `src/app/org/[orgId]/layout.tsx`
+- `src/app/onboarding/page.tsx`, `src/app/onboarding/create-organization-form.tsx`
+- `src/components/form.tsx`
+- `scripts/generate-seed.ts`
+- `supabase/seed.sql`, `src/types/database.ts` (generated)
+- `supabase/tests/organizations.test.sql`, `supabase/tests/invitations.test.sql`, `supabase/tests/tenant_isolation.test.sql`
+- `tests/server/organizations/schema.test.ts`, `tests/server/actions.test.ts`
+- `README.md`, `docs/PROJECT_BRIEF.md`
+- `docs/specs/s2-goals/story-s2-goals.md` (tasks and this list)
+
+Outside git: none.
 
 ## 6. Out of scope
 
@@ -156,3 +186,7 @@ Goals are money for a calendar month, so each organization also gets a currency 
 
 - **C8** → fixed: D25 and AC10.
 - **C9** → fixed: AC1 (format), AC13 (owners and managers can read) and AC17 (opening month and navigation). D20 also states the range of months the address accepts.
+
+**User review** (rev. 4 → rev. 5)
+
+- The user approved the story and decided that sellers have no access to Settings, on the page or through the API. D22, the roles table, AC11 and AC14 changed. This replaces the answer given to C7 in round 1.

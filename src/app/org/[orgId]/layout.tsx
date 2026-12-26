@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { SignOutButton } from "@/components/sign-out-button";
 import { Button } from "@/components/ui/button";
-import { listMyOrganizations, requireOrganization } from "@/server/organizations/service";
+import { canManage, listMyOrganizations, requireOrganization } from "@/server/organizations/service";
+import { OrganizationNav } from "./organization-nav";
 import { OrganizationSwitcher } from "./organization-switcher";
 
 export default async function OrganizationLayout({ children, params }: LayoutProps<"/org/[orgId]">) {
@@ -25,6 +26,10 @@ export default async function OrganizationLayout({ children, params }: LayoutPro
             <SignOutButton />
           </div>
         </div>
+        <OrganizationNav
+          organizationId={organization.id}
+          showSettings={canManage(organization.role)}
+        />
       </header>
       <main className="mx-auto grid w-full max-w-4xl gap-6 p-4">{children}</main>
     </>

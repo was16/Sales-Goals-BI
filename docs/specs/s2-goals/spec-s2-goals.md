@@ -1,9 +1,9 @@
 # Spec — Monthly goals (S2)
 
-> **Story:** [story-s2-goals.md](story-s2-goals.md) (approved by analysis, rev. 4)
-> **Status:** APPROVED (rev. 3, score 4.8, 2026-12-26). Approved in round 2; rev. 3 applies its two LOW findings
+> **Story:** [story-s2-goals.md](story-s2-goals.md) (approved by the user, rev. 5)
+> **Status:** IMPLEMENTED (approved as rev. 4, score 4.8, 2026-12-26). Approved in round 2; rev. 3 applies its two LOW findings and rev. 4 the user's decision on sellers and Settings (story D22)
 > **Branch:** `feat/s2-goals`
-> **Complexity:** COMPLEX. 1 migration (2 tables, 2 columns, 6 API functions), 2 new pages, 1 changed page, 1 changed layout, no external integration, no new dependency.
+> **Complexity:** COMPLEX. 1 migration (2 tables, 2 columns, 7 API functions), 2 new pages, 1 changed page, 1 changed layout, no external integration, no new dependency.
 
 ---
 
@@ -37,9 +37,9 @@ The month depends on the organization's time zone. If Node.js and Postgres each 
 - **FR-10** The goals page shows the seller total and its difference from the company goal. *(D1; AC7)*
 - **FR-11** The goals page opens on the current month and links to the previous and next months. *(D20; AC17)*
 - **FR-12** Creating an organization requires a currency and a time zone, with the initial state of D25. *(D5, D6, D11, D21, D25; AC10)*
-- **FR-13** Owners and managers can change the time zone at any time, and the currency while no goal exists. Each setting is saved on its own. Sellers see both, read-only. *(D7, D8, D12, D13, D22; AC11)*
+- **FR-13** Owners and managers can change the time zone at any time, and the currency while no goal exists. Each setting is saved on its own. Sellers cannot open Settings, read the time zone or change either setting. *(D7, D8, D12, D13, D22; AC11)*
 - **FR-14** Amounts are shown in the US English format, in the organization's currency. *(D5, D23; AC1)*
-- **FR-15** The header links to Goals, Members and Settings for every role. *(AC14)*
+- **FR-15** The header links to Goals and Members for every role, and to Settings only for owners and managers. *(D22; AC14)*
 - **FR-16** The seed has settings and goals for both demo organizations and is identical on every run. *(AC15)*
 - **FR-17** Organizations that already exist receive USD and UTC, and the new columns keep no default. *(D19)*
 
@@ -79,7 +79,14 @@ alter table public.organizations
   alter column time_zone drop default;
 ```
 
-Clients still have only `select` on `organizations`, so the functions below are the only way to write the time zone, and they validate it. A check constraint is not possible because the time zone list is a view.
+Until now, clients could select every column of `organizations`. The migration replaces that with a grant on the columns every member may read, which leaves out the time zone *(FR-13, D22)*:
+
+```sql
+revoke select on public.organizations from authenticated;
+grant select (id, name, created_at, currency) on public.organizations to authenticated;
+```
+
+Clients still cannot write to `organizations`, so the functions below are the only way to write the time zone, and they validate it. A check constraint is not possible because the time zone list is a view.
 
 **Tables** *(FR-3, FR-5, FR-6, FR-8)*
 
@@ -137,7 +144,8 @@ create index audit_log_organization_id_created_at_idx
 | `public.set_currency(organization_id uuid, currency public.currency_code) returns void` | definer |
 | `public.set_time_zone(organization_id uuid, time_zone text) returns void` | definer |
 | `public.create_organization(name text, display_name text, currency public.currency_code, time_zone text) returns uuid` | definer |
-| `public.current_month(organization_id uuid) returns date` | invoker, so RLS applies and other organizations give null |
+| `public.current_month(organization_id uuid) returns date` | definer, because members cannot read the time zone; null unless `private.is_member` |
+| `public.get_time_zone(organization_id uuid) returns text` | definer; `42501` unless `private.has_role(…, 'manager')`, with the same message as `private.lock_organization` |
 
 `set_goal`, step by step *(FR-1, FR-4 to FR-7)*:
 
@@ -187,10 +195,10 @@ As in S1, a parameter that shares its name with a column is always written with 
 | --- | --- | --- | --- | --- |
 | `goals` | members (`private.is_member`) | only `set_goal` | only `set_goal` | only `remove_goal` |
 | `audit_log` | owner and manager (`private.has_role(…, 'manager')`) | only the SQL functions | none | none |
-| `organizations` | members (S1 policy) | only `create_organization` | only `set_currency` and `set_time_zone` | none |
+| `organizations` | members (S1 policy), without `time_zone` | only `create_organization` | only `set_currency` and `set_time_zone` | none |
 
 - `revoke all` on both new tables from `public`, `anon` and `authenticated`, then `grant select` to `authenticated`. RLS enabled on both, with one select policy each.
-- New functions are executable by everyone by default, so the migration revokes `execute` from `public`, `anon` and `authenticated` on every new function, then grants it to `authenticated` on the six API functions and on `private.month_at`, which `current_month` calls as the user.
+- New functions are executable by everyone by default, so the migration revokes `execute` from `public`, `anon` and `authenticated` on every new function, then grants it to `authenticated` on the seven API functions only.
 
 **Rollback SQL** (kept here only)
 
@@ -200,6 +208,7 @@ drop function public.remove_goal(uuid, date, uuid);
 drop function public.set_currency(uuid, public.currency_code);
 drop function public.set_time_zone(uuid, text);
 drop function public.current_month(uuid);
+drop function public.get_time_zone(uuid);
 drop function public.create_organization(text, text, public.currency_code, text);
 drop table public.goals;
 drop table public.audit_log;
@@ -208,6 +217,7 @@ drop function private.lock_organization(uuid);
 drop function private.month_at(text, timestamptz);
 drop function private.is_time_zone(text);
 alter table public.organizations drop column currency, drop column time_zone;
+grant select on public.organizations to authenticated;
 drop type public.currency_code;
 -- Then run again, from 20261224120000_accounts_and_organizations.sql, the
 -- "create function public.create_organization(name text, display_name text)" statement and:
@@ -229,11 +239,12 @@ Pure functions, used by server and client.
 - **`schema.ts`** *(FR-12, FR-13)*: `currencySchema = z.enum(CURRENCIES, "Choose a currency.")`; `timeZoneSchema`, a string of 1 to 64 characters with the message of `SG007`. It does not compare with `TIME_ZONES`, because Node.js lacks some zones that Postgres knows, and a stored one must be accepted when saved again. `createOrganizationSchema` gains `currency` and `timeZone`. New `setCurrencySchema` and `setTimeZoneSchema`, each with `organizationId`.
 - **`time-zones.ts`** *(FR-12, D21)*: `TIME_ZONES = ["UTC", ...Intl.supportedValuesOf("timeZone")]` without duplicates. It only fills the select fields.
 - **`service.ts`**:
-  - `listMyOrganizations` also selects `currency` and `time_zone` (line 15) and returns them as `currency` and `timeZone`. `requireOrganization` and the layout receive them with no other change.
+  - `listMyOrganizations` also selects `currency` (line 15), so `requireOrganization` and the layout receive it with no other change.
   - `canManage(role)`: true for owner and manager. Pages use the result to choose between forms and read-only text.
-  - `requireManager(organizationId)`: `requireOrganization`, then an error if not `canManage`. Same pattern as `requireOwner` in `src/server/invitations/service.ts:23-26`.
+  - `requireManager(organizationId)`: `requireOrganization`, then `notFound()` if not `canManage`, so a seller gets the same 404 page as a non-member.
+  - `getSettings(organizationId)`: `requireManager`, then the currency, the time zone (`get_time_zone`) and whether the currency is locked.
   - `createOrganization` sends the two new arguments. `setCurrency` and `setTimeZone` call `requireManager`, then the SQL function.
-  - `hasGoals(organizationId)`: calls `requireOrganization` and tells the Settings page whether the currency is locked. It only drives the display; `set_currency` is the rule.
+  - The locked state only drives the display; `set_currency` is the rule.
   - `settingsError(error)`: message for `SG006` and `SG007`; rethrows anything else.
 - **`actions.ts`**: `createOrganizationAction` and `setTimeZoneAction` return the `SG007` message as a `timeZone` field error. New `setCurrencyAction` and `setTimeZoneAction`, which revalidate `/org/[orgId]` as a layout, because the currency appears on more than one page.
 
@@ -284,10 +295,10 @@ Pure functions, used by server and client.
 
 - **`src/app/org/[orgId]/goals/page.tsx`** *(FR-9 to FR-11, FR-14)*: reads `month` from `searchParams`. Shows the month title, links to the previous and next months, and a "Current month" link when on another one. Then two cards: the company goal, and the seller goals with the total and the difference ("$2,000.00 below the company goal", "above", or "The seller goals match the company goal"). When not editable, it shows amounts or "No goal" and, for a past month, "This month is closed." Without sellers, it says that none have joined yet.
 - **`goal-form.tsx`** *(FR-1, FR-2, FR-6)*: client component, one form per goal. It shows the saved amount with `formatMoney`, or "No goal", and has the amount field, Save, and Remove when a goal exists. Save comes first in the markup, because Enter presses the first submit button. The field starts with the saved amount as `toFixed(2)`. One `useActionState` hook serves both buttons, which send `intent`; Remove uses `formNoValidate`, and its schema ignores the amount, so an invalid amount never blocks it. The page gives each form a `key` made of organization, month and seller: Next.js keeps component state when only the search parameters change, and without the key an amount typed for one month could be saved in another. The field uses `type="text"` with `inputMode="decimal"`, because a number field hides commas and invalid text from the server. Each field and button names its seller for screen readers.
-- **`src/app/org/[orgId]/settings/page.tsx`** *(FR-13)*: one card with two forms, Currency and Time zone, each with its own Save. With goals, the currency is shown as text with the reason it is locked. The time zone options are `TIME_ZONES` plus the stored value if it is missing. Sellers see both values as text.
+- **`src/app/org/[orgId]/settings/page.tsx`** *(FR-13)*: calls `getSettings`, so a seller gets the 404 page. One card with two forms, Currency and Time zone, each with its own Save. With goals, the currency is shown as text with the reason it is locked. The time zone options are `TIME_ZONES` plus the stored value if it is missing.
 - **`src/app/onboarding/`** *(FR-12)*: the page passes `TIME_ZONES` to the form. The form gains two required selects. Currency starts on an empty "Choose a currency" option. The time zone starts with the browser's, read with `useSyncExternalStore` and an empty server value, which avoids a hydration mismatch. If the browser's is not in the list, it stays on an empty "Choose a time zone" option. The empty options are not disabled, because React would then select the next one.
 - **`src/components/form.tsx`**: new `SelectField`, the select version of `TextField`, with label and error. React resets a form after its action, so the select takes its initial value as both `key` and `defaultValue` to keep the submitted choice.
-- **`src/app/org/[orgId]/organization-nav.tsx`** *(FR-15)*: client component with the three links and `aria-current="page"`, shown in the layout below the current header row.
+- **`src/app/org/[orgId]/organization-nav.tsx`** *(FR-15)*: client component with the links and `aria-current="page"`, shown in the layout below the current header row. The layout passes whether to include Settings, from `canManage`.
 
 ### 3.6 Seed: `scripts/generate-seed.ts` *(FR-16)*
 
@@ -370,14 +381,17 @@ Tests that need an open month use `private.month_at(time_zone, now())`, so they 
 - The new columns have no default (`col_hasnt_default`) *(FR-17)*
 - Owner and manager change each setting; the other setting does not change; one entry each; an unchanged value → no entry *(FR-7, FR-13)*
 - Currency with a goal → `SG006`; after removing the goal → accepted; time zone with a goal → accepted *(FR-13)*
-- Unknown time zone → `SG007`; seller → `42501` *(FR-13)*
+- Unknown time zone → `SG007`; seller calls `set_currency` or `set_time_zone` → `42501` *(FR-13)*
+- `get_time_zone`: owner and manager get the value; seller → `42501` *(FR-13)*
+- `select time_zone from organizations` → `42501` for every role; `currency` is readable by a seller *(FR-13)*
+- `current_month` works for a seller *(FR-11)*
 
 ### 5.3 `supabase/tests/tenant_isolation.test.sql` (pgTAP)
 
 - Owner of A sees only A's goals, audit entries and settings *(NFR-1)*
 - Owner of A calls the four write functions with B's id and with an unknown id → `42501` with the same message *(NFR-1)*
-- Owner of A calls `current_month` with B's id → null *(NFR-1)*
-- Outsider sees no rows in either table; `anon` cannot read them or call any of the six functions → `42501` *(NFR-1)*
+- Owner of A calls `current_month` with B's id → null; `get_time_zone` with B's id and an unknown id → `42501` with the same message *(NFR-1)*
+- Outsider sees no rows in either table; `anon` cannot read them or call any of the seven functions → `42501` *(NFR-1)*
 
 ### 5.4 `tests/lib/` and `tests/server/goals/` (Vitest)
 
@@ -406,7 +420,7 @@ Run step 1 before anything else, on the S1 database. The password is `demo-passw
 5. Go to the previous month: read-only, with the closed message. Go to a month without goals and set one.
 6. Type an amount without saving and go to the next month: the field shows that month's goal, not the typed text.
 7. Open Settings. The currency is locked with the reason. Change the time zone and reload: the choice stays.
-8. Sign in as `seller1@aurora.example`. All goals and settings are visible, with nothing to edit.
+8. Sign in as `seller1@aurora.example`. All goals are visible, with nothing to edit. The header has no Settings link, and opening `/org/<id>/settings` directly gives the 404 page.
 9. Create an organization. The currency starts empty and the time zone is the browser's. Submit with a one-letter name: both choices stay after the error. Then change the currency in Settings, set a goal, and see it lock.
 10. Check Goals, Settings and onboarding at 360 px and 1280 px, and move through the forms with the keyboard.
 11. **Lock (NFR-2):** in one `psql` session, as an owner of an organization without goals, `begin` and call `set_goal`. In another, call `set_currency`: it waits. Commit the first: the second fails with `SG006`.
@@ -441,3 +455,7 @@ Same as story §6: sales and progress, a history page, currency conversion, copy
 
 - **C9** → fixed in §3.4 (format before length) and §5.4.
 - **C10** → fixed in §3.5 (Save first) and §5.6 step 3.
+
+**User review** (rev. 3 → rev. 4)
+
+- Sellers have no access to Settings, on the page or through the API (story D22). Changed: FR-13, FR-15, column grants, `get_time_zone`, `current_month`, `getSettings`, the navigation and their tests.

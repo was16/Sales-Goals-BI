@@ -6,6 +6,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 
 export function FieldError({ id, errors }: { id: string; errors?: string[] }) {
   if (!errors?.length) return null;
@@ -32,6 +33,50 @@ export function TextField({
         aria-describedby={errors?.length ? `${id}-error` : undefined}
         {...props}
       />
+      <FieldError id={`${id}-error`} errors={errors} />
+    </div>
+  );
+}
+
+export function SelectField({
+  label,
+  options,
+  placeholder,
+  defaultValue,
+  errors,
+  ...props
+}: Omit<ComponentProps<typeof NativeSelect>, "defaultValue" | "children"> & {
+  label: string;
+  options: readonly string[];
+  /** Text of an extra empty option, for fields that start without a choice. */
+  placeholder?: string;
+  defaultValue: string;
+  errors?: string[];
+}) {
+  const id = useId();
+  return (
+    <div className="grid gap-2">
+      <Label htmlFor={id}>{label}</Label>
+      <NativeSelect
+        // React resets the form after its action. A new key makes the select start again from the
+        // submitted value instead of the first one it had.
+        key={defaultValue}
+        id={id}
+        required
+        className="w-full"
+        defaultValue={defaultValue}
+        aria-invalid={Boolean(errors?.length)}
+        aria-describedby={errors?.length ? `${id}-error` : undefined}
+        {...props}
+      >
+        {/* Not disabled, because React would then select the next option. */}
+        {placeholder && <NativeSelectOption value="">{placeholder}</NativeSelectOption>}
+        {options.map((option) => (
+          <NativeSelectOption key={option} value={option}>
+            {option}
+          </NativeSelectOption>
+        ))}
+      </NativeSelect>
       <FieldError id={`${id}-error`} errors={errors} />
     </div>
   );

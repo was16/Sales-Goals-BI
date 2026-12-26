@@ -15,7 +15,7 @@ insert into auth.users (id, email, email_confirmed_at) values
   ('d0000000-0000-0000-0000-000000000001', 'Guest@d.example', now()),
   ('d0000000-0000-0000-0000-000000000002', 'other@d.example', now()),
   ('d0000000-0000-0000-0000-000000000003', 'unconfirmed@d.example', null);
-insert into public.organizations (id, name) values ('aaaaaaaa-0000-0000-0000-000000000000', 'Org A');
+insert into public.organizations (id, name, currency, time_zone) values ('aaaaaaaa-0000-0000-0000-000000000000', 'Org A', 'USD', 'UTC');
 insert into public.memberships (organization_id, user_id, role, display_name) values
   ('aaaaaaaa-0000-0000-0000-000000000000', 'a0000000-0000-0000-0000-000000000001', 'owner', 'Owner'),
   ('aaaaaaaa-0000-0000-0000-000000000000', 'a0000000-0000-0000-0000-000000000002', 'manager', 'Manager'),

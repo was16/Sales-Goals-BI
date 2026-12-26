@@ -4,7 +4,16 @@ import { cache } from "react";
 import type { z } from "zod";
 import { requireUser } from "@/server/auth/service";
 import { createClient } from "@/server/supabase/server";
-import { organizationIdSchema, type createOrganizationSchema } from "./schema";
+import type { Database } from "@/types/database";
+import {
+  organizationIdSchema,
+  TIME_ZONE_MESSAGE,
+  type createOrganizationSchema,
+  type setCurrencySchema,
+  type setTimeZoneSchema,
+} from "./schema";
+
+type Role = Database["public"]["Enums"]["member_role"];
 
 /** The user's organizations with their role in each, oldest membership first. */
 export const listMyOrganizations = cache(async () => {
@@ -12,7 +21,7 @@ export const listMyOrganizations = cache(async () => {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("memberships")
-    .select("role, organizations(id, name)")
+    .select("role, organizations(id, name, currency)")
     .eq("user_id", user.id)
     .order("created_at");
   if (error) throw error;
@@ -29,15 +38,85 @@ export async function requireOrganization(organizationId: string) {
   return organizations.find(({ id }) => id === organizationId) ?? notFound();
 }
 
-export async function createOrganization(input: z.infer<typeof createOrganizationSchema>) {
+/** Whether the role can change goals and settings. */
+export function canManage(role: Role) {
+  return role === "owner" || role === "manager";
+}
+
+/** Like requireOrganization, but sellers get the 404 page as well. */
+export async function requireManager(organizationId: string) {
+  const organization = await requireOrganization(organizationId);
+  return canManage(organization.role) ? organization : notFound();
+}
+
+/** Translates the error codes about settings; rethrows anything else. */
+export function settingsError(error: { code: string }) {
+  switch (error.code) {
+    case "SG006":
+      return "The currency cannot change while there are goals.";
+    case "SG007":
+      return TIME_ZONE_MESSAGE;
+    default:
+      throw error;
+  }
+}
+
+export async function createOrganization(
+  input: z.infer<typeof createOrganizationSchema>,
+): Promise<{ organizationId: string; error?: never } | { error: string }> {
   await requireUser();
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("create_organization", {
     name: input.name,
     display_name: input.displayName,
+    currency: input.currency,
+    time_zone: input.timeZone,
   });
-  if (error) throw error;
-  return data;
+  return error ? { error: settingsError(error) } : { organizationId: data };
+}
+
+export async function getSettings(organizationId: string) {
+  const { currency } = await requireManager(organizationId);
+  const supabase = await createClient();
+  const [timeZone, goals] = await Promise.all([
+    supabase.rpc("get_time_zone", { organization_id: organizationId }),
+    supabase.from("goals").select("id").eq("organization_id", organizationId).limit(1),
+  ]);
+  if (timeZone.error) throw timeZone.error;
+  if (goals.error) throw goals.error;
+
+  return {
+    currency,
+    timeZone: timeZone.data,
+    // Only for display: set_currency enforces the rule.
+    currencyLocked: goals.data.length > 0,
+  };
+}
+
+export async function setCurrency({
+  organizationId,
+  currency,
+}: z.infer<typeof setCurrencySchema>): Promise<{ error?: string }> {
+  await requireManager(organizationId);
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("set_currency", {
+    organization_id: organizationId,
+    currency,
+  });
+  return error ? { error: settingsError(error) } : {};
+}
+
+export async function setTimeZone({
+  organizationId,
+  timeZone,
+}: z.infer<typeof setTimeZoneSchema>): Promise<{ error?: string }> {
+  await requireManager(organizationId);
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("set_time_zone", {
+    organization_id: organizationId,
+    time_zone: timeZone,
+  });
+  return error ? { error: settingsError(error) } : {};
 }
 
 export async function listMembers(organizationId: string) {

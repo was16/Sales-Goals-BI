@@ -8,9 +8,25 @@ import { faker } from "@faker-js/faker";
 const DEMO_PASSWORD = "demo-password";
 const CREATED_AT = "2026-01-05T12:00:00Z";
 const ORGANIZATIONS = [
-  { name: "Aurora Home Stores", domain: "aurora.example", sellers: 5 },
-  { name: "Harbor Sports", domain: "harbor.example", sellers: 3 },
+  {
+    name: "Aurora Home Stores",
+    domain: "aurora.example",
+    sellers: 5,
+    currency: "BRL",
+    timeZone: "America/Sao_Paulo",
+  },
+  {
+    name: "Harbor Sports",
+    domain: "harbor.example",
+    sellers: 3,
+    currency: "USD",
+    timeZone: "America/New_York",
+  },
 ];
+// Two full years, so that the demo has goals in the current month until the end of 2027.
+const GOAL_MONTHS = [2026, 2027].flatMap((year) =>
+  Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, "0")}-01`),
+);
 
 faker.seed(2026);
 
@@ -21,10 +37,16 @@ const users: string[] = [];
 const identities: string[] = [];
 const organizations: string[] = [];
 const memberships: string[] = [];
+const goals: string[] = [];
+const sellersByOrganization = new Map<string, string[]>();
 
-for (const { name, domain, sellers } of ORGANIZATIONS) {
+for (const { name, domain, sellers, currency, timeZone } of ORGANIZATIONS) {
   const organizationId = faker.string.uuid();
-  organizations.push(row(quote(organizationId), quote(name), quote(CREATED_AT)));
+  const sellerIds: string[] = [];
+  sellersByOrganization.set(organizationId, sellerIds);
+  organizations.push(
+    row(quote(organizationId), quote(name), quote(currency), quote(timeZone), quote(CREATED_AT)),
+  );
 
   const members = [
     { login: "owner", role: "owner" },
@@ -60,9 +82,11 @@ for (const { name, domain, sellers } of ORGANIZATIONS) {
     identities.push(
       row(quote(userId), quote(userId), quote(identity), "'email'", quote(CREATED_AT), quote(CREATED_AT)),
     );
+    const membershipId = faker.string.uuid();
+    if (role === "seller") sellerIds.push(membershipId);
     memberships.push(
       row(
-        quote(faker.string.uuid()),
+        quote(membershipId),
         quote(organizationId),
         quote(userId),
         quote(role),
@@ -70,6 +94,33 @@ for (const { name, domain, sellers } of ORGANIZATIONS) {
         quote(CREATED_AT),
       ),
     );
+  }
+}
+
+// Generated last, so that the ids and names above do not change.
+for (const [organizationId, sellerIds] of sellersByOrganization) {
+  const addGoal = (period: string, sellerId: string | null, amount: number) =>
+    goals.push(
+      row(
+        quote(faker.string.uuid()),
+        quote(organizationId),
+        quote(period),
+        sellerId ? quote(sellerId) : "null",
+        String(amount),
+        quote(CREATED_AT),
+        quote(CREATED_AT),
+      ),
+    );
+
+  for (const period of GOAL_MONTHS) {
+    let sellerTotal = 0;
+    for (const sellerId of sellerIds) {
+      const amount = faker.number.int({ min: 40, max: 120 }) * 500;
+      sellerTotal += amount;
+      addGoal(period, sellerId, amount);
+    }
+    // Rounded up, so that the demo shows a difference between the two.
+    addGoal(period, null, Math.ceil(sellerTotal / 5000) * 5000);
   }
 }
 
@@ -90,11 +141,16 @@ const sql = [
     "user_id, provider_id, identity_data, provider, created_at, updated_at",
     identities,
   ),
-  insert("public.organizations", "id, name, created_at", organizations),
+  insert("public.organizations", "id, name, currency, time_zone, created_at", organizations),
   insert(
     "public.memberships",
     "id, organization_id, user_id, role, display_name, created_at",
     memberships,
+  ),
+  insert(
+    "public.goals",
+    "id, organization_id, period, seller_id, target_amount, created_at, updated_at",
+    goals,
   ),
 ].join("\n");
 

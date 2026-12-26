@@ -1,11 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { createOrganizationSchema } from "@/server/organizations/schema";
+import {
+  createOrganizationSchema,
+  setCurrencySchema,
+  setTimeZoneSchema,
+} from "@/server/organizations/schema";
+
+const organizationId = "3f0f5a0e-6f1b-4c1e-9d38-0a4f7f2f8a11";
+const settings = { currency: "BRL", timeZone: "America/Sao_Paulo" };
 
 describe("createOrganizationSchema", () => {
   it("trims names", () => {
-    expect(createOrganizationSchema.parse({ name: "  Aurora ", displayName: " Ana " })).toEqual({
+    const input = { name: "  Aurora ", displayName: " Ana ", ...settings };
+    expect(createOrganizationSchema.parse(input)).toEqual({
       name: "Aurora",
       displayName: "Ana",
+      ...settings,
     });
   });
 
@@ -16,7 +25,39 @@ describe("createOrganizationSchema", () => {
     ["a".repeat(80), true],
     ["a".repeat(81), false],
   ])("checks the length of %j", (name, valid) => {
-    expect(createOrganizationSchema.safeParse({ name, displayName: "Ana" }).success).toBe(valid);
-    expect(createOrganizationSchema.safeParse({ name: "Aurora", displayName: name }).success).toBe(valid);
+    const accepts = (names: { name: string; displayName: string }) =>
+      createOrganizationSchema.safeParse({ ...names, ...settings }).success;
+    expect(accepts({ name, displayName: "Ana" })).toBe(valid);
+    expect(accepts({ name: "Aurora", displayName: name })).toBe(valid);
+  });
+
+  it("requires both settings", () => {
+    const result = createOrganizationSchema.safeParse({ name: "Aurora", displayName: "Ana" });
+    expect(result.error?.issues.map(({ path, message }) => [path[0], message])).toEqual([
+      ["currency", "Choose a currency."],
+      ["timeZone", "Choose a time zone from the list."],
+    ]);
+  });
+});
+
+describe("settings schemas", () => {
+  it.each([
+    ["USD", true],
+    ["BRL", true],
+    ["EUR", true],
+    ["", false],
+    ["GBP", false],
+  ])("checks the currency %j", (currency, valid) => {
+    expect(setCurrencySchema.safeParse({ organizationId, currency }).success).toBe(valid);
+  });
+
+  it.each([
+    ["UTC", true],
+    // Node.js does not list this one, but Postgres accepts it.
+    ["Asia/Kolkata", true],
+    ["", false],
+    ["a".repeat(65), false],
+  ])("checks the time zone %j", (timeZone, valid) => {
+    expect(setTimeZoneSchema.safeParse({ organizationId, timeZone }).success).toBe(valid);
   });
 });

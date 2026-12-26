@@ -42,9 +42,9 @@ Do not add other runtime dependencies without asking.
 
 | Table | Purpose | Key columns |
 | --- | --- | --- |
-| `organizations` | Tenant (a company) | `id`, `name`, `created_at` |
+| `organizations` | Tenant (a company) | `id`, `name`, `currency` (`USD` / `BRL` / `EUR`), `time_zone` (decides when its months start and end), `created_at` |
 | `memberships` | User ↔ organization with role | `organization_id`, `user_id`, `role` (`owner` / `manager` / `seller`), `display_name` |
-| `goals` | Monthly targets | `organization_id`, `period` (first day of month), `seller_id` (null = company goal), `target_amount` |
+| `goals` | Monthly targets | `organization_id`, `period` (first day of month), `seller_id` (the seller's membership; null = company goal), `target_amount`, `created_at`, `updated_at` |
 | `sales` | Closed sales | `organization_id`, `seller_id`, `amount`, `occurred_at`, `source` (`manual` / `webhook`) |
 | `webhook_tokens` | Tokens for external systems | `organization_id`, `token_hash`, `label`, `revoked_at` |
 | `leads` | Incoming leads (phase 2) | `organization_id`, `name`, `channel`, `status`, `created_at` |
@@ -69,6 +69,7 @@ Do not add other runtime dependencies without asking.
 
 **S2 — Goals**
 - Owner/manager sets a monthly company goal and per-seller goals.
+- Owner/manager sets the organization's currency and time zone. The currency can only change while there are no goals.
 - Acceptance: one goal per seller per month (unique constraint); editing a goal writes to `audit_log`.
 
 **S3 — Sales**
@@ -86,7 +87,7 @@ Do not add other runtime dependencies without asking.
 - New leads are assigned round-robin among active sellers, respecting working hours; every assignment is logged.
 
 ### Out of scope for now
-Payments, multi-currency, mobile app, AI features.
+Payments, multi-currency (each organization uses one currency, and amounts are never converted), mobile app, AI features.
 
 ## 7. Workflow (Story → Spec → Implement)
 
