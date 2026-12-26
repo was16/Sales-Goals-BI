@@ -5,9 +5,12 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/server/auth/service");
 vi.mock("@/server/organizations/service");
 vi.mock("@/server/invitations/service");
+vi.mock("@/server/goals/service");
 
 import * as authActions from "@/server/auth/actions";
 import * as auth from "@/server/auth/service";
+import * as goalActions from "@/server/goals/actions";
+import * as goals from "@/server/goals/service";
 import * as invitationActions from "@/server/invitations/actions";
 import * as invitations from "@/server/invitations/service";
 import * as organizationActions from "@/server/organizations/actions";
@@ -37,8 +40,34 @@ describe("server actions stop invalid input before the service", () => {
 
   it("createOrganizationAction", async () => {
     const state = await organizationActions.createOrganizationAction({}, form({ name: "x" }));
-    expect(Object.keys(state.errors ?? {})).toEqual(["name", "displayName"]);
+    expect(Object.keys(state.errors ?? {})).toEqual(["name", "displayName", "currency", "timeZone"]);
     expect(organizations.createOrganization).not.toHaveBeenCalled();
+  });
+
+  it("setCurrencyAction", async () => {
+    const input = { organizationId: "1", currency: "GBP" };
+    const state = await organizationActions.setCurrencyAction({}, form(input));
+    expect(Object.keys(state.errors ?? {})).toEqual(["organizationId", "currency"]);
+    expect(organizations.setCurrency).not.toHaveBeenCalled();
+  });
+
+  it("setTimeZoneAction", async () => {
+    const input = { organizationId: "1", timeZone: "" };
+    const state = await organizationActions.setTimeZoneAction({}, form(input));
+    expect(Object.keys(state.errors ?? {})).toEqual(["organizationId", "timeZone"]);
+    expect(organizations.setTimeZone).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["save", ["organizationId", "month", "sellerId", "amount"]],
+    ["remove", ["organizationId", "month", "sellerId"]],
+    ["other", ["intent"]],
+  ])("goalFormAction with the intent %s", async (intent, fields) => {
+    const input = { intent, organizationId: "1", month: "2026-13", sellerId: "1", amount: "50,000" };
+    const state = await goalActions.goalFormAction({}, form(input));
+    expect(Object.keys(state.errors ?? {})).toEqual(fields);
+    expect(goals.setGoal).not.toHaveBeenCalled();
+    expect(goals.removeGoal).not.toHaveBeenCalled();
   });
 
   it("createInvitationAction", async () => {

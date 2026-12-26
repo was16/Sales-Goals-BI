@@ -11,9 +11,11 @@ This is a portfolio project under active development. All companies, people and 
 - Sign-up with email confirmation
 - Organizations with three roles: owner, manager and seller
 - Invitation links that work once, expire after 7 days and only work for the invited email
+- Monthly goals for the company and for each seller, with a record of every change
+- Currency (USD, BRL or EUR) and time zone per organization
 - Tenant isolation enforced by the database and covered by automated tests
 
-**Planned:** monthly goals, sales entry and webhook, dashboard, TV mode, lead distribution.
+**Planned:** sales entry and webhook, dashboard, TV mode, lead distribution.
 
 ## Tech stack
 
@@ -65,7 +67,7 @@ The cost is that access rules live in SQL and need tests of their own. [`supabas
 
 ### Business rules on the server
 
-Pages only present data. Validation and rules live in [`src/server/`](src/server/), so they hold no matter which client makes the request. Two operations are SQL functions instead, creating an organization and accepting an invitation, because each writes two tables that must change together.
+Pages only present data. Validation and rules live in [`src/server/`](src/server/), so they hold no matter which client makes the request. Some writes are SQL functions instead, because they change two tables that must change together: creating an organization, accepting an invitation, and every change to goals and settings, which also adds an entry to `audit_log`. These functions are the only way to write that data, so no client can skip their rules or the record.
 
 ## License
 

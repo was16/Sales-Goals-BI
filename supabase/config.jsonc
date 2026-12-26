@@ -131,7 +131,8 @@
   },
 
   "storage": {
-    "enabled": true,
+    // Not used by the app.
+    "enabled": false,
     // The maximum file size allowed (e.g. "5MB", "500KB").
     "file_size_limit": "50MiB",
 
@@ -456,7 +457,8 @@
   },
 
   "edge_runtime": {
-    "enabled": true,
+    // Not used by the app.
+    "enabled": false,
     // Supported request policies: `oneshot`, `per_worker`.
     // `per_worker` (default) — enables hot reload during local development.
     // `oneshot` — fallback mode if hot reload causes issues (e.g. in large repos or with symlinks).
@@ -472,7 +474,8 @@
   },
 
   "analytics": {
-    "enabled": true,
+    // Not used by the app. On Windows its log collector blocks `supabase start` unless Docker is exposed over TCP.
+    "enabled": false,
     "port": 54327,
     // Configure one of the supported backends: `postgres`, `bigquery`.
     "backend": "postgres"

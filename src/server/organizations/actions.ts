@@ -1,15 +1,38 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { FormState } from "@/lib/form-state";
 import { parseForm } from "@/server/form";
-import { createOrganizationSchema } from "./schema";
-import { createOrganization } from "./service";
+import { createOrganizationSchema, setCurrencySchema, setTimeZoneSchema } from "./schema";
+import { createOrganization, setCurrency, setTimeZone } from "./service";
 
 export async function createOrganizationAction(_: FormState, formData: FormData): Promise<FormState> {
   const form = parseForm(createOrganizationSchema, formData);
   if (form.state) return form.state;
 
-  const organizationId = await createOrganization(form.data);
-  redirect(`/org/${organizationId}/members`);
+  const result = await createOrganization(form.data);
+  if (result.error !== undefined) return { errors: { timeZone: [result.error] }, values: form.values };
+  redirect(`/org/${result.organizationId}/members`);
+}
+
+export async function setCurrencyAction(_: FormState, formData: FormData): Promise<FormState> {
+  const form = parseForm(setCurrencySchema, formData);
+  if (form.state) return form.state;
+
+  const { error } = await setCurrency(form.data);
+  if (error) return { errors: { currency: [error] }, values: form.values };
+  // The whole layout, because the currency appears on more than one page.
+  revalidatePath("/org/[orgId]", "layout");
+  return {};
+}
+
+export async function setTimeZoneAction(_: FormState, formData: FormData): Promise<FormState> {
+  const form = parseForm(setTimeZoneSchema, formData);
+  if (form.state) return form.state;
+
+  const { error } = await setTimeZone(form.data);
+  if (error) return { errors: { timeZone: [error] }, values: form.values };
+  revalidatePath("/org/[orgId]", "layout");
+  return {};
 }
