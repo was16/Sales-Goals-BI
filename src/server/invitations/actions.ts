@@ -1,0 +1,38 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import type { FormState } from "@/lib/form-state";
+import { parseForm } from "@/server/form";
+import { acceptInvitationSchema, createInvitationSchema, revokeInvitationSchema } from "./schema";
+import * as invitations from "./service";
+
+export type InviteFormState = FormState & { invited?: { email: string; link: string } };
+
+export async function createInvitationAction(
+  _: InviteFormState,
+  formData: FormData,
+): Promise<InviteFormState> {
+  const form = parseForm(createInvitationSchema, formData);
+  if (form.state) return form.state;
+
+  const link = await invitations.createInvitation(form.data);
+  revalidatePath(`/org/${form.data.organizationId}/members`);
+  return { invited: { email: form.data.email, link } };
+}
+
+export async function revokeInvitationAction(formData: FormData) {
+  const input = revokeInvitationSchema.parse(Object.fromEntries(formData));
+  await invitations.revokeInvitation(input);
+  revalidatePath(`/org/${input.organizationId}/members`);
+}
+
+export async function acceptInvitationAction(_: FormState, formData: FormData): Promise<FormState> {
+  const form = parseForm(acceptInvitationSchema, formData);
+  if (form.state) return form.state;
+
+  const result = await invitations.acceptInvitation(form.data);
+  // The page explains the problem: it checks the invitation again on every visit.
+  if ("problem" in result) redirect(`/invite/${encodeURIComponent(form.data.token)}`);
+  redirect(`/org/${result.organizationId}/members`);
+}
