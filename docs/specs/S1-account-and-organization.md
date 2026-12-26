@@ -1,6 +1,6 @@
 # S1: Account and organization
 
-**Status:** approved; implemented, with AC9 and AC10 still to be verified
+**Status:** done (2026-12-26)
 
 ## 1. Context
 
@@ -212,8 +212,8 @@ Each task is one or more small commits.
 - [x] **AC6** A member of organization A cannot read or write any row of organization B. An automated test proves it for every table.
 - [x] **AC7** No user can add themselves to an organization or change their own role through the API.
 - [x] **AC8** Every server action rejects invalid input through its Zod schema.
-- [ ] **AC9** On a clean clone with Docker running, following the README starts the app with the seeded users.
-- [ ] **AC10** CI is green.
+- [x] **AC9** On a clean clone with Docker running, following the README starts the app with the seeded users.
+- [x] **AC10** CI is green.
 
 ## 9. Test plan
 
