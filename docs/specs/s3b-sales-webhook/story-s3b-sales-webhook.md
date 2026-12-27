@@ -1,6 +1,6 @@
 # Story — Sales webhook (S3b)
 
-> **Status:** Implemented (2026-12-26), pending the user's manual test. Rev. 3. [Spec](spec-s3b-sales-webhook.md) approved in round 2, score 4.6. Story analysis: GO in round 2, 9/10; rev. 3 applies its three LOW findings
+> **Status:** Done (tested by the agent at the user's request, merged by the user, 2026-12-27). Rev. 3. [Spec](spec-s3b-sales-webhook.md) approved in round 2, score 4.6. Story analysis: GO in round 2, 9/10; rev. 3 applies its three LOW findings
 > **Branch:** `feat/s3b-sales` (already created by the user)
 > **Original request:** "fiz o merge, pode iniciar-demanda S3b na branch nova". Brief, `docs/PROJECT_BRIEF.md` §6: "**S3b — Sales webhook** - Record a sale through `POST /api/webhooks/sales` authenticated by an organization token. - Acceptance: invalid payloads return 422 with a readable error; tokens are stored hashed and can be revoked; duplicate webhook deliveries (same external id) are ignored."
 > **Working rule:** the agent applies migrations to the local Supabase only; remote databases are the user's job; no commit without an explicit request.
@@ -97,7 +97,7 @@ Sales from the webhook follow the same rules as sales recorded by hand (S3a): au
 - [x] pgTAP: webhook and tokens; new tables and functions in the isolation test (AC1-AC5, AC7-AC12, AC14)
 - [x] Vitest: payload, answers, error messages, logs and access to the page (AC1-AC6, AC9, AC17)
 - [x] Documentation — README (features, how to use the webhook, "Business rules on the server", and "Row Level Security" where it says the app always connects as the signed-in user) and `docs/PROJECT_BRIEF.md` (data model)
-- [ ] Manual test (spec §5)
+- [x] Manual test (spec §5)
 
 **File List:**
 
