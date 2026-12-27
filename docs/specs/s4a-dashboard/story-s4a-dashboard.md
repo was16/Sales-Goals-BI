@@ -1,6 +1,6 @@
 # Story — Dashboard (S4a)
 
-> **Status:** Implemented and tested (2026-12-27), pending the merge. The user asked the agent to run the manual test. Rev. 5. The user reviewed rev. 3 and asked for the implementation after their changes. [Spec](spec-s4a-dashboard.md) approved in round 3, score 4.6. Story analysis: GO in round 3, 10/10; rev. 5 applies its three LOW findings
+> **Status:** Done (implemented, tested and merged by the user, 2026-12-27). The user asked the agent to run the manual test. Rev. 5. The user reviewed rev. 3 and asked for the implementation after their changes. [Spec](spec-s4a-dashboard.md) approved in round 3, score 4.6. Story analysis: GO in round 3, 10/10; rev. 5 applies its three LOW findings
 > **Branch:** `feat/s4-sales` (already created by the user)
 > **Original request:** "fiz o merge, pode iniciar-demanda S4 na branch nova". Brief, `docs/PROJECT_BRIEF.md` §6: "**S4 — Dashboard** - Month progress vs. company goal, per-seller progress, ranking and a daily sales chart. - Acceptance: numbers match the seed data in a test; page works on mobile and desktop." After reviewing rev. 3: "fiz o commit e o push, pode implementar a S4, apos os ajustes que passei"
 > **Working rule:** the agent applies migrations to the local Supabase only; remote databases are the user's job; no commit without an explicit request.

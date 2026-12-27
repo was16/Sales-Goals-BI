@@ -9,11 +9,14 @@ vi.mock("@/server/goals/service");
 vi.mock("@/server/sales/service");
 vi.mock("@/server/permissions/service");
 vi.mock("@/server/integrations/service");
+vi.mock("@/server/calendar/service");
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import * as authActions from "@/server/auth/actions";
 import * as auth from "@/server/auth/service";
+import * as calendarActions from "@/server/calendar/actions";
+import * as calendar from "@/server/calendar/service";
 import * as goalActions from "@/server/goals/actions";
 import * as goals from "@/server/goals/service";
 import * as integrationActions from "@/server/integrations/actions";
@@ -141,6 +144,27 @@ describe("server actions stop invalid input before the service", () => {
     expect(Object.keys(state.errors ?? {})).toEqual(["organizationId", "tokenId"]);
     expect(integrations.revokeWebhookToken).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["setWorkWeekAction", { organizationId }, ["weekdays"], calendar.setWorkWeek],
+    [
+      "addDateAction",
+      { organizationId: "1", day: "x", name: " ", kind: "x" },
+      ["organizationId", "day", "name", "kind"],
+      calendar.addDate,
+    ],
+    [
+      "removeDateAction",
+      { organizationId: "1", dateId: "1" },
+      ["organizationId", "dateId"],
+      calendar.removeDate,
+    ],
+  ] as const)("%s", async (action, input, fields, service) => {
+    const state = await calendarActions[action]({}, form(input));
+    expect(Object.keys(state.errors ?? {})).toEqual(fields);
+    expect(state.values).toEqual(input);
+    expect(service).not.toHaveBeenCalled();
+  });
 });
 
 describe("landing pages", () => {
@@ -208,6 +232,31 @@ describe("token actions", () => {
     const input = { organizationId, tokenId: id };
     const state = await integrationActions.revokeTokenAction({}, form(input));
     expect(state.message).toBe("Not found.");
+  });
+});
+
+describe("calendar actions", () => {
+  const date = { day: "2026-12-25", name: "Christmas", kind: "day_off" };
+  const cases = [
+    ["setWorkWeekAction", { organizationId, day1: "on" }, calendar.setWorkWeek, "Working days saved."],
+    ["addDateAction", { organizationId, ...date }, calendar.addDate, "Date added."],
+    ["removeDateAction", { organizationId, dateId: id }, calendar.removeDate, undefined],
+  ] as const;
+
+  it.each(cases)("%s says what it did", async (action, input, service, success) => {
+    vi.mocked<(input: never) => Promise<object>>(service).mockResolvedValue({});
+    const state = await calendarActions[action]({}, form(input));
+    expect(state).toEqual(success ? { success } : {});
+    expect(service).toHaveBeenCalledOnce();
+    expect(revalidatePath).toHaveBeenCalledWith(`/org/${organizationId}/settings`);
+  });
+
+  it.each(cases)("%s shows an error of the database on its field", async (action, input, service) => {
+    const error = { field: "day", message: "Taken." };
+    vi.mocked<(input: never) => Promise<object>>(service).mockResolvedValue({ error });
+    const state = await calendarActions[action]({}, form(input));
+    expect(state).toEqual({ errors: { day: ["Taken."] }, values: input });
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 });
 

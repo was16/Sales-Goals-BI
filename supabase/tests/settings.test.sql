@@ -1,7 +1,7 @@
 -- Currency and time zone: who can read and change them, and when.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(40);
+select plan(42);
 
 create function pg_temp.act_as(user_id uuid) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object('sub', user_id, 'role', 'authenticated')::text, true),
@@ -66,7 +66,13 @@ select results_eq('select currency::text from public.organizations', array['EUR'
 select lives_ok($$ select public.set_currency('aaaaaaaa-0000-0000-0000-000000000000', 'EUR') $$, 'saving the locked currency again is harmless');
 select lives_ok($$ select public.set_time_zone('aaaaaaaa-0000-0000-0000-000000000000', 'UTC') $$, 'the time zone can change while there is a goal');
 select lives_ok($$ select public.remove_goal('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.open_month()) $$, 'the goal is removed');
+reset role;
+select isnt_empty($$ select 1 from public.goal_versions where organization_id = 'aaaaaaaa-0000-0000-0000-000000000000' $$, 'its history stays');
+select pg_temp.act_as('a0000000-0000-0000-0000-000000000002');
 select lives_ok($$ select public.set_currency('aaaaaaaa-0000-0000-0000-000000000000', 'USD') $$, 'the currency is unlocked without goals');
+reset role;
+select is_empty($$ select 1 from public.goal_versions where organization_id = 'aaaaaaaa-0000-0000-0000-000000000000' $$, 'and changing it deletes the history, which is in the old one');
+select pg_temp.act_as('a0000000-0000-0000-0000-000000000002');
 
 -- With sales -----------------------------------------------------------------
 select is(public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', 10, 'a1000000-0000-0000-0000-000000000003'), 1, 'the first sale is recorded');

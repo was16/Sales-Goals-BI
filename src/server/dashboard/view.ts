@@ -1,14 +1,18 @@
 import type { z } from "zod";
 import { toCents } from "@/lib/money";
+import { versionOn, workingDays, type Calendar } from "@/server/calendar/rules";
 import type { dashboardSchema, directionSchema, orderSchema } from "./schema";
 
 type DashboardData = z.infer<typeof dashboardSchema>;
-type Totals = NonNullable<DashboardData["company"]>;
+type Progress = NonNullable<DashboardData["company"]>;
 type Seller = NonNullable<DashboardData["ranking"]>[number];
+type Totals = Omit<Seller, "name" | "full_return_count">;
 type Charts = NonNullable<DashboardData["charts"]>;
 export type Order = z.infer<typeof orderSchema>;
 export type Direction = z.infer<typeof directionSchema>;
-export type Summary = ReturnType<typeof summarize>;
+export type Today = NonNullable<ReturnType<typeof describeToday>>;
+/** The numbers of a card. Without `today` in a past month. */
+export type Summary = ReturnType<typeof summarize> & { today: Today | null };
 export type Day = ReturnType<typeof listDays>[number];
 
 const toMonth = (day: string) => day.slice(0, "YYYY-MM".length);
@@ -83,40 +87,177 @@ export function rankSellers(sellers: Seller[], order: Order, direction: Directio
     }));
 }
 
-/** Every day of the month. `net` and `accumulated` are null for days that have not come yet. */
-export function listDays(charts: Charts, month: string, today: string) {
+/** Every day of the month, as "YYYY-MM-DD". */
+function daysOf(month: string) {
   const [year, monthNumber] = month.split("-").map(Number);
   const dayCount = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
-  const goalCents = charts.goal === null ? null : toCents(charts.goal);
+  return Array.from(
+    { length: dayCount },
+    (_, index) => `${month}-${String(index + 1).padStart(2, "0")}`,
+  );
+}
+
+/** The part of the working day number `index` (from 0) when `count` days share `cents`. */
+function shareOf(cents: number, count: number, index: number) {
+  if (cents <= 0) return 0;
+  return Math.floor(cents / count) + (index < cents % count ? 1 : 0);
+}
+
+/**
+ * Every day of the month. `net` and `accumulated` are null for days that have not come yet.
+ * Each past day uses the goal and the calendar that it had, so later changes do not move it.
+ */
+export function listDays(charts: Charts, calendar: Calendar, month: string, today: string) {
+  const days = daysOf(month);
   const netCents = new Map(charts.days.map(({ day, net }) => [day, toCents(net)]));
   // After a time zone change, a sale can be from tomorrow.
   const lastDay = [today, ...netCents.keys()].reduce((a, b) => (a > b ? a : b));
-  let accumulatedCents = 0;
 
-  return Array.from({ length: dayCount }, (_, index) => {
-    const day = `${month}-${String(index + 1).padStart(2, "0")}`;
+  const isWorkingDayNow = workingDays(calendar, today, today);
+  const daysLeft = days.filter((day) => day >= today && isWorkingDayNow(day));
+  const daysAfterToday = daysLeft.filter((day) => day > today);
+  let beforeTodayCents = 0;
+  let monthCents = 0;
+  for (const [day, cents] of netCents) {
+    monthCents += cents;
+    if (day < today) beforeTodayCents += cents;
+  }
+
+  /** The goal of a working day from today on. */
+  function comingGoal(day: string, goalCents: number) {
+    if (day > today && monthCents >= goalCents) return 0;
+    if (day > today && beforeTodayCents >= goalCents) {
+      // Returns of today reopened a goal that was reached before.
+      return shareOf(goalCents - monthCents, daysAfterToday.length, daysAfterToday.indexOf(day));
+    }
+    return shareOf(goalCents - beforeTodayCents, daysLeft.length, daysLeft.indexOf(day));
+  }
+
+  let accumulatedCents = 0;
+  let paceCents: number | null = null;
+
+  return days.map((day) => {
     const hasCome = day <= lastDay;
     const dayCents = netCents.get(day) ?? 0;
+    const beforeCents = accumulatedCents;
     accumulatedCents += dayCents;
+
+    const isWorking = day < today ? workingDays(calendar, day, today) : isWorkingDayNow;
+    const isWorkingDay = isWorking(day);
+    const goal = versionOn(charts.goals, day, today)?.amount ?? null;
+    let dailyGoalCents: number | null = null;
+
+    if (goal === null) {
+      paceCents = null;
+    } else {
+      const goalCents = toCents(goal);
+      paceCents ??= beforeCents;
+      if (isWorkingDay) {
+        const count = days.filter((other) => other >= day && isWorking(other)).length;
+        paceCents += (goalCents - paceCents) / count;
+        dailyGoalCents =
+          day < today ? shareOf(goalCents - beforeCents, count, 0) : comingGoal(day, goalCents);
+      }
+    }
+
     return {
       day,
+      isWorkingDay,
       net: hasCome ? dayCents / 100 : null,
       accumulated: hasCome ? accumulatedCents / 100 : null,
+      /** Zero when nothing was left to sell; null on a day off and without a goal. */
+      dailyGoal: dailyGoalCents === null ? null : dailyGoalCents / 100,
       /** The goal at an even pace; null without a goal. */
-      pace: goalCents === null ? null : Math.round((goalCents * (index + 1)) / dayCount) / 100,
+      pace: paceCents === null ? null : Math.round(paceCents) / 100,
     };
   });
 }
 
+type Status =
+  | "open"
+  | "no_goal"
+  | "reached_before"
+  | "reopened"
+  | "reached_today"
+  | "no_days_left";
+
+/** `beforeCents` is the net before today, and `nowCents` the net of the month. */
+function statusOf(
+  goalCents: number | null,
+  beforeCents: number,
+  nowCents: number,
+  daysLeft: number,
+  daysAfterToday: number,
+): Status {
+  if (goalCents === null) return "no_goal";
+  const wasReached = beforeCents >= goalCents;
+  if (nowCents >= goalCents) return wasReached ? "reached_before" : "reached_today";
+  if (daysLeft === 0 || (wasReached && daysAfterToday === 0)) return "no_days_left";
+  return wasReached ? "reopened" : "open";
+}
+
+/** The situation of today and the forecast of the month. Null in a past month. */
+export function describeToday(totals: Progress, calendar: Calendar, month: string, today: string) {
+  if (month !== toMonth(today)) return null;
+
+  const days = daysOf(month);
+  const isWorkingDayNow = workingDays(calendar, today, today);
+  const isWorkingDay = isWorkingDayNow(today);
+  const daysLeft = days.filter((day) => day >= today && isWorkingDayNow(day)).length;
+  const daysPassed = days.filter(
+    (day) => day < today && workingDays(calendar, day, today)(day),
+  ).length;
+
+  const goalCents = totals.goal === null ? null : toCents(totals.goal);
+  const beforeCents = toCents(totals.net_before_today);
+  const nowCents = netCentsOf(totals);
+  const status = statusOf(
+    goalCents,
+    beforeCents,
+    nowCents,
+    daysLeft,
+    daysLeft - Number(isWorkingDay),
+  );
+  // The average of the days that passed, for every working day left. Never below the net of now.
+  const forecastCents =
+    daysPassed > 0 && daysLeft > 0
+      ? Math.max(nowCents, Math.round((beforeCents * (daysPassed + daysLeft)) / daysPassed))
+      : null;
+
+  return {
+    isWorkingDay,
+    /** Today included. */
+    workingDaysLeft: daysLeft,
+    /** Of today. */
+    net: (nowCents - beforeCents) / 100,
+    status,
+    /** Of today or, on a day off, of the next working days. Only when the status is open. */
+    dailyGoal:
+      status === "open" && goalCents !== null
+        ? shareOf(goalCents - beforeCents, daysLeft, 0) / 100
+        : null,
+    forecast:
+      forecastCents === null
+        ? null
+        : { amount: forecastCents / 100, percent: percentOf(forecastCents, goalCents) },
+  };
+}
+
 /** The parts that the user cannot see stay null. */
 export function buildDashboard(data: DashboardData, order: Order, direction: Direction) {
+  const { calendar, today } = data;
   const month = toMonth(data.month);
+  // The database sends the calendar with every part that uses it.
+  const progress = (totals: Progress | null) =>
+    totals &&
+    calendar && { ...summarize(totals), today: describeToday(totals, calendar, month, today) };
+
   return {
     month,
-    currentMonth: toMonth(data.today),
-    own: data.own && summarize(data.own),
-    company: data.company && summarize(data.company),
+    currentMonth: toMonth(today),
+    own: progress(data.own),
+    company: progress(data.company),
     ranking: data.ranking && rankSellers(data.ranking, order, direction),
-    days: data.charts && listDays(data.charts, month, data.today),
+    days: data.charts && calendar && listDays(data.charts, calendar, month, today),
   };
 }

@@ -45,6 +45,9 @@ Do not add other runtime dependencies without asking.
 | `organizations` | Tenant (a company) | `id`, `name`, `currency` (`USD` / `BRL` / `EUR`), `time_zone` (decides when its months start and end), `created_at` |
 | `memberships` | User ↔ organization with role | `organization_id`, `user_id`, `role` (`owner` / `manager` / `seller`), `display_name` |
 | `goals` | Monthly targets | `organization_id`, `period` (first day of month), `seller_id` (the seller's membership; null = company goal), `target_amount`, `created_at`, `updated_at` |
+| `goal_versions` | The amounts that each goal had, so that past days keep their daily goal. Clients cannot read it | `organization_id`, `period`, `seller_id`, `effective_from` (the first day it counts), `target_amount` (null = removed) |
+| `work_weeks` | Versions of the working days of the week | `organization_id`, `effective_from`, `weekdays` (1 = Monday to 7 = Sunday) |
+| `calendar_dates` | Days off and extra working days | `organization_id`, `day`, `name`, `kind` (`day_off` / `work_day`), `repeats` (every year), `effective_from`, `effective_until` (null while in the list) |
 | `sales` | Closed sales, never edited or deleted | `organization_id`, `number` (sequential in each organization), `seller_id`, `amount`, `occurred_at`, `sold_on` (day in the organization's time zone), `canceled_at`, `source` (`manual` / `webhook`), `external_id` (its id in the system that sent it; only for the webhook) |
 | `sale_returns` | Whole or partial returns of a sale | `organization_id`, `sale_id`, `amount`, `returned_at`, `returned_on` (the day it counts on), `canceled_at` |
 | `seller_permissions` | What each seller can do and see, one row per permission | `organization_id`, `seller_id`, `permission` (`record_sales` / `cancel_sales` / `return_sales` / `view_goals` / `view_members` / `view_own_progress` / `view_company_progress` / `view_ranking` / `view_charts`) |
@@ -60,6 +63,7 @@ Do not add other runtime dependencies without asking.
 | --- | --- | --- | --- |
 | Invite members, manage tokens | ✓ | — | — |
 | Set goals | ✓ | ✓ | — |
+| Choose the working days and the days off | ✓ | ✓ | — |
 | Change seller permissions | ✓ | ✓ | — |
 | Record a sale | ✓ | ✓ | own sales, with permission (on by default) |
 | Cancel a sale on the same day | ✓ | ✓ | own sales, with permission (off by default) |
@@ -97,7 +101,8 @@ Do not add other runtime dependencies without asking.
 
 **S4b — Working days and daily goal**
 - Owner/manager chooses the working days of the week and the holidays of the organization.
-- The daily goal is what is left of the monthly goal divided by the working days left, so it adjusts itself every day.
+- The daily goal is what is left of the monthly goal divided by the working days left, so it adjusts itself every day. Changes to the goal or to the calendar apply from today on, and past days keep the goals that they had.
+- The dashboard shows the goal of today, a forecast at the current rate, and the daily goals in the chart.
 - Acceptance: days off have no goal; the daily goals always add up to what is left of the monthly goal.
 
 **S5 — TV mode** (after MVP)

@@ -46,6 +46,7 @@ const goals: string[] = [];
 const sales: string[] = [];
 const returns: string[] = [];
 const extraPermissions: string[] = [];
+const calendarDates: string[] = [];
 const sellersByOrganization = new Map<string, string[]>();
 
 for (const { name, domain, sellers, currency, timeZone } of ORGANIZATIONS) {
@@ -202,6 +203,25 @@ for (const [organizationId, sellerIds] of sellersByOrganization) {
   }
 }
 
+// Generated after the sales, so that nothing above changes. Aurora is the first organization.
+const [auroraId] = sellersByOrganization.keys();
+for (const { day, name } of [
+  { day: "2000-01-01", name: "New Year's Day" },
+  { day: "2000-12-25", name: "Christmas" },
+]) {
+  calendarDates.push(
+    row(
+      quote(faker.string.uuid()),
+      quote(auroraId),
+      quote(day),
+      quote(name),
+      "'day_off'",
+      "true",
+      quote("2000-01-01"),
+    ),
+  );
+}
+
 const insert = (table: string, columns: string, rows: string[]) =>
   `insert into ${table}\n  (${columns})\nvalues\n${rows.join(",\n")};\n`;
 
@@ -272,6 +292,16 @@ set returned_on = r.returned_on + d.days,
 ${DAYS_TO_TODAY}
 where d.id = r.organization_id;
 `,
+  // A trigger gives Monday to Friday to every organization.
+  "-- Aurora also works on Saturdays, but not on two holidays.\n" +
+    `update public.work_weeks set weekdays = '{1,2,3,4,5,6}' where organization_id = ${quote(auroraId)};\n`,
+  insert(
+    "public.calendar_dates",
+    "id, organization_id, day, name, kind, repeats, effective_from",
+    calendarDates,
+  ),
+  "-- Each goal counts from the first day of its month, not from the day of the load.\n" +
+    "update public.goal_versions set effective_from = period;\n",
 ].join("\n");
 
 writeFileSync("supabase/seed.sql", sql);

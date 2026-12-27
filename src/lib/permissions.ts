@@ -28,7 +28,7 @@ export const PERMISSION_GROUPS = [
       {
         value: "view_company_progress",
         label: "Company progress",
-        note: "The company total and goal.",
+        note: "The company total and goal, and the sales of today.",
         shows: ["view_goals"],
       },
       {
