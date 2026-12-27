@@ -14,15 +14,16 @@ This is a portfolio project under active development. All companies, people and 
 - Monthly goals for the company and for each seller, with a record of every change
 - Sales recorded by hand, with same-day cancellation, returns from the next day on, and a net total per month
 - A sales webhook for other systems, with tokens that the owner creates and revokes
-- Permissions that decide what each seller can do and see
+- A dashboard for each month: progress against the goals, a seller ranking in three orders, sales per day, and the accumulated total against an even pace
+- Permissions that decide what each seller can do and see, including each part of the dashboard, with a warning when one page shows what another permission hides
 - Currency (USD, BRL or EUR) and time zone per organization
 - Tenant isolation enforced by the database and covered by automated tests
 
-**Planned:** dashboard, TV mode, lead distribution.
+**Planned:** working days with a daily goal, TV mode, lead distribution.
 
 ## Tech stack
 
-Next.js (App Router), TypeScript, Supabase (Postgres, Auth, Row Level Security), Tailwind CSS, shadcn/ui, Zod, Vitest, pgTAP and GitHub Actions.
+Next.js (App Router), TypeScript, Supabase (Postgres, Auth, Row Level Security), Tailwind CSS, shadcn/ui, Recharts, Zod, Vitest, pgTAP and GitHub Actions.
 
 ## Run locally
 
@@ -48,7 +49,11 @@ The password is `demo-password` for every user. These accounts exist only in the
 | Aurora Home Stores | `owner@aurora.example` | `manager@aurora.example` | `seller1@aurora.example` to `seller5@aurora.example` |
 | Harbor Sports | `owner@harbor.example` | `manager@harbor.example` | `seller1@harbor.example` to `seller3@harbor.example` |
 
-In both organizations, `seller1` can also cancel and return their own sales. The other sellers have the default permissions: record sales, and view goals and members.
+In both organizations, `seller1` can also cancel and return their own sales. The other sellers have the default permissions: record sales, and view goals, members and every part of the dashboard.
+
+### Demo dates
+
+The demo has 54 days of sales. Loading it moves them by whole days, so that the last ones are from that day and the dashboard always opens with data. Amounts, sellers and goals do not change. After some days without a reload, run `npx supabase db reset` to bring the sales up to today again. This deletes everything else in the local database. The goals cover 2026 and 2027.
 
 ### Scripts
 
@@ -61,6 +66,8 @@ In both organizations, `seller1` can also cancel and return their own sales. The
 | `npm run db:seed` | Regenerates `supabase/seed.sql` |
 | `npm run db:types` | Regenerates `src/types/database.ts` from the local database |
 | `npx supabase db reset` | Reapplies migrations and seed |
+
+`npm run test:db` needs a database that was just reset. After you use the app, some of its tests fail until you run `npx supabase db reset`: the one that compares the dashboard with the demo data says so, but others do not say why.
 
 ## Sales webhook
 

@@ -200,3 +200,104 @@ AC numbers match the story. §2.4 has no extension.
 - The fix for C1 is the simpler option: it removes a special case instead of adding one.
 - The seed test checks its own data first and says what to do when it was changed.
 - The manual test now reads as one path, where each step prepares the next.
+
+## Round 3 — 2026-12-27 — spec rev. 4
+
+**Verdict:** APPROVED (weighted average 4.6) · **Conformance with the story:** CONFORMANT
+
+The user's changes are all in the spec, and the new SQL is right as far as reading shows. Every number in §5.2 is correct. Four LOW findings are open: one asks the user about the order by number of sales (C8), and three correct wording and steps (C9 to C11).
+
+Method: read-only. The SQL was read, not run. The numbers were recalculated from the text of `supabase/seed.sql`, and the conflict rules were run for all 64 combinations, with a script outside the repository. Recharts is not installed, so the charts are still unchecked. The story was rev. 4 and under analysis at the same time; a later change to it is not covered here.
+
+### Scores by dimension
+
+| Dimension | Weight | Score | Reason |
+| --- | --- | --- | --- |
+| Accuracy | 25% | 5 | Every decision and AC is covered; no phantom requirement |
+| Completeness | 25% | 4 | All sections and tests present; the manual test misses pop-ups that will open (C10, C11) |
+| Consistency | 20% | 4 | FR-8 and a comment say more than D15 does (C9) |
+| Feasibility | 15% | 5 | SQL, backfill, BigInt and conflict rules work with the current code and settings |
+| Alignment | 15% | 5 | Follows S3a and S3b |
+
+### Traceability (story → spec → test)
+
+| Story | Spec | Test | Status |
+| --- | --- | --- | --- |
+| D1, D2, D3, D9, AC1 | FR-1, FR-3, NFR-2 | 5.1, 5.2, 5.4, 5.6 | OK |
+| D20, AC2 | FR-1 | 5.2 | OK |
+| D3 to D7, AC3 | FR-4 | 5.1, 5.4, 5.6 | OK, see C8 |
+| D8, AC4 | FR-5 | 5.4 | OK |
+| D10, AC5 | FR-6 | 5.4, 5.6 | OK |
+| D11, AC6 | FR-7 | 5.4, 5.6 | OK |
+| D2, AC7 | FR-1 | 5.1 | OK |
+| D13, D18, AC8 | FR-1 | 5.1, 5.4, 5.6 | OK |
+| D16, D18, AC9 | FR-1, FR-10, NFR-1 | 5.1, 5.3, 5.4, 5.6 | OK |
+| D12, D15, AC10 | FR-8 | 5.1, 5.5 | OK, see C9 |
+| D14, AC11 | FR-9, NFR-3 | 5.4, 5.6 | OK, see C10 and C11 |
+| D16, AC12 | FR-10 | 5.4, 5.6 | OK |
+| D17, AC13 | FR-2 | 5.1, 5.4 | OK |
+| D19, AC14 | FR-11 | 5.2, 5.5 | OK |
+| D22, AC15 | NFR-3, NFR-4 | 5.6 | OK |
+| AC16 | all | 5.5 | OK |
+| D21 | NFR-5, §3.5 | 5.5 | OK |
+
+AC numbers match the story. §2.4 has no extension. S4b is not anticipated.
+
+### Check against the code
+
+- **Names in the function:** no conflict between variables, parameters and columns. Table columns are qualified, and no table or CTE is called `dashboard`.
+- **`full_returns`:** `group by s.id` allows `s.seller_id` and `s.amount`, because `id` is the primary key (`20261227120000_sales_and_permissions.sql:13`). The sum has the returns of all months. A sale completed in a later month fails `max(...) < next_month`, and one completed earlier has no return in this month. So each sale counts once, in the month that completed it. A canceled return is left out of both the sum and the date.
+- **Below zero:** a seller whose only movement is a full return of an older sale has -1 in this order. §5.4 covers values below 0.
+- **Null parts:** a part without permission, and `own` for a manager, become JSON `null`. `count(*)` and `numeric` become JSON numbers. The parts that a seller cannot see are never put in the answer.
+- **42501:** null, unknown and other organizations make `private.can` false four times, so the error is the same and comes before any read.
+- **Backfill:** one row of `view_goals` per seller, so no duplicate key. Owners and managers have no rows, so they get none. The enum values were added by the previous file. The three cases of §5.5 follow from the SQL.
+- **BigInt:** `target` is ES2017 (`tsconfig.json`), which refuses literals like `100n`, but the spec uses `BigInt(...)`, and `lib` has `esnext`. Run in Node: -0.567% gives -0.56 and -0.001% gives 0.
+- **Conflict rules:** for the 64 combinations, each checkbox and both "Everything in …", accepting always ends the pairs of the pop-up. In 45 cases it creates others (C10).
+- **Seed numbers:** all of §5.2 matches: both December tables with the new "In full" column, the whole seed, November, the days, and 25 canceled sales (17 and 8). No sale of the seed has more than one return, so only §5.1 tests a sale completed in two parts, and it does.
+- **Examples in §3.5:** 75.23%, R$43,338.53 and 68.26% follow from the table.
+- **Existing tests that break:** `permissions.test.sql:37, 51, 60, 91`, `sales.test.sql:237`, `tenant_isolation.test.sql:122`, `tests/lib/paths.test.ts:5` and `tests/server/actions.test.ts:151, 158`. All are in files of §3.9.
+
+### Status of previous findings
+
+| Finding | Status | Evidence |
+| --- | --- | --- |
+| C1 to C6 | RESOLVED | Still so in rev. 4: §3.5 item 4 and the accumulated table, no ids in §3.1, §5.6, §5.2, §3.3 |
+| C7 | RESOLVED | §3.9 and §5.4 list `tests/server/actions.test.ts`, with both lines and the new names |
+
+### Findings
+
+#### C8 — LOW (Accuracy, requirement covered) — user decision — The order by number of sales can look wrong with the seed
+
+- **Evidence:** in December, Hulda Nicolas has 31 sales and Maxie Ferry 32, with one returned in full. Both count 31, so they share position 2, while the page shows "31 sales" and "32 sales" (§3.5 item 3). The sentence above the list gives the rule, but no number says which seller it applies to.
+- **Why it is a user decision:** the user chose to show only the totals sold and returned (D3), and the spec follows that.
+- **Option:** in this order only, write "3 returns, 1 in full". The function already sends `full_return_count`. This is not a count of valid sales. If the user prefers the page as it is, nothing changes.
+
+#### C9 — LOW (Consistency, no contradiction) — correction — FR-8 and a comment say more than D15
+
+- **Evidence:** FR-8 says that existing sellers get the permissions "only if they already see what each part shows", and the comment in §3.1 says "the parts that show nothing hidden from them today". But today a seller reads only their own sales (`20261227120000_sales_and_permissions.sql:542-544`), so the company total, the charts and the ranking are new to them. D15 is narrower: not to show what a manager chose to hide.
+- **Fix:** in FR-8, "only if they already have Goals and, for the ranking, also Members". In the comment, "Existing sellers do not get a part that shows what a manager hid from them."
+
+#### C10 — LOW (Completeness, every FR has a test) — correction — Accepting the suggestion often creates another conflict, and no step shows it
+
+- **Evidence:** a new seller has everything on. The owner turns Members off and accepts "Turn off Goals and Ranking too". Goals is now off, but Own progress, Company progress and Charts still show goals. §3.7 decides this: no second pop-up, only the note. D14 allows it. Still, it is one of the most likely changes to a new seller, and neither §5.4 nor §5.6 checks the note in it.
+- **Fix:** add this case to `tests/lib/permissions.test.ts` (the three pairs that remain) and to §5.6 (the note appears after accepting). Say in §3.7 that accepting does not open a second pop-up, because AC11 says "each change".
+
+#### C11 — LOW (Completeness, every FR has a test) — correction — Two manual steps leave out what will happen
+
+- **Evidence:**
+  - §5.6 step 5 turns off "Ranking, Company progress and Charts". In that order, turning Company progress off with Charts still on opens a pop-up, which the step does not mention.
+  - In the last item of step 6, only Own progress and Ranking are on, so "Everything in Dashboard" is half marked. The first click turns everything on (`permissions-form.tsx`, `checked={all}`), and only the second turns it off.
+- **Fix:** in step 5, turn Charts off before Company progress, or expect the pop-up "Turn off Charts too" and accept it. In step 6, write "Everything in Dashboard on, then off".
+
+### Security
+
+- The four permissions are checked before anything is read, and again for each part. The function has an empty `search_path`, is revoked from `public` and `anon`, and returns no ids.
+- Policies and tables do not change. Future months are refused inside the function, so no future goal leaves it.
+- The month, order, direction and the JSON of the function are validated. The service checks the session and the permissions, and gives the 404 page.
+- No service role key, no secret, and only the two approved dependencies. The rollback is only in the spec.
+
+### What is good
+
+- The completed return is dated by its last part, so a past month does not change when a sale is returned in full later.
+- Each permission is tested alone, without Goals and Members, which is the case the user asked for.
+- Percentages are cut in whole numbers, so "100%" always means that the goal was reached.

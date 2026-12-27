@@ -173,3 +173,76 @@ All twelve findings of round 1 are resolved, and none of the fixes creates a blo
 - The pop-up now helps a manager who is hiding something, instead of only undoing the click.
 - D19 states what never changes in the demo data, and AC14 checks it.
 - R1, R2 and R8 say plainly what the choices cost.
+
+## Round 3 — 2026-12-27 — story rev. 4
+
+**Verdict:** GO — score 10/10
+
+Rev. 4 applies all seven points of the user's review and his later answers, and moves the working days to S4b without leaving anything of them in this story. The seed test, the limit on future months and the landing page still fit together. Three LOW corrections are open: the number behind the order by sales, what happens after accepting the pop-up, and small gaps in the text.
+
+### Checklist (10 points)
+
+| # | Item | OK? | Note |
+| --- | --- | --- | --- |
+| 1 | Clear title | yes | |
+| 2 | Problem or need explained | yes | §1, with the split into S4a and S4b |
+| 3 | Testable ACs | yes | AC11 is ambiguous in one case (C19) |
+| 4 | Scope IN and OUT | yes | §6 records what the user already decided for S4b |
+| 5 | Dependencies mapped | yes | |
+| 6 | Complexity estimated | yes | COMPLEX, with reasons |
+| 7 | Business value | yes | §1 |
+| 8 | Risks | yes | R1 and R2 updated for the four parts |
+| 9 | Definition of done | yes | AC16 and the manual test |
+| 10 | Aligned with the request and docs | yes | Brief §6 has S4a and S4b; its permission list and roles table are in the documentation task |
+
+### Status of previous findings
+
+C1 to C12 were resolved in round 2, and rev. 4 does not undo any of them.
+
+| Finding | Status | Evidence |
+| --- | --- | --- |
+| C13 | RESOLVED | AC16 names the check of existing sellers as done once by hand, on a database that already had sellers. |
+| C14 | RESOLVED | D20 first checks that sales, returns and goals were not changed. AC16 leaves "today" to a manual check, and the README task covers the reset. |
+| C15 | RESOLVED | AC6: the chart covers the whole month, and only the line of the accumulated total ends today. |
+| C16 | RESOLVED | The user chose separate permissions, so the interpretation is gone (D12, D13). |
+| C17 | RESOLVED | AC12, D16 and D18 are complete, and the policies are cited as `:558-572`, which is correct. |
+
+### The user's review of rev. 3
+
+| Point | Applied? | Where |
+| --- | --- | --- |
+| 1. A permission for each part | yes | D1, D12, D13. His example works: Own progress shows what the seller sold, the goal and what is left, with Ranking off (D9, AC8). |
+| 2. Both directions of the order | yes | D4, D6, AC3, AC13 |
+| 3. Existing sellers | yes | D15, now for each part (see C20) |
+| 4. Warning for Goals without Members | yes | D14 |
+| 5. Sold, returned and net clearly visible; only two counts; valid sales in the order | yes | D2, D3, AC1 to AC3 (see C18) |
+| 6. Two decimals | yes | D8, AC4 |
+| 7. Pace line; daily goal that adjusts itself | yes | D11 here; the daily goal is in S4b (§1, §6, brief §6) |
+
+### Findings
+
+#### C18 — LOW — correction — The number behind the order by sales is not visible, and part of its rule is not marked as a proposal
+
+- **Evidence:** D4 says "All the numbers are always visible". The user chose to show only the totals of sales and returns, so the number that D3 uses for the order (sales without those returned in full) is never on the page. A seller with 5 sales can be below one with 4. The notice in D3 explains this, but the sentence in D4 is not true.
+- D3 also takes the sale away "in the month of the return that completed it". The user was only asked about full and partial returns. The choice of month is sound, because it follows D2 and never changes a closed month, but D3 marks only the notice as a technical proposal.
+- With this rule the number can be negative: a seller without sales in December, whose November sale is returned in full in December, has -1. No decision or AC mentions it.
+- **Fix:** correct the sentence in D4, mark the month as a technical proposal, and add the negative case to D3 and AC3. Add this number to AC2 too, so that the seed test covers it.
+
+#### C19 — LOW — correction — Accepting the pop-up can create new conflicts, and D14 and AC11 disagree on what happens then
+
+- **Evidence:** with everything on, a manager turns Members off. The pop-up offers to turn off what still shows the names: Ranking and Goals. Accepting turns Goals off, and now Own progress, Company progress and Charts show goals that are hidden. D14 leaves these to the permanent note ("also those that remain after accepting"), but AC11 says that "each change that creates a conflict of D14 opens the pop-up". The same happens when turning Charts on with Goals and Members off: accepting turns Goals on, which shows the names. With the single permission of rev. 3, no answer created a new conflict.
+- **Fix:** choose one behavior and write it in both places. The simplest is that only a change made by the person opens the pop-up, and accepting never opens another one. The note then lists what remains.
+
+#### C20 — LOW — correction — Small gaps in the text
+
+- D6 says that the order from lowest to highest "only turns the list around", and that "ties are listed by name". If the whole list is turned around, tied sellers appear from Z to A. Say that ties are by name in both directions.
+- D15 is wider than what the user approved. He said "ok" to "only with Goals and Members on", and now three of the parts need only Goals. This fits D13, and it is marked as a proposal, but point it out when he approves rev. 4.
+- D14 warns that Charts show the company total when Company progress is off. Ranking gives the same total by adding up the sellers, but only R1 says so. Point this out too, or add the case to D14.
+- D8 does not say how a very small negative percentage appears. Dropping the decimals of -0.004% can give "-0.00%". Say that it shows as 0.00%.
+
+### What is good
+
+- Each part shows everything it needs, and the function sends only the parts that the person can see, so a permission is not just a hidden card.
+- D15 was redone for each part instead of being copied to all four.
+- Position 1 stays with the highest number in both directions, so turning the list around never makes the last seller look first.
+- S4b is out of scope but has the user's decisions written down, so they are not lost.

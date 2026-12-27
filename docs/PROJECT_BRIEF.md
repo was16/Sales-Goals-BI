@@ -47,7 +47,7 @@ Do not add other runtime dependencies without asking.
 | `goals` | Monthly targets | `organization_id`, `period` (first day of month), `seller_id` (the seller's membership; null = company goal), `target_amount`, `created_at`, `updated_at` |
 | `sales` | Closed sales, never edited or deleted | `organization_id`, `number` (sequential in each organization), `seller_id`, `amount`, `occurred_at`, `sold_on` (day in the organization's time zone), `canceled_at`, `source` (`manual` / `webhook`), `external_id` (its id in the system that sent it; only for the webhook) |
 | `sale_returns` | Whole or partial returns of a sale | `organization_id`, `sale_id`, `amount`, `returned_at`, `returned_on` (the day it counts on), `canceled_at` |
-| `seller_permissions` | What each seller can do and see, one row per permission | `organization_id`, `seller_id`, `permission` (`record_sales` / `cancel_sales` / `return_sales` / `view_goals` / `view_members`) |
+| `seller_permissions` | What each seller can do and see, one row per permission | `organization_id`, `seller_id`, `permission` (`record_sales` / `cancel_sales` / `return_sales` / `view_goals` / `view_members` / `view_own_progress` / `view_company_progress` / `view_ranking` / `view_charts`) |
 | `webhook_tokens` | Tokens for external systems | `organization_id`, `token_hash`, `label`, `created_at`, `revoked_at` |
 | `seller_codes` | Identifies each seller in the webhook, never changes | `organization_id`, `seller_id`, `code` |
 | `leads` | Incoming leads (phase 2) | `organization_id`, `name`, `channel`, `status`, `created_at` |
@@ -66,7 +66,8 @@ Do not add other runtime dependencies without asking.
 | Register a return, or cancel it on the same day | ✓ | ✓ | own sales, with permission (off by default) |
 | View sales and returns | ✓ | ✓ | own only |
 | View goals, view members | ✓ | ✓ | with permission (on by default) |
-| View dashboard and leaderboard | ✓ | ✓ | ✓ |
+| View the dashboard: company progress, ranking, charts | ✓ | ✓ | each part with its own permission (on by default) |
+| View own progress on the dashboard | — | — | with permission (on by default) |
 
 ## 6. Stories (MVP = S1–S4)
 
@@ -89,9 +90,15 @@ Do not add other runtime dependencies without asking.
 - Record a sale through `POST /api/webhooks/sales` authenticated by an organization token.
 - Acceptance: invalid payloads return 422 with a readable error; tokens are stored hashed and can be revoked; duplicate webhook deliveries (same external id) are ignored.
 
-**S4 — Dashboard**
+**S4a — Dashboard**
 - Month progress vs. company goal, per-seller progress, ranking and a daily sales chart.
+- Owner/manager chooses which parts each seller sees.
 - Acceptance: numbers match the seed data in a test; page works on mobile and desktop.
+
+**S4b — Working days and daily goal**
+- Owner/manager chooses the working days of the week and the holidays of the organization.
+- The daily goal is what is left of the monthly goal divided by the working days left, so it adjusts itself every day.
+- Acceptance: days off have no goal; the daily goals always add up to what is left of the monthly goal.
 
 **S5 — TV mode** (after MVP)
 - Full-screen leaderboard that updates in real time (Supabase Realtime) and highlights when a seller hits the goal.

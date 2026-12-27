@@ -1,7 +1,7 @@
 -- A member of organization A must never read or write organization B.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(124);
+select plan(127);
 
 create function pg_temp.act_as(user_id uuid) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object('sub', user_id, 'role', 'authenticated')::text, true),
@@ -111,6 +111,8 @@ select throws_ok($$ select public.return_sale('aaaaaaaa-0000-0000-0000-000000000
 select throws_ok($$ select public.cancel_return('aaaaaaaa-0000-0000-0000-000000000000', 'b3000000-0000-0000-0000-000000000001') $$, 'SG008', null, 'cancel_return: a return of B is not found in A');
 select is(public.current_day('bbbbbbbb-0000-0000-0000-000000000000'), null, 'current_day: null for B');
 select is(public.sales_total('bbbbbbbb-0000-0000-0000-000000000000', date_trunc('month', current_date)::date), 0::numeric, 'sales_total: 0 for B');
+select throws_ok($$ select public.dashboard('bbbbbbbb-0000-0000-0000-000000000000') $$, '42501', 'You do not have permission to do this', 'dashboard: refused for B');
+select throws_ok($$ select public.dashboard('99999999-0000-0000-0000-000000000000') $$, '42501', 'You do not have permission to do this', 'dashboard: refused for an unknown id');
 select throws_ok('select sale_count from public.organizations', '42501', null, 'nobody reads the number of sales');
 select throws_ok($$ select private.writable_sale('aaaaaaaa-0000-0000-0000-000000000000', 'a2000000-0000-0000-0000-000000000001') $$, '42501', null, 'internal functions are not callable');
 select throws_ok($$ select * from public.record_webhook_sale('token') $$, '42501', 'permission denied for function record_webhook_sale', 'signed-in users cannot call the webhook function');
@@ -119,7 +121,7 @@ select results_eq($$ select target_amount from public.goals where organization_i
 select results_eq($$ select currency::text, time_zone from public.organizations where id = 'bbbbbbbb-0000-0000-0000-000000000000' $$, $$ values ('EUR', 'Europe/Paris') $$, 'settings: B is unchanged');
 select results_eq($$ select amount, canceled_at from public.sales where organization_id = 'bbbbbbbb-0000-0000-0000-000000000000' $$, $$ values (200.00, null::timestamptz) $$, 'sales: B is unchanged');
 select results_eq($$ select amount, canceled_at from public.sale_returns where organization_id = 'bbbbbbbb-0000-0000-0000-000000000000' $$, $$ values (20.00, null::timestamptz) $$, 'sale_returns: B is unchanged');
-select is((select count(*) from public.seller_permissions where seller_id = 'b1000000-0000-0000-0000-000000000002'), 3::bigint, 'seller_permissions: B is unchanged');
+select is((select count(*) from public.seller_permissions where seller_id = 'b1000000-0000-0000-0000-000000000002'), 7::bigint, 'seller_permissions: B is unchanged');
 select results_eq($$ select label, revoked_at from public.webhook_tokens where organization_id = 'bbbbbbbb-0000-0000-0000-000000000000' $$, $$ values ('Token B', null::timestamptz) $$, 'webhook_tokens: B is unchanged');
 select throws_ok($$ insert into public.sales (organization_id, number, seller_id, amount, sold_on) values ('aaaaaaaa-0000-0000-0000-000000000000', 9, 'b1000000-0000-0000-0000-000000000002', 1, current_date) $$, '23503', null, 'a sale cannot reference a seller of another organization');
 select throws_ok($$ insert into public.sale_returns (organization_id, sale_id, amount, returned_on) values ('aaaaaaaa-0000-0000-0000-000000000000', 'b2000000-0000-0000-0000-000000000001', 1, current_date) $$, '23503', null, 'a return cannot reference a sale of another organization');
@@ -189,6 +191,7 @@ select throws_ok($$ select public.cancel_return('aaaaaaaa-0000-0000-0000-0000000
 select throws_ok($$ select public.set_seller_permissions('aaaaaaaa-0000-0000-0000-000000000000', 'a1000000-0000-0000-0000-000000000002', '{}') $$, '42501', 'permission denied for function set_seller_permissions', 'anon cannot call set_seller_permissions');
 select throws_ok($$ select public.current_day('aaaaaaaa-0000-0000-0000-000000000000') $$, '42501', 'permission denied for function current_day', 'anon cannot call current_day');
 select throws_ok($$ select public.sales_total('aaaaaaaa-0000-0000-0000-000000000000', current_date) $$, '42501', 'permission denied for function sales_total', 'anon cannot call sales_total');
+select throws_ok($$ select public.dashboard('aaaaaaaa-0000-0000-0000-000000000000') $$, '42501', 'permission denied for function dashboard', 'anon cannot call dashboard');
 select throws_ok($$ select public.accept_invitation('token', 'Anon') $$, '42501', null, 'anon cannot accept invitations');
 select throws_ok($$ select public.create_webhook_token('aaaaaaaa-0000-0000-0000-000000000000', 'Anon', repeat('c', 64)) $$, '42501', 'permission denied for function create_webhook_token', 'anon cannot call create_webhook_token');
 select throws_ok($$ select public.revoke_webhook_token('aaaaaaaa-0000-0000-0000-000000000000', 'a4000000-0000-0000-0000-000000000001') $$, '42501', 'permission denied for function revoke_webhook_token', 'anon cannot call revoke_webhook_token');

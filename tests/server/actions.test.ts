@@ -144,18 +144,18 @@ describe("server actions stop invalid input before the service", () => {
 });
 
 describe("landing pages", () => {
-  it("a new organization opens on Sales", async () => {
+  it("a new organization opens on its landing page", async () => {
     vi.mocked(organizations.createOrganization).mockResolvedValue({ organizationId });
     const input = { name: "Aurora", displayName: "Ana", currency: "BRL", timeZone: "UTC" };
     await organizationActions.createOrganizationAction({}, form(input));
-    expect(redirect).toHaveBeenCalledWith(`/org/${organizationId}/sales`);
+    expect(redirect).toHaveBeenCalledWith(`/org/${organizationId}`);
   });
 
-  it("an accepted invitation opens Sales", async () => {
+  it("an accepted invitation opens the landing page of the organization", async () => {
     vi.mocked(invitations.acceptInvitation).mockResolvedValue({ organizationId });
     const input = { token: "a".repeat(43), displayName: "Ana" };
     await invitationActions.acceptInvitationAction({}, form(input));
-    expect(redirect).toHaveBeenCalledWith(`/org/${organizationId}/sales`);
+    expect(redirect).toHaveBeenCalledWith(`/org/${organizationId}`);
   });
 });
 

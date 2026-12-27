@@ -1,8 +1,7 @@
+import { toCents } from "@/lib/money";
+
 type Seller = { id: string; display_name: string };
 type Goal = { seller_id: string | null; target_amount: number };
-
-// Whole cents, because sums of decimals are not exact.
-const toCents = (amount: number) => Math.round(amount * 100);
 
 /** The goals of one month. Amounts are null where there is no goal. */
 export function summarizeGoals(sellers: Seller[], goals: Goal[]) {
