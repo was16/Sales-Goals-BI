@@ -21,7 +21,7 @@ insert into public.memberships (organization_id, user_id, role, display_name) va
   ('aaaaaaaa-0000-0000-0000-000000000000', 'a0000000-0000-0000-0000-000000000002', 'manager', 'Manager'),
   ('aaaaaaaa-0000-0000-0000-000000000000', 'a0000000-0000-0000-0000-000000000003', 'seller', 'Seller');
 
--- The same value is asserted in tests/server/invitations/token.test.ts.
+-- The same value is asserted in tests/server/token.test.ts.
 select is(private.hash_token('fixed-test-token'), 'abae2c734c2b0249ef1d413fdf30c332c6875fde570f9bbeef4295966f0b4943', 'SQL and Node hash tokens the same way');
 
 -- Owner --------------------------------------------------------------------

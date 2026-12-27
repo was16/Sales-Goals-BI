@@ -25,14 +25,14 @@ export type Database = {
           Tables: {
             "audit_log": {
                   Row: {
-                    "action": string,"actor_id": string,"created_at": string,"entity": string,"entity_id": string,"id": string,"organization_id": string,"payload": NonNullable<Json>
+                    "action": string,"actor_id": string | null,"created_at": string,"entity": string,"entity_id": string,"id": string,"organization_id": string,"payload": NonNullable<Json>
                   }
                   ComputedFields: never
                   Insert: {
-                    "action": string,"actor_id": string,"created_at"?: string,"entity": string,"entity_id": string,"id"?: string,"organization_id": string,"payload": NonNullable<Json>
+                    "action": string,"actor_id"?: string | null,"created_at"?: string,"entity": string,"entity_id": string,"id"?: string,"organization_id": string,"payload": NonNullable<Json>
                   }
                   Update: {
-                    "action"?: string,"actor_id"?: string,"created_at"?: string,"entity"?: string,"entity_id"?: string,"id"?: string,"organization_id"?: string,"payload"?: NonNullable<Json>
+                    "action"?: string,"actor_id"?: string | null,"created_at"?: string,"entity"?: string,"entity_id"?: string,"id"?: string,"organization_id"?: string,"payload"?: NonNullable<Json>
                   }
                   Relationships: [
                     {
@@ -151,14 +151,14 @@ isOneToOne: false
                   ]
                 },"sales": {
                   Row: {
-                    "amount": number,"canceled_at": string | null,"id": string,"number": number,"occurred_at": string,"organization_id": string,"seller_id": string,"sold_on": string
+                    "amount": number,"canceled_at": string | null,"external_id": string | null,"id": string,"number": number,"occurred_at": string,"organization_id": string,"seller_id": string,"sold_on": string,"source": Database["public"]['Enums']["sale_source"]
                   }
                   ComputedFields: never
                   Insert: {
-                    "amount": number,"canceled_at"?: string | null,"id"?: string,"number": number,"occurred_at"?: string,"organization_id": string,"seller_id": string,"sold_on": string
+                    "amount": number,"canceled_at"?: string | null,"external_id"?: string | null,"id"?: string,"number": number,"occurred_at"?: string,"organization_id": string,"seller_id": string,"sold_on": string,"source"?: Database["public"]['Enums']["sale_source"]
                   }
                   Update: {
-                    "amount"?: number,"canceled_at"?: string | null,"id"?: string,"number"?: number,"occurred_at"?: string,"organization_id"?: string,"seller_id"?: string,"sold_on"?: string
+                    "amount"?: number,"canceled_at"?: string | null,"external_id"?: string | null,"id"?: string,"number"?: number,"occurred_at"?: string,"organization_id"?: string,"seller_id"?: string,"sold_on"?: string,"source"?: Database["public"]['Enums']["sale_source"]
                   }
                   Relationships: [
                     {
@@ -171,6 +171,26 @@ isOneToOne: false
       foreignKeyName: "sales_organization_id_seller_id_fkey"
       columns: ["organization_id","seller_id"]
 isOneToOne: false
+      referencedRelation: "memberships"
+      referencedColumns: ["organization_id","id"]
+    }
+                  ]
+                },"seller_codes": {
+                  Row: {
+                    "code": string,"organization_id": string,"seller_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "code": string,"organization_id": string,"seller_id": string
+                  }
+                  Update: {
+                    "code"?: string,"organization_id"?: string,"seller_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "seller_codes_organization_id_seller_id_fkey"
+      columns: ["organization_id","seller_id"]
+isOneToOne: true
       referencedRelation: "memberships"
       referencedColumns: ["organization_id","id"]
     }
@@ -195,6 +215,26 @@ isOneToOne: false
       referencedColumns: ["organization_id","id"]
     }
                   ]
+                },"webhook_tokens": {
+                  Row: {
+                    "created_at": string,"id": string,"label": string,"organization_id": string,"revoked_at": string | null,"token_hash": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"id"?: string,"label": string,"organization_id": string,"revoked_at"?: string | null,"token_hash": string
+                  }
+                  Update: {
+                    "created_at"?: string,"id"?: string,"label"?: string,"organization_id"?: string,"revoked_at"?: string | null,"token_hash"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "webhook_tokens_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
                 }
           }
           Views: {
@@ -213,6 +253,9 @@ isOneToOne: false
 "create_organization":
 { Args: { "currency": Database["public"]['Enums']["currency_code"],"display_name": string,"name": string,"time_zone": string }; Returns: string
                            },
+"create_webhook_token":
+{ Args: { "label": string,"organization_id": string,"token_hash": string }; Returns: undefined
+                           },
 "current_day":
 { Args: { "organization_id": string }; Returns: string
                            },
@@ -230,11 +273,19 @@ isOneToOne: false
 "record_sale":
 { Args: { "amount": number,"organization_id": string,"seller_id"?: string }; Returns: number
                            },
+"record_webhook_sale":
+{ Args: { "amount"?: number,"currency"?: string,"external_id"?: string,"seller_code"?: string,"token": string }; Returns: {
+              "created": boolean,"number": number,"sold_on": string
+            }[]
+                           },
 "remove_goal":
 { Args: { "organization_id": string,"period": string,"seller_id"?: string }; Returns: undefined
                            },
 "return_sale":
 { Args: { "amount": number,"organization_id": string,"sale_id": string }; Returns: undefined
+                           },
+"revoke_webhook_token":
+{ Args: { "organization_id": string,"token_id": string }; Returns: undefined
                            },
 "sales_total":
 { Args: { "month": string,"organization_id": string }; Returns: number
@@ -253,7 +304,7 @@ isOneToOne: false
                            }
           }
           Enums: {
-            "currency_code": "USD"|"BRL"|"EUR","member_role": "seller"|"manager"|"owner","seller_permission": "record_sales"|"cancel_sales"|"return_sales"|"view_goals"|"view_members"
+            "currency_code": "USD"|"BRL"|"EUR","member_role": "seller"|"manager"|"owner","sale_source": "manual"|"webhook","seller_permission": "record_sales"|"cancel_sales"|"return_sales"|"view_goals"|"view_members"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -373,7 +424,7 @@ export const Constants = {
           }
         },"public": {
           Enums: {
-            "currency_code": ["USD", "BRL", "EUR"],"member_role": ["seller", "manager", "owner"],"seller_permission": ["record_sales", "cancel_sales", "return_sales", "view_goals", "view_members"]
+            "currency_code": ["USD", "BRL", "EUR"],"member_role": ["seller", "manager", "owner"],"sale_source": ["manual", "webhook"],"seller_permission": ["record_sales", "cancel_sales", "return_sales", "view_goals", "view_members"]
           }
         }
 } as const

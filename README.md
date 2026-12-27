@@ -13,11 +13,12 @@ This is a portfolio project under active development. All companies, people and 
 - Invitation links that work once, expire after 7 days and only work for the invited email
 - Monthly goals for the company and for each seller, with a record of every change
 - Sales recorded by hand, with same-day cancellation, returns from the next day on, and a net total per month
+- A sales webhook for other systems, with tokens that the owner creates and revokes
 - Permissions that decide what each seller can do and see
 - Currency (USD, BRL or EUR) and time zone per organization
 - Tenant isolation enforced by the database and covered by automated tests
 
-**Planned:** sales webhook, dashboard, TV mode, lead distribution.
+**Planned:** dashboard, TV mode, lead distribution.
 
 ## Tech stack
 
@@ -61,17 +62,54 @@ In both organizations, `seller1` can also cancel and return their own sales. The
 | `npm run db:types` | Regenerates `src/types/database.ts` from the local database |
 | `npx supabase db reset` | Reapplies migrations and seed |
 
+## Sales webhook
+
+Another system can record a sale as it happens. The owner of the organization creates a token on the Integrations page, which also has the address, an example call and the code of each seller.
+
+```http
+POST /api/webhooks/sales
+Authorization: Bearer YOUR_TOKEN
+Content-Type: application/json
+
+{ "external_id": "ORDER-1042", "seller_code": "sel_4f9a1c07be32", "amount": 1499.90, "currency": "BRL" }
+```
+
+All four fields are required, and any other field is refused.
+
+| Field | Value |
+| --- | --- |
+| `external_id` | The id of the sale in the other system: a text from 1 to 100 characters, unique in the organization |
+| `seller_code` | The code of the seller, from the Integrations page |
+| `amount` | A number greater than zero, with up to two decimals, up to 9999999999.99 |
+| `currency` | The currency of the organization: `USD`, `BRL` or `EUR`. Amounts are never converted |
+
+The sale gets the date of the day it arrives, in the time zone of the organization. Every answer is JSON:
+
+| Status | When | Body |
+| --- | --- | --- |
+| 201 | The sale was recorded | `{ "number": 1042, "day": "2026-12-28", "duplicate": false }` |
+| 200 | The same delivery again: nothing is recorded | The original sale, with `"duplicate": true` |
+| 401 | The token is missing, unknown or revoked | `{ "error": "Invalid or revoked token." }` |
+| 409 | The `external_id` was already used with another seller or amount | `{ "error": "This external_id was already used for a different sale." }` |
+| 413 | The body is larger than 10 KB | `{ "error": "The body is larger than 10 KB." }` |
+| 422 | The payload is invalid, or the seller does not have permission to record sales | `{ "error": "Invalid payload.", "fields": { "amount": ["…"] } }`, without `fields` if the body is not a JSON object |
+| 500 | Something else failed | `{ "error": "Something went wrong. Please try again." }` |
+
+Repeating a delivery is always safe, so the other system can send it again when it gets no answer or a 500.
+
 ## Architecture decisions
 
 ### Row Level Security instead of filtering in the app
 
 With app-level filtering, one forgotten `where organization_id = ...` exposes another company's data. Here Postgres applies the rule to every query, and the app always connects as the signed-in user, never with an admin key.
 
-The cost is that access rules live in SQL and need tests of their own. [`supabase/tests/`](supabase/tests/) signs in as users of different organizations and roles and tries to cross each boundary. One test also fails if any new table is created without RLS.
+The sales webhook is the one case without a signed-in user, so RLS has nobody to check. The token takes that place: the app still has no admin key, and calls the only SQL function open to signed-out callers. That function compares the hash of the token before anything else, and then only touches the organization of that token. It enforces every rule by itself, because anyone can call it without the app.
+
+The cost is that access rules live in SQL and need tests of their own. [`supabase/tests/`](supabase/tests/) signs in as users of different organizations and roles and tries to cross each boundary. One test also fails if any new table is created without RLS, and another if signed-out callers can run any other function.
 
 ### Business rules on the server
 
-Pages only present data. Validation and rules live in [`src/server/`](src/server/), so they hold no matter which client makes the request. Some writes are SQL functions instead, because they change two tables that must change together: creating an organization, accepting an invitation, and every change to goals, sales, returns, seller permissions and settings, which also adds an entry to `audit_log`. These functions are the only way to write that data, so no client can skip their rules or the record.
+Pages only present data. Validation and rules live in [`src/server/`](src/server/), so they hold no matter which client makes the request. Some writes are SQL functions instead, because they change two tables that must change together: creating an organization, accepting an invitation, recording a sale from the webhook, and every change to goals, sales, returns, seller permissions, webhook tokens and settings, which also adds an entry to `audit_log`. These functions are the only way to write that data, so no client can skip their rules or the record.
 
 The database also decides what day it is in the time zone of the organization. Each sale and return keeps that day, so the result of a closed month never changes.
 

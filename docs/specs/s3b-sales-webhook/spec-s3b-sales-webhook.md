@@ -1,7 +1,7 @@
 # Spec — Sales webhook (S3b)
 
 > **Story:** [story-s3b-sales-webhook.md](story-s3b-sales-webhook.md) (approved by analysis, rev. 3)
-> **Status:** APPROVED (rev. 3, score 4.6, 2026-12-26). Approved in round 2; rev. 3 applies its three LOW findings
+> **Status:** IMPLEMENTED (approved as rev. 3, score 4.6, 2026-12-26). Approved in round 2; rev. 3 applies its three LOW findings
 > **Branch:** `feat/s3b-sales`
 > **Complexity:** COMPLEX. 1 migration (2 tables, 2 columns, 3 API functions, 1 trigger), 1 public endpoint, 1 new page, 3 changed pages, no new dependency.
 

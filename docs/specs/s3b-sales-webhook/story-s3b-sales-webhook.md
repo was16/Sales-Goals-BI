@@ -1,6 +1,6 @@
 # Story — Sales webhook (S3b)
 
-> **Status:** Ready for user review (2026-12-26). Rev. 3. [Spec](spec-s3b-sales-webhook.md) approved in round 2, score 4.6. Story analysis: GO in round 2, 9/10; rev. 3 applies its three LOW findings
+> **Status:** Implemented (2026-12-26), pending the user's manual test. Rev. 3. [Spec](spec-s3b-sales-webhook.md) approved in round 2, score 4.6. Story analysis: GO in round 2, 9/10; rev. 3 applies its three LOW findings
 > **Branch:** `feat/s3b-sales` (already created by the user)
 > **Original request:** "fiz o merge, pode iniciar-demanda S3b na branch nova". Brief, `docs/PROJECT_BRIEF.md` §6: "**S3b — Sales webhook** - Record a sale through `POST /api/webhooks/sales` authenticated by an organization token. - Acceptance: invalid payloads return 422 with a readable error; tokens are stored hashed and can be revoked; duplicate webhook deliveries (same external id) are ignored."
 > **Working rule:** the agent applies migrations to the local Supabase only; remote databases are the user's job; no commit without an explicit request.
@@ -88,18 +88,28 @@ Sales from the webhook follow the same rules as sales recorded by hand (S3a): au
 
 ## 5. Tasks
 
-- [ ] New migration — tokens, seller codes, source and external id of sales, audit entries without a user, and the functions to create and revoke tokens and to record a webhook sale. Rollback SQL in the spec. Applied locally by the agent, remotely by the user (AC1-AC5, AC7-AC12, AC14)
-- [ ] `src/app/api/webhooks/sales/` and `src/server/webhooks/` — endpoint, payload validation and answers (AC1-AC6, AC17)
-- [ ] `src/proxy.ts` — leave the webhook path out (AC6)
-- [ ] `src/server/integrations/` and `src/app/org/[orgId]/integrations/` — tokens, codes and instructions (AC7-AC9, AC15)
-- [ ] Navigation, sales list, sale page and permissions page (AC9, AC12, AC13)
-- [ ] `src/types/database.ts` (generated)
-- [ ] pgTAP: webhook and tokens; new tables and functions in the isolation test (AC1-AC5, AC7-AC12, AC14)
-- [ ] Vitest: payload, answers, error messages, logs and access to the page (AC1-AC6, AC9, AC17)
-- [ ] Documentation — README (features, how to use the webhook, "Business rules on the server", and "Row Level Security" where it says the app always connects as the signed-in user) and `docs/PROJECT_BRIEF.md` (data model)
+- [x] New migration — tokens, seller codes, source and external id of sales, audit entries without a user, and the functions to create and revoke tokens and to record a webhook sale. Rollback SQL in the spec. Applied locally by the agent, remotely by the user (AC1-AC5, AC7-AC12, AC14)
+- [x] `src/app/api/webhooks/sales/` and `src/server/webhooks/` — endpoint, payload validation and answers (AC1-AC6, AC17)
+- [x] `src/proxy.ts` — leave the webhook path out (AC6)
+- [x] `src/server/integrations/` and `src/app/org/[orgId]/integrations/` — tokens, codes and instructions (AC7-AC9, AC15)
+- [x] Navigation, sales list, sale page and permissions page (AC9, AC12, AC13)
+- [x] `src/types/database.ts` (generated)
+- [x] pgTAP: webhook and tokens; new tables and functions in the isolation test (AC1-AC5, AC7-AC12, AC14)
+- [x] Vitest: payload, answers, error messages, logs and access to the page (AC1-AC6, AC9, AC17)
+- [x] Documentation — README (features, how to use the webhook, "Business rules on the server", and "Row Level Security" where it says the app always connects as the signed-in user) and `docs/PROJECT_BRIEF.md` (data model)
 - [ ] Manual test (spec §5)
 
-**File List:** *(filled in during implementation)*
+**File List:**
+
+- New: `supabase/migrations/20261228120000_sales_webhook.sql`, `supabase/tests/webhook.test.sql`
+- New: `src/app/api/webhooks/sales/route.ts`, `src/server/webhooks/{schema,service,handler}.ts`
+- New: `src/server/integrations/{schema,service,actions}.ts`, `src/app/org/[orgId]/integrations/{page,token-forms}.tsx`
+- New: `src/server/token.ts` (replaces `src/server/invitations/token.ts`), `src/components/copy-field.tsx`
+- New: `tests/proxy.test.ts`, `tests/server/webhooks/{schema,handler}.test.ts`, `tests/server/integrations/service.test.ts`, `tests/server/token.test.ts` (replaces `tests/server/invitations/token.test.ts`)
+- Changed: `src/proxy.ts`, `src/lib/permissions.ts`, `src/server/invitations/service.ts`, `src/server/organizations/service.ts`, `src/server/sales/{service,view}.ts`
+- Changed: `src/app/org/[orgId]/{layout,organization-nav}.tsx`, `src/app/org/[orgId]/sales/page.tsx`, `src/app/org/[orgId]/sales/[number]/page.tsx`, `src/app/org/[orgId]/members/invite-form.tsx`, `src/app/org/[orgId]/members/[sellerId]/permissions/permissions-form.tsx`
+- Changed: `tests/server/actions.test.ts`, `tests/server/sales/view.test.ts`, `supabase/tests/{tenant_isolation,invitations}.test.sql`; generated: `src/types/database.ts`
+- Changed: `README.md`, `docs/PROJECT_BRIEF.md`, and this story
 
 ## 6. Out of scope
 

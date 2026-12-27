@@ -45,13 +45,14 @@ Do not add other runtime dependencies without asking.
 | `organizations` | Tenant (a company) | `id`, `name`, `currency` (`USD` / `BRL` / `EUR`), `time_zone` (decides when its months start and end), `created_at` |
 | `memberships` | User ↔ organization with role | `organization_id`, `user_id`, `role` (`owner` / `manager` / `seller`), `display_name` |
 | `goals` | Monthly targets | `organization_id`, `period` (first day of month), `seller_id` (the seller's membership; null = company goal), `target_amount`, `created_at`, `updated_at` |
-| `sales` | Closed sales, never edited or deleted | `organization_id`, `number` (sequential in each organization), `seller_id`, `amount`, `occurred_at`, `sold_on` (day in the organization's time zone), `canceled_at`; `source` (`manual` / `webhook`) comes with S3b |
+| `sales` | Closed sales, never edited or deleted | `organization_id`, `number` (sequential in each organization), `seller_id`, `amount`, `occurred_at`, `sold_on` (day in the organization's time zone), `canceled_at`, `source` (`manual` / `webhook`), `external_id` (its id in the system that sent it; only for the webhook) |
 | `sale_returns` | Whole or partial returns of a sale | `organization_id`, `sale_id`, `amount`, `returned_at`, `returned_on` (the day it counts on), `canceled_at` |
 | `seller_permissions` | What each seller can do and see, one row per permission | `organization_id`, `seller_id`, `permission` (`record_sales` / `cancel_sales` / `return_sales` / `view_goals` / `view_members`) |
-| `webhook_tokens` | Tokens for external systems | `organization_id`, `token_hash`, `label`, `revoked_at` |
+| `webhook_tokens` | Tokens for external systems | `organization_id`, `token_hash`, `label`, `created_at`, `revoked_at` |
+| `seller_codes` | Identifies each seller in the webhook, never changes | `organization_id`, `seller_id`, `code` |
 | `leads` | Incoming leads (phase 2) | `organization_id`, `name`, `channel`, `status`, `created_at` |
 | `lead_assignments` | Round-robin result (phase 2) | `lead_id`, `seller_id`, `assigned_at` |
-| `audit_log` | Who changed what | `organization_id`, `actor_id`, `action`, `entity`, `entity_id`, `payload`, `created_at` |
+| `audit_log` | Who changed what | `organization_id`, `actor_id` (null for the webhook, whose `payload` has the `token_id`), `action`, `entity`, `entity_id`, `payload`, `created_at` |
 
 ### Roles
 

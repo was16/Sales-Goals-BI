@@ -27,6 +27,7 @@ export default async function SalePage({ params }: PageProps<"/org/[orgId]/sales
           { label: "Returned", value: money(sale.returned) },
           { label: "Amount left", value: money(sale.left) },
         ]),
+    ...(sale.externalId === null ? [] : [{ label: "External id", value: sale.externalId }]),
   ];
 
   return (
@@ -35,6 +36,7 @@ export default async function SalePage({ params }: PageProps<"/org/[orgId]/sales
         <CardHeader>
           <CardTitle className="flex flex-wrap items-center gap-2">
             <h1>Sale #{sale.number}</h1>
+            {sale.source === "webhook" && <Badge variant="outline">Webhook</Badge>}
             {sale.canceled && <Badge variant="secondary">Canceled</Badge>}
           </CardTitle>
         </CardHeader>

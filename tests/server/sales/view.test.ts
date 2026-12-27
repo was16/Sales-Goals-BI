@@ -11,6 +11,8 @@ const sale = {
   sold_on: YESTERDAY,
   amount: 100,
   canceled_at: null as string | null,
+  source: "manual" as const,
+  external_id: null,
   memberships: { display_name: "Ana" },
   sale_returns: [] as { amount: number; canceled_at: string | null }[],
 };
@@ -32,7 +34,18 @@ describe("toSale", () => {
       returned: 0,
       left: 100,
       canceled: false,
+      source: "manual",
+      externalId: null,
       canCancel: false,
+      canReturn: true,
+    });
+  });
+
+  it("tells where a webhook sale came from", () => {
+    const row = { ...sale, source: "webhook" as const, external_id: "ORDER-1042" };
+    expect(toSale(row, TODAY, ALL_PERMISSIONS)).toMatchObject({
+      source: "webhook",
+      externalId: "ORDER-1042",
       canReturn: true,
     });
   });

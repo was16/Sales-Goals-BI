@@ -55,18 +55,30 @@ export function PermissionsForm({
               />
               Everything in {group.label}
             </label>
-            {group.permissions.map(({ value, label }) => (
-              <label key={value} className="ml-6 flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  className="size-4 shrink-0 accent-primary"
-                  name={value}
-                  checked={marked.includes(value)}
-                  onChange={(event) => mark([value], event.target.checked)}
-                />
-                {label}
-              </label>
-            ))}
+            {group.permissions.map((permission) => {
+              const { value, label } = permission;
+              const note = "note" in permission ? permission.note : null;
+              return (
+                <div key={value} className="ml-6 grid gap-1">
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      className="size-4 shrink-0 accent-primary"
+                      name={value}
+                      checked={marked.includes(value)}
+                      onChange={(event) => mark([value], event.target.checked)}
+                      aria-describedby={note ? `${value}-note` : undefined}
+                    />
+                    {label}
+                  </label>
+                  {note && (
+                    <p id={`${value}-note`} className="ml-6 text-muted-foreground">
+                      {note}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
           </fieldset>
         );
       })}

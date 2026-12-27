@@ -1,9 +1,8 @@
 "use client";
 
-import { useActionState, useId, useState } from "react";
+import { useActionState, useId } from "react";
+import { CopyField } from "@/components/copy-field";
 import { FieldError, FormMessage, SubmitButton, TextField } from "@/components/form";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { createInvitationAction } from "@/server/invitations/actions";
@@ -47,25 +46,9 @@ export function InviteForm({ organizationId }: { organizationId: string }) {
 }
 
 function InvitationLink({ email, link }: { email: string; link: string }) {
-  const [copied, setCopied] = useState(false);
-  const id = useId();
-
-  async function copy() {
-    await navigator.clipboard.writeText(link);
-    setCopied(true);
-  }
-
   return (
     <div role="status" className="grid gap-2 rounded-lg border bg-muted/50 p-4">
-      <Label htmlFor={id} className="break-all">
-        Invitation link for {email}
-      </Label>
-      <div className="flex gap-2">
-        <Input id={id} readOnly value={link} onFocus={(event) => event.target.select()} />
-        <Button type="button" onClick={copy}>
-          {copied ? "Copied" : "Copy"}
-        </Button>
-      </div>
+      <CopyField label={`Invitation link for ${email}`} value={link} />
       <p className="text-sm text-muted-foreground">Copy it now: it will not be shown again.</p>
     </div>
   );
