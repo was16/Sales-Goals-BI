@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { SignOutButton } from "@/components/sign-out-button";
 import { Button } from "@/components/ui/button";
+import { DASHBOARD_PERMISSIONS } from "@/lib/permissions";
 import { canManage, listMyOrganizations, requireOrganization } from "@/server/organizations/service";
 import { OrganizationNav } from "./organization-nav";
 import { OrganizationSwitcher } from "./organization-switcher";
@@ -28,6 +29,9 @@ export default async function OrganizationLayout({ children, params }: LayoutPro
         </div>
         <OrganizationNav
           organizationId={organization.id}
+          showDashboard={DASHBOARD_PERMISSIONS.some((permission) =>
+            organization.permissions.includes(permission),
+          )}
           showGoals={organization.permissions.includes("view_goals")}
           showMembers={organization.permissions.includes("view_members")}
           showSettings={canManage(organization.role)}

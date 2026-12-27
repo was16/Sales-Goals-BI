@@ -68,6 +68,17 @@ export async function requirePermission(organizationId: string, permission: Perm
   return organization.permissions.includes(permission) ? organization : notFound();
 }
 
+/** Like requirePermission, but one of the permissions is enough. */
+export async function requireAnyPermission(
+  organizationId: string,
+  permissions: readonly Permission[],
+) {
+  const organization = await requireOrganization(organizationId);
+  return permissions.some((permission) => organization.permissions.includes(permission))
+    ? organization
+    : notFound();
+}
+
 /** Translates the error codes about settings; rethrows anything else. */
 export function settingsError(error: { code: string }) {
   switch (error.code) {

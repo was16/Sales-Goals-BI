@@ -986,3 +986,27 @@ values
 
 update public.organizations o
 set sale_count = (select count(*) from public.sales s where s.organization_id = o.id);
+
+-- Moves sales and returns by whole days, so that the last ones are from today.
+-- No time goes past now. The case keeps sales that were not canceled: least() ignores nulls.
+update public.sales s
+set sold_on = s.sold_on + d.days,
+  occurred_at = least(s.occurred_at + make_interval(days => d.days), now()),
+  canceled_at = case
+    when s.canceled_at is not null
+    then least(s.canceled_at + make_interval(days => d.days), now())
+  end
+from (
+  select o.id, private.day_at(o.time_zone, now()) - date '2026-12-24' as days
+  from public.organizations o
+) d
+where d.id = s.organization_id;
+
+update public.sale_returns r
+set returned_on = r.returned_on + d.days,
+  returned_at = least(r.returned_at + make_interval(days => d.days), now())
+from (
+  select o.id, private.day_at(o.time_zone, now()) - date '2026-12-24' as days
+  from public.organizations o
+) d
+where d.id = r.organization_id;

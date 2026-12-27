@@ -1,3 +1,4 @@
+import { toCents } from "@/lib/money";
 import type { Permission } from "@/lib/permissions";
 
 type SaleRow = {
@@ -18,9 +19,6 @@ type ReturnRow = {
   canceled_at: string | null;
   sales: { number: number; memberships: { display_name: string } };
 };
-
-// Whole cents, because sums of decimals are not exact.
-const toCents = (amount: number) => Math.round(amount * 100);
 
 // The can* flags only decide which buttons appear: the database enforces the rules.
 

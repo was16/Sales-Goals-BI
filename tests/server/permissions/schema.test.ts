@@ -14,6 +14,14 @@ describe("permissionsFormSchema", () => {
     });
   });
 
+  it("knows the parts of the dashboard", () => {
+    const marks = { view_charts: "on", view_own_progress: "on" };
+    expect(permissionsFormSchema.parse({ ...ids, ...marks })).toEqual({
+      ...ids,
+      permissions: ["view_own_progress", "view_charts"],
+    });
+  });
+
   it("accepts a form without marks", () => {
     expect(permissionsFormSchema.parse(ids)).toEqual({ ...ids, permissions: [] });
   });

@@ -5,12 +5,14 @@ import { usePathname } from "next/navigation";
 
 export function OrganizationNav({
   organizationId,
+  showDashboard,
   showGoals,
   showMembers,
   showSettings,
   showIntegrations,
 }: {
   organizationId: string;
+  showDashboard: boolean;
   showGoals: boolean;
   showMembers: boolean;
   showSettings: boolean;
@@ -18,6 +20,7 @@ export function OrganizationNav({
 }) {
   const pathname = usePathname();
   const links = [
+    ...(showDashboard ? [{ label: "Dashboard", href: `/org/${organizationId}/dashboard` }] : []),
     { label: "Sales", href: `/org/${organizationId}/sales` },
     ...(showGoals ? [{ label: "Goals", href: `/org/${organizationId}/goals` }] : []),
     ...(showMembers ? [{ label: "Members", href: `/org/${organizationId}/members` }] : []),
@@ -28,7 +31,7 @@ export function OrganizationNav({
   ];
 
   return (
-    <nav aria-label="Organization" className="mx-auto flex w-full max-w-4xl gap-4 px-4">
+    <nav aria-label="Organization" className="mx-auto flex w-full max-w-4xl flex-wrap gap-x-4 gap-y-1 px-4">
       {links.map(({ label, href }) => (
         <Link
           key={href}

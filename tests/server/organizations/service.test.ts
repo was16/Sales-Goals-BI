@@ -15,6 +15,7 @@ import {
   listMembers,
   listMyOrganizations,
   listSellers,
+  requireAnyPermission,
   requirePermission,
   settingsError,
 } from "@/server/organizations/service";
@@ -86,6 +87,24 @@ describe("requirePermission", () => {
     await expect(requirePermission(organizationId, "view_members")).rejects.toThrow("404");
     const other = "7b0e4c52-51b5-4f0a-8f3c-2d8f3b6f4a10";
     await expect(requirePermission(other, "view_goals")).rejects.toThrow("404");
+  });
+});
+
+describe("requireAnyPermission", () => {
+  const needed = ["view_ranking", "view_charts"] as const;
+
+  it("returns the organization with one of them, and to a manager", async () => {
+    signInAs("seller", ["view_charts"]);
+    expect(await requireAnyPermission(organizationId, needed)).toMatchObject({ id: organizationId });
+    signInAs("manager");
+    expect(await requireAnyPermission(organizationId, needed)).toMatchObject({ id: organizationId });
+  });
+
+  it("gives the 404 page without any of them, and to non-members", async () => {
+    signInAs("seller", ["view_goals"]);
+    await expect(requireAnyPermission(organizationId, needed)).rejects.toThrow("404");
+    memberships.mockReturnValue([]);
+    await expect(requireAnyPermission(organizationId, needed)).rejects.toThrow("404");
   });
 });
 

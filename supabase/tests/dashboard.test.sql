@@ -1,0 +1,216 @@
+-- The totals of the dashboard, and who sees each part of it.
+begin;
+create extension if not exists pgtap with schema extensions;
+select plan(54);
+
+create function pg_temp.act_as(user_id uuid) returns void language sql as $$
+  select set_config('request.jwt.claims', json_build_object('sub', user_id, 'role', 'authenticated')::text, true),
+         set_config('role', 'authenticated', true);
+$$;
+
+-- A day of the month that was `months_ago` months before the current one, so that the tests pass on
+-- any date. Org A uses UTC.
+create function pg_temp.day(months_ago int, day_number int default 1) returns date language sql as $$
+  select (date_trunc('month', now() at time zone 'UTC')::date - make_interval(months => months_ago))::date
+    + day_number - 1;
+$$;
+create function pg_temp.today() returns date language sql as $$
+  select (now() at time zone 'UTC')::date;
+$$;
+
+create function pg_temp.dashboard(month date default null) returns jsonb language sql as $$
+  select public.dashboard('aaaaaaaa-0000-0000-0000-000000000000', month);
+$$;
+create function pg_temp.seller(month date, seller_name text) returns jsonb language sql as $$
+  select s from jsonb_array_elements(pg_temp.dashboard(month) -> 'ranking') s where s ->> 'name' = seller_name;
+$$;
+create function pg_temp.visible_parts() returns setof text language sql as $$
+  select key from jsonb_each(pg_temp.dashboard())
+  where key not in ('today', 'month') and value <> 'null' order by key;
+$$;
+-- Replaces the permissions of Ana, and continues as her.
+create function pg_temp.act_as_ana_with(permissions public.seller_permission[]) returns void language plpgsql as $$
+begin
+  perform set_config('role', 'postgres', true);
+  delete from public.seller_permissions where seller_id = 'a1000000-0000-0000-0000-000000000003';
+  insert into public.seller_permissions (organization_id, seller_id, permission)
+  select 'aaaaaaaa-0000-0000-0000-000000000000', 'a1000000-0000-0000-0000-000000000003', unnest(permissions);
+  perform pg_temp.act_as('a0000000-0000-0000-0000-000000000003');
+end;
+$$;
+
+insert into auth.users (id, email, email_confirmed_at) values
+  ('a0000000-0000-0000-0000-000000000001', 'owner@a.example', now()),
+  ('a0000000-0000-0000-0000-000000000002', 'manager@a.example', now()),
+  ('a0000000-0000-0000-0000-000000000003', 'ana@a.example', now()),
+  ('a0000000-0000-0000-0000-000000000004', 'bia@a.example', now()),
+  ('a0000000-0000-0000-0000-000000000005', 'caio@a.example', now()),
+  ('b0000000-0000-0000-0000-000000000001', 'owner@b.example', now()),
+  ('d0000000-0000-0000-0000-000000000001', 'guest@d.example', now());
+insert into public.organizations (id, name, currency, time_zone) values
+  ('aaaaaaaa-0000-0000-0000-000000000000', 'Org A', 'BRL', 'UTC'),
+  ('bbbbbbbb-0000-0000-0000-000000000000', 'Org B', 'USD', 'UTC');
+insert into public.memberships (id, organization_id, user_id, role, display_name) values
+  ('a1000000-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000000', 'a0000000-0000-0000-0000-000000000001', 'owner', 'Owner'),
+  ('a1000000-0000-0000-0000-000000000002', 'aaaaaaaa-0000-0000-0000-000000000000', 'a0000000-0000-0000-0000-000000000002', 'manager', 'Manager'),
+  ('a1000000-0000-0000-0000-000000000003', 'aaaaaaaa-0000-0000-0000-000000000000', 'a0000000-0000-0000-0000-000000000003', 'seller', 'Ana'),
+  ('a1000000-0000-0000-0000-000000000004', 'aaaaaaaa-0000-0000-0000-000000000000', 'a0000000-0000-0000-0000-000000000004', 'seller', 'Bia'),
+  ('a1000000-0000-0000-0000-000000000005', 'aaaaaaaa-0000-0000-0000-000000000000', 'a0000000-0000-0000-0000-000000000005', 'seller', 'Caio'),
+  ('b1000000-0000-0000-0000-000000000001', 'bbbbbbbb-0000-0000-0000-000000000000', 'b0000000-0000-0000-0000-000000000001', 'owner', 'Owner B');
+
+-- Two months ago: sales, a canceled sale, and partial, full and canceled returns.
+-- Last month: only returns, both of sales from the month before. Three months ago: nothing.
+insert into public.sales (id, organization_id, number, seller_id, amount, sold_on, canceled_at) values
+  ('a2000000-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000000', 1, 'a1000000-0000-0000-0000-000000000003', 100, pg_temp.day(2, 5), null),
+  ('a2000000-0000-0000-0000-000000000002', 'aaaaaaaa-0000-0000-0000-000000000000', 2, 'a1000000-0000-0000-0000-000000000003', 200, pg_temp.day(2, 5), now()),
+  ('a2000000-0000-0000-0000-000000000003', 'aaaaaaaa-0000-0000-0000-000000000000', 3, 'a1000000-0000-0000-0000-000000000004', 300.10, pg_temp.day(2, 10), null),
+  ('a2000000-0000-0000-0000-000000000004', 'aaaaaaaa-0000-0000-0000-000000000000', 4, 'a1000000-0000-0000-0000-000000000004', 80, pg_temp.day(2, 11), null),
+  ('a2000000-0000-0000-0000-000000000005', 'aaaaaaaa-0000-0000-0000-000000000000', 5, 'a1000000-0000-0000-0000-000000000003', 60, pg_temp.day(2, 20), null),
+  ('a2000000-0000-0000-0000-000000000006', 'aaaaaaaa-0000-0000-0000-000000000000', 6, 'a1000000-0000-0000-0000-000000000003', 90, pg_temp.day(2, 22), null),
+  ('a2000000-0000-0000-0000-000000000007', 'aaaaaaaa-0000-0000-0000-000000000000', 7, 'a1000000-0000-0000-0000-000000000005', 40, pg_temp.day(1) - 1, null),
+  ('a2000000-0000-0000-0000-000000000008', 'aaaaaaaa-0000-0000-0000-000000000000', 8, 'a1000000-0000-0000-0000-000000000003', 500, pg_temp.today(), null);
+insert into public.sale_returns (id, organization_id, sale_id, amount, returned_on, canceled_at) values
+  ('a3000000-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000000', 'a2000000-0000-0000-0000-000000000003', 50, pg_temp.day(2, 12), null),
+  ('a3000000-0000-0000-0000-000000000002', 'aaaaaaaa-0000-0000-0000-000000000000', 'a2000000-0000-0000-0000-000000000004', 80, pg_temp.day(2, 15), null),
+  ('a3000000-0000-0000-0000-000000000003', 'aaaaaaaa-0000-0000-0000-000000000000', 'a2000000-0000-0000-0000-000000000005', 60, pg_temp.day(2, 21), now()),
+  ('a3000000-0000-0000-0000-000000000004', 'aaaaaaaa-0000-0000-0000-000000000000', 'a2000000-0000-0000-0000-000000000006', 40, pg_temp.day(2, 25), null),
+  ('a3000000-0000-0000-0000-000000000005', 'aaaaaaaa-0000-0000-0000-000000000000', 'a2000000-0000-0000-0000-000000000006', 50, pg_temp.day(1), null),
+  ('a3000000-0000-0000-0000-000000000006', 'aaaaaaaa-0000-0000-0000-000000000000', 'a2000000-0000-0000-0000-000000000007', 40, pg_temp.day(1, 5), null),
+  ('a3000000-0000-0000-0000-000000000007', 'aaaaaaaa-0000-0000-0000-000000000000', 'a2000000-0000-0000-0000-000000000001', 20, pg_temp.today(), null);
+insert into public.goals (organization_id, period, seller_id, target_amount) values
+  ('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.day(2), null, 1000),
+  ('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.day(2), 'a1000000-0000-0000-0000-000000000003', 400),
+  ('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.day(0), null, 2000),
+  ('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.day(-1), null, 9999),
+  ('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.day(-1), 'a1000000-0000-0000-0000-000000000003', 999);
+
+-- Totals ---------------------------------------------------------------------
+select pg_temp.act_as('a0000000-0000-0000-0000-000000000002');
+select is(pg_temp.dashboard(pg_temp.day(2)) -> 'company',
+  '{"sold": 670.10, "returned": 170, "sale_count": 6, "return_count": 3, "goal": 1000}',
+  'the company has the sales and returns of the month, without canceled ones');
+select is(pg_temp.dashboard(pg_temp.day(2)) -> 'ranking', '[
+    {"name": "Ana", "sold": 250, "returned": 40, "sale_count": 3, "return_count": 1, "full_return_count": 0, "goal": 400},
+    {"name": "Bia", "sold": 380.10, "returned": 130, "sale_count": 2, "return_count": 2, "full_return_count": 1, "goal": null},
+    {"name": "Caio", "sold": 40, "returned": 0, "sale_count": 1, "return_count": 0, "full_return_count": 0, "goal": null}
+  ]', 'so has each seller, and a partial return is not a full one');
+select results_eq(
+  $$ select d.day, d.net from jsonb_to_recordset(pg_temp.dashboard(pg_temp.day(2)) -> 'charts' -> 'days') as d (day date, net numeric) $$,
+  $$ values
+    (pg_temp.day(2, 5), 100.00), (pg_temp.day(2, 10), 300.10), (pg_temp.day(2, 11), 80.00),
+    (pg_temp.day(2, 12), -50.00), (pg_temp.day(2, 15), -80.00), (pg_temp.day(2, 20), 60.00),
+    (pg_temp.day(2, 22), 90.00), (pg_temp.day(2, 25), -40.00), (pg_temp.day(1) - 1, 40.00) $$,
+  'the days have the net amount, in order');
+select is(pg_temp.dashboard(pg_temp.day(2)) -> 'charts' -> 'goal', '1000', 'and the goal of the company');
+select is(pg_temp.dashboard(pg_temp.day(1)) -> 'company',
+  '{"sold": 0, "returned": 90, "sale_count": 0, "return_count": 2, "goal": null}',
+  'a return counts in its own month, so a month can be negative');
+select is(pg_temp.seller(pg_temp.day(1), 'Caio'),
+  '{"name": "Caio", "sold": 0, "returned": 40, "sale_count": 0, "return_count": 1, "full_return_count": 1, "goal": null}',
+  'against the seller of the sale');
+
+select is(v.sold - v.returned, 500.10, 'the net of the company')
+from jsonb_to_record(pg_temp.dashboard(pg_temp.day(2)) -> 'company') as v (sold numeric, returned numeric);
+select is(sum(v.sold - v.returned), 500.10, 'is the sum of the sellers')
+from jsonb_to_recordset(pg_temp.dashboard(pg_temp.day(2)) -> 'ranking') as v (sold numeric, returned numeric);
+select is(sum(v.net), 500.10, 'and the sum of the days')
+from jsonb_to_recordset(pg_temp.dashboard(pg_temp.day(2)) -> 'charts' -> 'days') as v (net numeric);
+select is(public.sales_total('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.day(2)), 500.10, 'and the total of the Sales page');
+
+select is(pg_temp.dashboard(pg_temp.day(3)) -> 'company',
+  '{"sold": 0, "returned": 0, "sale_count": 0, "return_count": 0, "goal": null}', 'an empty month has zeros');
+select is(jsonb_array_length(pg_temp.dashboard(pg_temp.day(3)) -> 'ranking'), 3, 'all sellers');
+select is(pg_temp.dashboard(pg_temp.day(3)) -> 'charts', '{"goal": null, "days": []}', 'and no days');
+
+-- A sale returned in two parts counts as returned in full in the month of the second one.
+select is(pg_temp.seller(pg_temp.day(1), 'Ana') -> 'full_return_count', '1', 'the last part completes the return');
+select is(pg_temp.seller(pg_temp.day(2), 'Ana') -> 'full_return_count', '0', 'but not in the month of the first part');
+reset role;
+update public.sale_returns set canceled_at = now() where id = 'a3000000-0000-0000-0000-000000000005';
+select pg_temp.act_as('a0000000-0000-0000-0000-000000000002');
+select is(pg_temp.seller(pg_temp.day(1), 'Ana') -> 'full_return_count', '0', 'canceling it makes the return partial again');
+
+-- The month ------------------------------------------------------------------
+select is(pg_temp.dashboard() ->> 'today', pg_temp.today()::text, 'tells the current day');
+select is(pg_temp.dashboard() -> 'company',
+  '{"sold": 500, "returned": 20, "sale_count": 1, "return_count": 1, "goal": 2000}', 'without a month, it is the current one');
+select is(pg_temp.dashboard(m.month), pg_temp.dashboard(), 'and also with ' || m.name)
+from (values
+  ('next month', pg_temp.day(-1)), ('1999', '1999-12-31'), ('infinity', 'infinity'), ('-infinity', '-infinity')
+) as m (name, month);
+select is(pg_temp.dashboard() ->> 'month', pg_temp.day(0)::text, 'given by its first day');
+select is(pg_temp.dashboard(pg_temp.day(2, 17)), pg_temp.dashboard(pg_temp.day(2)), 'any day of a month gives that month');
+
+-- After a time zone change, a sale can be from tomorrow. On the last day of a month, tomorrow is in
+-- the next one, and there is nothing to add.
+reset role;
+insert into public.sales (organization_id, number, seller_id, amount, sold_on)
+select 'aaaaaaaa-0000-0000-0000-000000000000', 9, 'a1000000-0000-0000-0000-000000000003', 7, pg_temp.today() + 1
+where pg_temp.today() + 1 < pg_temp.day(-1);
+select pg_temp.act_as('a0000000-0000-0000-0000-000000000002');
+select is((pg_temp.dashboard() -> 'company' ->> 'sold')::numeric,
+  case when pg_temp.today() + 1 < pg_temp.day(-1) then 507 else 500 end::numeric, 'a sale from tomorrow is in the totals');
+select is(pg_temp.dashboard() -> 'charts' -> 'days' -> -1 ->> 'day',
+  case when pg_temp.today() + 1 < pg_temp.day(-1) then pg_temp.today() + 1 else pg_temp.today() end::text, 'and in the days');
+
+-- Who sees what --------------------------------------------------------------
+select results_eq('select pg_temp.visible_parts()', array['charts', 'company', 'ranking'], 'a manager sees all but own');
+select pg_temp.act_as('a0000000-0000-0000-0000-000000000001');
+select results_eq('select pg_temp.visible_parts()', array['charts', 'company', 'ranking'], 'so does an owner');
+
+select pg_temp.act_as_ana_with('{view_own_progress}');
+select results_eq('select pg_temp.visible_parts()', array['own'], 'view_own_progress shows only own');
+select is(pg_temp.dashboard(pg_temp.day(2)) -> 'own',
+  '{"sold": 250, "returned": 40, "sale_count": 3, "return_count": 1, "goal": 400}', 'with the numbers of the seller');
+select is_empty('select id from public.goals', 'the goals table stays closed');
+select results_eq('select display_name from public.memberships', array['Ana'], 'so do the other members');
+select results_eq('select distinct seller_id from public.sales', array['a1000000-0000-0000-0000-000000000003'::uuid], 'and the sales of others');
+select pg_temp.act_as_ana_with('{view_company_progress}');
+select results_eq('select pg_temp.visible_parts()', array['company'], 'view_company_progress shows only company');
+select is(pg_temp.dashboard(pg_temp.day(2)) -> 'company' -> 'goal', '1000', 'with its goal');
+select is_empty('select id from public.goals', 'the goals table stays closed');
+select results_eq('select display_name from public.memberships', array['Ana'], 'so do the other members');
+select results_eq('select distinct seller_id from public.sales', array['a1000000-0000-0000-0000-000000000003'::uuid], 'and the sales of others');
+select pg_temp.act_as_ana_with('{view_ranking}');
+select results_eq('select pg_temp.visible_parts()', array['ranking'], 'view_ranking shows only the ranking');
+select results_eq(
+  $$ select s ->> 'name' from jsonb_array_elements(pg_temp.dashboard() -> 'ranking') s $$,
+  array['Ana', 'Bia', 'Caio'], 'with the names of all sellers');
+select is_empty('select id from public.goals', 'the goals table stays closed');
+select results_eq('select display_name from public.memberships', array['Ana'], 'so do the other members');
+select results_eq('select distinct seller_id from public.sales', array['a1000000-0000-0000-0000-000000000003'::uuid], 'and the sales of others');
+select pg_temp.act_as_ana_with('{view_charts}');
+select results_eq('select pg_temp.visible_parts()', array['charts'], 'view_charts shows only the charts');
+select is_empty('select id from public.goals', 'the goals table stays closed');
+select results_eq('select display_name from public.memberships', array['Ana'], 'so do the other members');
+select results_eq('select distinct seller_id from public.sales', array['a1000000-0000-0000-0000-000000000003'::uuid], 'and the sales of others');
+
+select pg_temp.act_as_ana_with('{record_sales,cancel_sales,return_sales,view_goals,view_members}');
+select throws_ok('select pg_temp.dashboard()', '42501', 'You do not have permission to do this', 'refused without any of the four');
+select pg_temp.act_as('b0000000-0000-0000-0000-000000000001');
+select throws_ok('select pg_temp.dashboard()', '42501', 'You do not have permission to do this', 'refused for a member of another organization');
+select throws_ok($$ select public.dashboard('99999999-0000-0000-0000-000000000000') $$, '42501', 'You do not have permission to do this', 'refused for an unknown organization');
+
+-- An organization without sellers.
+select is(public.dashboard('bbbbbbbb-0000-0000-0000-000000000000') - 'today' - 'month', '{
+    "own": null, "ranking": [], "charts": {"goal": null, "days": []},
+    "company": {"sold": 0, "returned": 0, "sale_count": 0, "return_count": 0, "goal": null}
+  }', 'an organization without sellers has empty lists');
+
+-- New sellers ----------------------------------------------------------------
+reset role;
+insert into public.invitations (organization_id, email, role, token_hash, invited_by) values
+  ('bbbbbbbb-0000-0000-0000-000000000000', 'guest@d.example', 'seller', encode(sha256('guest-token'), 'hex'), 'b0000000-0000-0000-0000-000000000001');
+select set_eq(
+  $$ select permission::text from public.seller_permissions where seller_id = 'a1000000-0000-0000-0000-000000000004' $$,
+  array['record_sales', 'view_goals', 'view_members', 'view_own_progress', 'view_company_progress', 'view_ranking', 'view_charts'],
+  'a new seller has the four permissions');
+select pg_temp.act_as('d0000000-0000-0000-0000-000000000001');
+select is(public.accept_invitation('guest-token', 'Guest'), 'bbbbbbbb-0000-0000-0000-000000000000'::uuid, 'a seller accepts an invitation');
+select is(
+  (select count(*) from jsonb_each(public.dashboard('bbbbbbbb-0000-0000-0000-000000000000')) where value <> 'null'),
+  6::bigint, 'and sees every part of the dashboard');
+
+reset role;
+select * from finish();
+rollback;
