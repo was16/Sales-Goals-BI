@@ -5,6 +5,8 @@ type SaleRow = {
   sold_on: string;
   amount: number;
   canceled_at: string | null;
+  source: "manual" | "webhook";
+  external_id: string | null;
   memberships: { display_name: string };
   sale_returns: { amount: number; canceled_at: string | null }[];
 };
@@ -37,6 +39,9 @@ export function toSale(row: SaleRow, today: string, permissions: readonly Permis
     returned: returnedCents / 100,
     left: leftCents / 100,
     canceled,
+    source: row.source,
+    /** The id of the sale in the system that sent it. Null for sales recorded by hand. */
+    externalId: row.external_id,
     canCancel:
       !canceled &&
       row.sold_on >= today &&

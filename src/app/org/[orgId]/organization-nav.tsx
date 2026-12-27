@@ -8,11 +8,13 @@ export function OrganizationNav({
   showGoals,
   showMembers,
   showSettings,
+  showIntegrations,
 }: {
   organizationId: string;
   showGoals: boolean;
   showMembers: boolean;
   showSettings: boolean;
+  showIntegrations: boolean;
 }) {
   const pathname = usePathname();
   const links = [
@@ -20,6 +22,9 @@ export function OrganizationNav({
     ...(showGoals ? [{ label: "Goals", href: `/org/${organizationId}/goals` }] : []),
     ...(showMembers ? [{ label: "Members", href: `/org/${organizationId}/members` }] : []),
     ...(showSettings ? [{ label: "Settings", href: `/org/${organizationId}/settings` }] : []),
+    ...(showIntegrations
+      ? [{ label: "Integrations", href: `/org/${organizationId}/integrations` }]
+      : []),
   ];
 
   return (

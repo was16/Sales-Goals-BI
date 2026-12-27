@@ -6,7 +6,11 @@ export const PERMISSION_GROUPS = [
   {
     label: "Sales",
     permissions: [
-      { value: "record_sales", label: "Record own sales" },
+      {
+        value: "record_sales",
+        label: "Record own sales",
+        note: "Also applies to sales sent by the webhook. Without it, they are refused.",
+      },
       { value: "cancel_sales", label: "Cancel own sales on the same day" },
       { value: "return_sales", label: "Return own sales" },
     ],

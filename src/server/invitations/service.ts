@@ -4,8 +4,8 @@ import { requireUser } from "@/server/auth/service";
 import { env } from "@/server/env";
 import { requireOrganization } from "@/server/organizations/service";
 import { createClient } from "@/server/supabase/server";
+import { createToken, hashToken } from "@/server/token";
 import type { acceptInvitationSchema, createInvitationSchema, revokeInvitationSchema } from "./schema";
-import { createInvitationToken, hashInvitationToken } from "./token";
 
 export type InvitationProblem =
   | { problem: "invalid" }
@@ -62,12 +62,12 @@ export async function createInvitation({
     .is("accepted_at", null);
   if (replaced.error) throw replaced.error;
 
-  const token = createInvitationToken();
+  const token = createToken();
   const { error } = await supabase.from("invitations").insert({
     organization_id: organizationId,
     email,
     role,
-    token_hash: hashInvitationToken(token),
+    token_hash: hashToken(token),
   });
   if (error) throw error;
 

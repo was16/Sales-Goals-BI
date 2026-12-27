@@ -1,7 +1,7 @@
 -- A member of organization A must never read or write organization B.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(99);
+select plan(124);
 
 create function pg_temp.act_as(user_id uuid) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object('sub', user_id, 'role', 'authenticated')::text, true),
@@ -24,7 +24,7 @@ insert into public.organizations (id, name, currency, time_zone) values
 insert into public.memberships (organization_id, user_id, role, display_name) values
   ('aaaaaaaa-0000-0000-0000-000000000000', 'a0000000-0000-0000-0000-000000000001', 'owner', 'Owner A'),
   ('bbbbbbbb-0000-0000-0000-000000000000', 'b0000000-0000-0000-0000-000000000001', 'owner', 'Owner B');
--- A trigger grants the default permissions to both sellers.
+-- Triggers grant the default permissions and a code to both sellers.
 insert into public.memberships (id, organization_id, user_id, role, display_name) values
   ('a1000000-0000-0000-0000-000000000002', 'aaaaaaaa-0000-0000-0000-000000000000', 'a0000000-0000-0000-0000-000000000002', 'seller', 'Seller A'),
   ('b1000000-0000-0000-0000-000000000002', 'bbbbbbbb-0000-0000-0000-000000000000', 'b0000000-0000-0000-0000-000000000002', 'seller', 'Seller B');
@@ -43,6 +43,9 @@ insert into public.sales (id, organization_id, number, seller_id, amount, sold_o
 insert into public.sale_returns (id, organization_id, sale_id, amount, returned_on) values
   ('a3000000-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000000', 'a2000000-0000-0000-0000-000000000001', 10, current_date),
   ('b3000000-0000-0000-0000-000000000001', 'bbbbbbbb-0000-0000-0000-000000000000', 'b2000000-0000-0000-0000-000000000001', 20, current_date);
+insert into public.webhook_tokens (id, organization_id, label, token_hash) values
+  ('a4000000-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000000', 'Token A', repeat('a', 64)),
+  ('b4000000-0000-0000-0000-000000000001', 'bbbbbbbb-0000-0000-0000-000000000000', 'Token B', repeat('b', 64));
 
 select is_empty(
   $$ select c.relname from pg_class c
@@ -61,6 +64,8 @@ select results_eq('select action from public.audit_log', array['test.a'], 'A see
 select results_eq('select amount from public.sales', array[100.00], 'A sees only its sales');
 select results_eq('select amount from public.sale_returns', array[10.00], 'A sees only its returns');
 select results_eq('select distinct seller_id from public.seller_permissions', array['a1000000-0000-0000-0000-000000000002'::uuid], 'A sees only its permissions');
+select results_eq('select label from public.webhook_tokens', array['Token A'], 'A sees only its tokens');
+select results_eq('select seller_id from public.seller_codes', array['a1000000-0000-0000-0000-000000000002'::uuid], 'A sees only its seller codes');
 
 select throws_ok($$ insert into public.organizations (name) values ('Direct') $$, '42501', null, 'organizations: no direct insert');
 select throws_ok($$ update public.organizations set name = 'Hacked' where id = 'bbbbbbbb-0000-0000-0000-000000000000' $$, '42501', null, 'organizations: cannot update B');
@@ -97,6 +102,10 @@ select throws_ok($$ select public.cancel_sale('99999999-0000-0000-0000-000000000
 select throws_ok($$ select public.return_sale('99999999-0000-0000-0000-000000000000', 'b2000000-0000-0000-0000-000000000001', 1) $$, '42501', 'You do not have permission to do this', 'return_sale: refused for an unknown id');
 select throws_ok($$ select public.cancel_return('99999999-0000-0000-0000-000000000000', 'b3000000-0000-0000-0000-000000000001') $$, '42501', 'You do not have permission to do this', 'cancel_return: refused for an unknown id');
 select throws_ok($$ select public.set_seller_permissions('99999999-0000-0000-0000-000000000000', 'b1000000-0000-0000-0000-000000000002', '{}') $$, '42501', 'Only owners and managers of this organization can do this', 'set_seller_permissions: refused for an unknown id');
+select throws_ok($$ select public.create_webhook_token('bbbbbbbb-0000-0000-0000-000000000000', 'Mine', repeat('c', 64)) $$, '42501', 'Only owners of this organization can do this', 'create_webhook_token: refused for B');
+select throws_ok($$ select public.revoke_webhook_token('bbbbbbbb-0000-0000-0000-000000000000', 'b4000000-0000-0000-0000-000000000001') $$, '42501', 'Only owners of this organization can do this', 'revoke_webhook_token: refused for B');
+select throws_ok($$ select public.create_webhook_token('99999999-0000-0000-0000-000000000000', 'Mine', repeat('c', 64)) $$, '42501', 'Only owners of this organization can do this', 'create_webhook_token: refused for an unknown id');
+select throws_ok($$ select public.revoke_webhook_token('99999999-0000-0000-0000-000000000000', 'b4000000-0000-0000-0000-000000000001') $$, '42501', 'Only owners of this organization can do this', 'revoke_webhook_token: refused for an unknown id');
 select throws_ok($$ select public.cancel_sale('aaaaaaaa-0000-0000-0000-000000000000', 'b2000000-0000-0000-0000-000000000001') $$, 'SG008', null, 'cancel_sale: a sale of B is not found in A');
 select throws_ok($$ select public.return_sale('aaaaaaaa-0000-0000-0000-000000000000', 'b2000000-0000-0000-0000-000000000001', 1) $$, 'SG008', null, 'return_sale: a sale of B is not found in A');
 select throws_ok($$ select public.cancel_return('aaaaaaaa-0000-0000-0000-000000000000', 'b3000000-0000-0000-0000-000000000001') $$, 'SG008', null, 'cancel_return: a return of B is not found in A');
@@ -104,15 +113,18 @@ select is(public.current_day('bbbbbbbb-0000-0000-0000-000000000000'), null, 'cur
 select is(public.sales_total('bbbbbbbb-0000-0000-0000-000000000000', date_trunc('month', current_date)::date), 0::numeric, 'sales_total: 0 for B');
 select throws_ok('select sale_count from public.organizations', '42501', null, 'nobody reads the number of sales');
 select throws_ok($$ select private.writable_sale('aaaaaaaa-0000-0000-0000-000000000000', 'a2000000-0000-0000-0000-000000000001') $$, '42501', null, 'internal functions are not callable');
+select throws_ok($$ select * from public.record_webhook_sale('token') $$, '42501', 'permission denied for function record_webhook_sale', 'signed-in users cannot call the webhook function');
 reset role;
 select results_eq($$ select target_amount from public.goals where organization_id = 'bbbbbbbb-0000-0000-0000-000000000000' $$, array[2000.00], 'goals: B is unchanged');
 select results_eq($$ select currency::text, time_zone from public.organizations where id = 'bbbbbbbb-0000-0000-0000-000000000000' $$, $$ values ('EUR', 'Europe/Paris') $$, 'settings: B is unchanged');
 select results_eq($$ select amount, canceled_at from public.sales where organization_id = 'bbbbbbbb-0000-0000-0000-000000000000' $$, $$ values (200.00, null::timestamptz) $$, 'sales: B is unchanged');
 select results_eq($$ select amount, canceled_at from public.sale_returns where organization_id = 'bbbbbbbb-0000-0000-0000-000000000000' $$, $$ values (20.00, null::timestamptz) $$, 'sale_returns: B is unchanged');
 select is((select count(*) from public.seller_permissions where seller_id = 'b1000000-0000-0000-0000-000000000002'), 3::bigint, 'seller_permissions: B is unchanged');
+select results_eq($$ select label, revoked_at from public.webhook_tokens where organization_id = 'bbbbbbbb-0000-0000-0000-000000000000' $$, $$ values ('Token B', null::timestamptz) $$, 'webhook_tokens: B is unchanged');
 select throws_ok($$ insert into public.sales (organization_id, number, seller_id, amount, sold_on) values ('aaaaaaaa-0000-0000-0000-000000000000', 9, 'b1000000-0000-0000-0000-000000000002', 1, current_date) $$, '23503', null, 'a sale cannot reference a seller of another organization');
 select throws_ok($$ insert into public.sale_returns (organization_id, sale_id, amount, returned_on) values ('aaaaaaaa-0000-0000-0000-000000000000', 'b2000000-0000-0000-0000-000000000001', 1, current_date) $$, '23503', null, 'a return cannot reference a sale of another organization');
 select throws_ok($$ insert into public.seller_permissions (organization_id, seller_id, permission) values ('aaaaaaaa-0000-0000-0000-000000000000', 'b1000000-0000-0000-0000-000000000002', 'cancel_sales') $$, '23503', null, 'a permission cannot reference a seller of another organization');
+select throws_ok($$ insert into public.seller_codes (organization_id, seller_id, code) values ('aaaaaaaa-0000-0000-0000-000000000000', 'b1000000-0000-0000-0000-000000000002', 'sel_x') $$, '23503', null, 'a code cannot reference a seller of another organization');
 
 -- Nobody writes memberships directly, not even inside their own organization.
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000001');
@@ -126,6 +138,12 @@ select throws_ok($$ delete from public.sale_returns $$, '42501', null, 'sale_ret
 select throws_ok($$ insert into public.seller_permissions (organization_id, seller_id, permission) values ('aaaaaaaa-0000-0000-0000-000000000000', 'a1000000-0000-0000-0000-000000000002', 'cancel_sales') $$, '42501', null, 'seller_permissions: no direct insert');
 select throws_ok($$ update public.seller_permissions set permission = 'cancel_sales' $$, '42501', null, 'seller_permissions: no direct update');
 select throws_ok($$ delete from public.seller_permissions $$, '42501', null, 'seller_permissions: no direct delete');
+select throws_ok($$ insert into public.webhook_tokens (organization_id, label, token_hash) values ('aaaaaaaa-0000-0000-0000-000000000000', 'Direct', repeat('c', 64)) $$, '42501', null, 'webhook_tokens: no direct insert');
+select throws_ok($$ update public.webhook_tokens set revoked_at = null $$, '42501', null, 'webhook_tokens: no direct update');
+select throws_ok($$ delete from public.webhook_tokens $$, '42501', null, 'webhook_tokens: no direct delete');
+select throws_ok($$ insert into public.seller_codes (organization_id, seller_id, code) values ('aaaaaaaa-0000-0000-0000-000000000000', 'a1000000-0000-0000-0000-000000000002', 'sel_x') $$, '42501', null, 'seller_codes: no direct insert');
+select throws_ok($$ update public.seller_codes set code = 'sel_x' $$, '42501', null, 'seller_codes: no direct update');
+select throws_ok($$ delete from public.seller_codes $$, '42501', null, 'seller_codes: no direct delete');
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000002');
 select throws_ok($$ update public.memberships set role = 'owner' where user_id = 'a0000000-0000-0000-0000-000000000002' $$, '42501', null, 'seller cannot promote themselves');
 select throws_ok($$ insert into public.memberships (organization_id, user_id, role, display_name) values ('aaaaaaaa-0000-0000-0000-000000000000', 'c0000000-0000-0000-0000-000000000001', 'seller', 'Friend') $$, '42501', null, 'seller cannot add members');
@@ -140,6 +158,8 @@ select is_empty('select id from public.audit_log', 'outsider sees no audit entri
 select is_empty('select id from public.sales', 'outsider sees no sales');
 select is_empty('select id from public.sale_returns', 'outsider sees no returns');
 select is_empty('select permission from public.seller_permissions', 'outsider sees no permissions');
+select is_empty('select id from public.webhook_tokens', 'outsider sees no tokens');
+select is_empty('select code from public.seller_codes', 'outsider sees no seller codes');
 
 -- Not signed in.
 reset role;
@@ -153,6 +173,8 @@ select throws_ok('select id from public.audit_log', '42501', null, 'anon cannot 
 select throws_ok('select id from public.sales', '42501', null, 'anon cannot read sales');
 select throws_ok('select id from public.sale_returns', '42501', null, 'anon cannot read returns');
 select throws_ok('select permission from public.seller_permissions', '42501', null, 'anon cannot read permissions');
+select throws_ok('select id from public.webhook_tokens', '42501', null, 'anon cannot read tokens');
+select throws_ok('select code from public.seller_codes', '42501', null, 'anon cannot read seller codes');
 select throws_ok($$ select public.create_organization('Anon Org', 'Anon', 'USD', 'UTC') $$, '42501', null, 'anon cannot create organizations');
 select throws_ok($$ select public.set_goal('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.open_month(), 1) $$, '42501', 'permission denied for function set_goal', 'anon cannot call set_goal');
 select throws_ok($$ select public.remove_goal('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.open_month()) $$, '42501', 'permission denied for function remove_goal', 'anon cannot call remove_goal');
@@ -168,7 +190,27 @@ select throws_ok($$ select public.set_seller_permissions('aaaaaaaa-0000-0000-000
 select throws_ok($$ select public.current_day('aaaaaaaa-0000-0000-0000-000000000000') $$, '42501', 'permission denied for function current_day', 'anon cannot call current_day');
 select throws_ok($$ select public.sales_total('aaaaaaaa-0000-0000-0000-000000000000', current_date) $$, '42501', 'permission denied for function sales_total', 'anon cannot call sales_total');
 select throws_ok($$ select public.accept_invitation('token', 'Anon') $$, '42501', null, 'anon cannot accept invitations');
+select throws_ok($$ select public.create_webhook_token('aaaaaaaa-0000-0000-0000-000000000000', 'Anon', repeat('c', 64)) $$, '42501', 'permission denied for function create_webhook_token', 'anon cannot call create_webhook_token');
+select throws_ok($$ select public.revoke_webhook_token('aaaaaaaa-0000-0000-0000-000000000000', 'a4000000-0000-0000-0000-000000000001') $$, '42501', 'permission denied for function revoke_webhook_token', 'anon cannot call revoke_webhook_token');
+select throws_ok($$ select * from public.record_webhook_sale('token') $$, 'SG014', null, 'anon can call record_webhook_sale, which does nothing without an active token');
 
 reset role;
+-- The webhook has no user, so its function is the only one open to signed-out callers.
+select results_eq(
+  $$ select p.proname::text collate "default" from pg_proc p
+     where p.pronamespace in ('public'::regnamespace, 'private'::regnamespace)
+       and has_function_privilege('anon', p.oid, 'execute') $$,
+  array['record_webhook_sale'], 'anon can execute exactly one function');
+select is_empty(
+  $$ select c.relname from pg_class c
+     where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm')
+       and has_any_column_privilege('anon', c.oid, 'select, insert, update') $$,
+  'and has no access to any table');
+select is_empty(
+  $$ select p.proname from pg_proc p
+     where p.pronamespace = 'private'::regnamespace
+       and p.proname in ('is_external_id', 'new_seller_code', 'create_seller_code', 'lock_organization_as_owner')
+       and has_function_privilege('authenticated', p.oid, 'execute') $$,
+  'signed-in users cannot execute the internal functions of the webhook');
 select * from finish();
 rollback;

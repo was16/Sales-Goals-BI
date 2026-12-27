@@ -105,9 +105,14 @@ export default async function SalesPage({ params, searchParams }: PageProps<"/or
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {sales.items.map(({ number, day, sellerName, amount, returned, canceled }) => (
+                {sales.items.map(({ number, day, sellerName, amount, returned, canceled, source }) => (
                   <TableRow key={number}>
-                    <TableCell>{saleLink(number)}</TableCell>
+                    <TableCell className="whitespace-normal">
+                      <span className="flex flex-wrap items-center gap-2">
+                        {saleLink(number)}
+                        {source === "webhook" && <Badge variant="outline">Webhook</Badge>}
+                      </span>
+                    </TableCell>
                     <TableCell className="whitespace-normal">{formatDay(day)}</TableCell>
                     {sellers && (
                       <TableCell className="min-w-20 whitespace-normal wrap-anywhere">{sellerName}</TableCell>

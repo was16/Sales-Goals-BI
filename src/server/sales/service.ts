@@ -83,7 +83,7 @@ export async function getSales(
     supabase
       .from("sales")
       .select(
-        "number, sold_on, amount, canceled_at, memberships(display_name), sale_returns(amount, canceled_at)",
+        "number, sold_on, amount, canceled_at, source, external_id, memberships(display_name), sale_returns(amount, canceled_at)",
       )
       .eq("organization_id", organizationId)
       .gte("sold_on", start)
@@ -129,7 +129,7 @@ export async function getSale(organizationId: string, requestedNumber: unknown) 
     supabase
       .from("sales")
       .select(
-        "id, number, sold_on, amount, canceled_at, memberships(display_name), sale_returns(id, returned_on, amount, canceled_at)",
+        "id, number, sold_on, amount, canceled_at, source, external_id, memberships(display_name), sale_returns(id, returned_on, amount, canceled_at)",
       )
       .eq("organization_id", organizationId)
       .eq("number", number.data)

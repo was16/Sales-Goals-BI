@@ -56,6 +56,12 @@ export async function requireManager(organizationId: string) {
   return canManage(organization.role) ? organization : notFound();
 }
 
+/** Like requireOrganization, but managers and sellers get the 404 page as well. */
+export async function requireOwner(organizationId: string) {
+  const organization = await requireOrganization(organizationId);
+  return organization.role === "owner" ? organization : notFound();
+}
+
 /** Like requireOrganization, but sellers without the permission get the 404 page as well. */
 export async function requirePermission(organizationId: string, permission: Permission) {
   const organization = await requireOrganization(organizationId);

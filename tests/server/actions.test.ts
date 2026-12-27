@@ -8,6 +8,7 @@ vi.mock("@/server/invitations/service");
 vi.mock("@/server/goals/service");
 vi.mock("@/server/sales/service");
 vi.mock("@/server/permissions/service");
+vi.mock("@/server/integrations/service");
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -15,6 +16,8 @@ import * as authActions from "@/server/auth/actions";
 import * as auth from "@/server/auth/service";
 import * as goalActions from "@/server/goals/actions";
 import * as goals from "@/server/goals/service";
+import * as integrationActions from "@/server/integrations/actions";
+import * as integrations from "@/server/integrations/service";
 import * as invitationActions from "@/server/invitations/actions";
 import * as invitations from "@/server/invitations/service";
 import * as organizationActions from "@/server/organizations/actions";
@@ -124,6 +127,20 @@ describe("server actions stop invalid input before the service", () => {
     expect(Object.keys(state.errors ?? {})).toEqual(["organizationId", "sellerId"]);
     expect(permissions.setSellerPermissions).not.toHaveBeenCalled();
   });
+
+  it("createTokenAction", async () => {
+    const input = { organizationId: "1", label: " x " };
+    const state = await integrationActions.createTokenAction({}, form(input));
+    expect(Object.keys(state.errors ?? {})).toEqual(["organizationId", "label"]);
+    expect(integrations.createWebhookToken).not.toHaveBeenCalled();
+  });
+
+  it("revokeTokenAction", async () => {
+    const input = { organizationId: "1", tokenId: "1" };
+    const state = await integrationActions.revokeTokenAction({}, form(input));
+    expect(Object.keys(state.errors ?? {})).toEqual(["organizationId", "tokenId"]);
+    expect(integrations.revokeWebhookToken).not.toHaveBeenCalled();
+  });
 });
 
 describe("landing pages", () => {
@@ -170,6 +187,27 @@ describe("sales actions", () => {
     const state = await salesActions.findSaleAction({}, form({ organizationId, number: "1042" }));
     expect(state.errors).toEqual({ number: ["This sale was not found."] });
     expect(redirect).not.toHaveBeenCalled();
+  });
+});
+
+describe("token actions", () => {
+  it("return the new token once, with its label", async () => {
+    vi.mocked(integrations.createWebhookToken).mockResolvedValue("the-token");
+    const input = { organizationId, label: " Store system " };
+    const state = await integrationActions.createTokenAction({}, form(input));
+    expect(integrations.createWebhookToken).toHaveBeenCalledWith({
+      organizationId,
+      label: "Store system",
+    });
+    expect(state).toEqual({ created: { label: "Store system", token: "the-token" } });
+    expect(revalidatePath).toHaveBeenCalledWith(`/org/${organizationId}/integrations`);
+  });
+
+  it("say when there is no such token", async () => {
+    vi.mocked(integrations.revokeWebhookToken).mockResolvedValue({ error: "Not found." });
+    const input = { organizationId, tokenId: id };
+    const state = await integrationActions.revokeTokenAction({}, form(input));
+    expect(state.message).toBe("Not found.");
   });
 });
 

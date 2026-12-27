@@ -31,6 +31,7 @@ export default async function OrganizationLayout({ children, params }: LayoutPro
           showGoals={organization.permissions.includes("view_goals")}
           showMembers={organization.permissions.includes("view_members")}
           showSettings={canManage(organization.role)}
+          showIntegrations={organization.role === "owner"}
         />
       </header>
       <main className="mx-auto grid w-full max-w-4xl gap-6 p-4">{children}</main>
