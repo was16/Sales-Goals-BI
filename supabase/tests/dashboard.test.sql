@@ -1,7 +1,7 @@
 -- The totals of the dashboard, and who sees each part of it.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(54);
+select plan(76);
 
 create function pg_temp.act_as(user_id uuid) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object('sub', user_id, 'role', 'authenticated')::text, true),
@@ -26,7 +26,12 @@ create function pg_temp.seller(month date, seller_name text) returns jsonb langu
 $$;
 create function pg_temp.visible_parts() returns setof text language sql as $$
   select key from jsonb_each(pg_temp.dashboard())
-  where key not in ('today', 'month') and value <> 'null' order by key;
+  where key not in ('today', 'month', 'calendar') and value <> 'null' order by key;
+$$;
+-- In UTC, like org A. The `until` of a date that is still in the list is null.
+create function pg_temp.dates(month date default null) returns table (day date, kind text, repeats boolean, "from" date, until date) language sql as $$
+  select * from jsonb_to_recordset(pg_temp.dashboard(month) -> 'calendar' -> 'dates')
+    as d (day date, kind text, repeats boolean, "from" date, until date);
 $$;
 -- Replaces the permissions of Ana, and continues as her.
 create function pg_temp.act_as_ana_with(permissions public.seller_permission[]) returns void language plpgsql as $$
@@ -87,7 +92,7 @@ insert into public.goals (organization_id, period, seller_id, target_amount) val
 -- Totals ---------------------------------------------------------------------
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000002');
 select is(pg_temp.dashboard(pg_temp.day(2)) -> 'company',
-  '{"sold": 670.10, "returned": 170, "sale_count": 6, "return_count": 3, "goal": 1000}',
+  '{"sold": 670.10, "returned": 170, "sale_count": 6, "return_count": 3, "goal": 1000, "net_before_today": 500.10}',
   'the company has the sales and returns of the month, without canceled ones');
 select is(pg_temp.dashboard(pg_temp.day(2)) -> 'ranking', '[
     {"name": "Ana", "sold": 250, "returned": 40, "sale_count": 3, "return_count": 1, "full_return_count": 0, "goal": 400},
@@ -101,9 +106,10 @@ select results_eq(
     (pg_temp.day(2, 12), -50.00), (pg_temp.day(2, 15), -80.00), (pg_temp.day(2, 20), 60.00),
     (pg_temp.day(2, 22), 90.00), (pg_temp.day(2, 25), -40.00), (pg_temp.day(1) - 1, 40.00) $$,
   'the days have the net amount, in order');
-select is(pg_temp.dashboard(pg_temp.day(2)) -> 'charts' -> 'goal', '1000', 'and the goal of the company');
+select is(pg_temp.dashboard(pg_temp.day(2)) -> 'charts' -> 'goals',
+  jsonb_build_array(jsonb_build_object('from', pg_temp.day(2), 'amount', 1000.00)), 'and the versions of the goal of the company');
 select is(pg_temp.dashboard(pg_temp.day(1)) -> 'company',
-  '{"sold": 0, "returned": 90, "sale_count": 0, "return_count": 2, "goal": null}',
+  '{"sold": 0, "returned": 90, "sale_count": 0, "return_count": 2, "goal": null, "net_before_today": -90}',
   'a return counts in its own month, so a month can be negative');
 select is(pg_temp.seller(pg_temp.day(1), 'Caio'),
   '{"name": "Caio", "sold": 0, "returned": 40, "sale_count": 0, "return_count": 1, "full_return_count": 1, "goal": null}',
@@ -118,9 +124,9 @@ from jsonb_to_recordset(pg_temp.dashboard(pg_temp.day(2)) -> 'charts' -> 'days')
 select is(public.sales_total('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.day(2)), 500.10, 'and the total of the Sales page');
 
 select is(pg_temp.dashboard(pg_temp.day(3)) -> 'company',
-  '{"sold": 0, "returned": 0, "sale_count": 0, "return_count": 0, "goal": null}', 'an empty month has zeros');
+  '{"sold": 0, "returned": 0, "sale_count": 0, "return_count": 0, "goal": null, "net_before_today": 0}', 'an empty month has zeros');
 select is(jsonb_array_length(pg_temp.dashboard(pg_temp.day(3)) -> 'ranking'), 3, 'all sellers');
-select is(pg_temp.dashboard(pg_temp.day(3)) -> 'charts', '{"goal": null, "days": []}', 'and no days');
+select is(pg_temp.dashboard(pg_temp.day(3)) -> 'charts', '{"goals": [], "days": []}', 'and no days');
 
 -- A sale returned in two parts counts as returned in full in the month of the second one.
 select is(pg_temp.seller(pg_temp.day(1), 'Ana') -> 'full_return_count', '1', 'the last part completes the return');
@@ -133,7 +139,7 @@ select is(pg_temp.seller(pg_temp.day(1), 'Ana') -> 'full_return_count', '0', 'ca
 -- The month ------------------------------------------------------------------
 select is(pg_temp.dashboard() ->> 'today', pg_temp.today()::text, 'tells the current day');
 select is(pg_temp.dashboard() -> 'company',
-  '{"sold": 500, "returned": 20, "sale_count": 1, "return_count": 1, "goal": 2000}', 'without a month, it is the current one');
+  '{"sold": 500, "returned": 20, "sale_count": 1, "return_count": 1, "goal": 2000, "net_before_today": 0}', 'without a month, it is the current one');
 select is(pg_temp.dashboard(m.month), pg_temp.dashboard(), 'and also with ' || m.name)
 from (values
   ('next month', pg_temp.day(-1)), ('1999', '1999-12-31'), ('infinity', 'infinity'), ('-infinity', '-infinity')
@@ -153,7 +159,100 @@ select is((pg_temp.dashboard() -> 'company' ->> 'sold')::numeric,
 select is(pg_temp.dashboard() -> 'charts' -> 'days' -> -1 ->> 'day',
   case when pg_temp.today() + 1 < pg_temp.day(-1) then pg_temp.today() + 1 else pg_temp.today() end::text, 'and in the days');
 
+-- On the first day of a month there is no yesterday in it, and nothing to add.
+reset role;
+insert into public.sales (id, organization_id, number, seller_id, amount, sold_on)
+select 'a2000000-0000-0000-0000-000000000010', 'aaaaaaaa-0000-0000-0000-000000000000', 10, v.seller_id::uuid, 30, pg_temp.today() - 1
+from (values ('a1000000-0000-0000-0000-000000000003')) as v (seller_id)
+where pg_temp.today() > pg_temp.day(0);
+insert into public.sales (organization_id, number, seller_id, amount, sold_on)
+select 'aaaaaaaa-0000-0000-0000-000000000000', 11, 'a1000000-0000-0000-0000-000000000004', 4, pg_temp.today() - 1
+where pg_temp.today() > pg_temp.day(0);
+insert into public.sale_returns (organization_id, sale_id, amount, returned_on)
+select 'aaaaaaaa-0000-0000-0000-000000000000', 'a2000000-0000-0000-0000-000000000010', 5, pg_temp.today() - 1
+where pg_temp.today() > pg_temp.day(0);
+select pg_temp.act_as('a0000000-0000-0000-0000-000000000002');
+select is((pg_temp.dashboard() -> 'company' ->> 'net_before_today')::numeric,
+  case when pg_temp.today() > pg_temp.day(0) then 29 else 0 end::numeric, 'the net before today leaves out the sales and returns of today and tomorrow');
+
+-- The calendar and the versions of the goal ----------------------------------
+reset role;
+-- Before, on and after the first day of the last month.
+insert into public.work_weeks (organization_id, effective_from, weekdays) values
+  ('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.day(2, 10), '{1}'),
+  ('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.day(2, 20), '{2}'),
+  ('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.day(1, 10), '{3}'),
+  ('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.day(0), '{4}');
+insert into public.calendar_dates (organization_id, day, name, kind, repeats, effective_from, effective_until) values
+  ('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.day(1, 5), 'Secret single', 'day_off', false, '2000-01-01', null),
+  ('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.day(1, 28), 'Secret work', 'work_day', false, '2000-01-02', null),
+  ('aaaaaaaa-0000-0000-0000-000000000000', (pg_temp.day(1, 7) - interval '3 years')::date, 'Secret yearly', 'day_off', true, '2000-01-03', null),
+  ('aaaaaaaa-0000-0000-0000-000000000000', (pg_temp.day(1, 8) + interval '1 year')::date, 'Secret first next year', 'day_off', true, '2000-01-04', null),
+  ('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.day(1, 9), 'Secret removed later', 'day_off', false, '2000-01-05', pg_temp.day(1, 2)),
+  ('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.day(1, 11), 'Secret removed before', 'day_off', false, '2000-01-06', pg_temp.day(1)),
+  ('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.day(2, 5), 'Secret other month', 'day_off', false, '2000-01-07', null),
+  ('aaaaaaaa-0000-0000-0000-000000000000', (pg_temp.day(2, 6) - interval '1 year')::date, 'Secret yearly of another month', 'day_off', true, '2000-01-08', null),
+  ('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.day(0), 'Secret this month', 'day_off', false, '2000-01-09', null),
+  ('bbbbbbbb-0000-0000-0000-000000000000', pg_temp.day(1, 5), 'Of B', 'day_off', false, '2000-01-01', null);
+-- The company goal of two months ago changed twice, and one of a seller too.
+insert into public.goal_versions (organization_id, period, seller_id, effective_from, target_amount) values
+  ('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.day(2), null, pg_temp.day(2, 20), 1500),
+  ('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.day(2), null, pg_temp.day(2, 10), null),
+  ('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.day(2), 'a1000000-0000-0000-0000-000000000003', pg_temp.day(2, 15), 777);
+select pg_temp.act_as('a0000000-0000-0000-0000-000000000002');
+select is(pg_temp.dashboard(pg_temp.day(1)) -> 'calendar' -> 'weeks', jsonb_build_array(
+    jsonb_build_object('from', pg_temp.day(2, 20), 'weekdays', '[2]'::jsonb),
+    jsonb_build_object('from', pg_temp.day(1, 10), 'weekdays', '[3]'::jsonb),
+    jsonb_build_object('from', pg_temp.day(0), 'weekdays', '[4]'::jsonb)
+  ), 'the weeks start with the version in force on the first day of the month');
+select is(pg_temp.dashboard(pg_temp.day(0)) -> 'calendar' -> 'weeks', jsonb_build_array(
+    jsonb_build_object('from', pg_temp.day(0), 'weekdays', '[4]'::jsonb)
+  ), 'also when it starts on that day');
+select results_eq('select * from pg_temp.dates(pg_temp.day(1))', $$ values
+    (pg_temp.day(1, 5), 'day_off', false, '2000-01-01'::date, null::date),
+    (pg_temp.day(1, 28), 'work_day', false, '2000-01-02', null),
+    ((pg_temp.day(1, 7) - interval '3 years')::date, 'day_off', true, '2000-01-03', null),
+    (pg_temp.day(1, 9), 'day_off', false, '2000-01-05', pg_temp.day(1, 2)) $$,
+  'the dates are the ones that count in the month, oldest version first');
+select is(pg_temp.dashboard(pg_temp.day(2)) -> 'charts' -> 'goals', jsonb_build_array(
+    jsonb_build_object('from', pg_temp.day(2), 'amount', 1000.00),
+    jsonb_build_object('from', pg_temp.day(2, 10), 'amount', null),
+    jsonb_build_object('from', pg_temp.day(2, 20), 'amount', 1500.00)
+  ), 'the goals are the versions of the company, oldest first');
+select is(pg_temp.dashboard() -> 'charts' -> 'goals',
+  jsonb_build_array(jsonb_build_object('from', pg_temp.today(), 'amount', 2000.00)), 'a goal set today counts from today');
+
+create function pg_temp.sees_calendar() returns boolean language sql as $$
+  select pg_temp.dashboard() -> 'calendar' <> 'null' and pg_temp.dashboard(pg_temp.day(1)) -> 'calendar' <> 'null';
+$$;
+create function pg_temp.has_names() returns boolean language sql as $$
+  select concat(pg_temp.dashboard(), pg_temp.dashboard(pg_temp.day(1)), pg_temp.dashboard(pg_temp.day(2))) like '%Secret%';
+$$;
+select is(pg_temp.sees_calendar(), true, 'a manager gets the calendar');
+select is(pg_temp.has_names(), false, 'without names');
+select pg_temp.act_as('a0000000-0000-0000-0000-000000000001');
+select is(pg_temp.sees_calendar(), true, 'so does an owner');
+select is(pg_temp.has_names(), false, 'without names');
+select pg_temp.act_as_ana_with('{view_ranking}');
+select is(pg_temp.dashboard() -> 'calendar', 'null', 'with only the ranking, there is no calendar');
+select pg_temp.act_as_ana_with('{view_own_progress}');
+select is(pg_temp.sees_calendar(), true, 'view_own_progress needs the calendar');
+select is(pg_temp.has_names(), false, 'without names');
+select is((pg_temp.dashboard() -> 'own' ->> 'net_before_today')::numeric,
+  case when pg_temp.today() > pg_temp.day(0) then 25 else 0 end::numeric, 'and has only the net before today of the seller');
+select pg_temp.act_as_ana_with('{view_company_progress}');
+select is(pg_temp.sees_calendar(), true, 'view_company_progress needs the calendar');
+select is(pg_temp.has_names(), false, 'without names');
+select pg_temp.act_as_ana_with('{view_charts}');
+select is(pg_temp.sees_calendar(), true, 'view_charts needs the calendar');
+select is(pg_temp.has_names(), false, 'without names');
+select is(pg_temp.dashboard(pg_temp.day(2))::text like '%777%', false, 'and no version of the goal of a seller');
+select throws_ok('select * from public.goal_versions', '42501', null, 'the table with the versions stays closed');
+select is_empty('select 1 from public.work_weeks', 'so do the working days');
+select is_empty('select 1 from public.calendar_dates', 'and the dates');
+
 -- Who sees what --------------------------------------------------------------
+select pg_temp.act_as('a0000000-0000-0000-0000-000000000002');
 select results_eq('select pg_temp.visible_parts()', array['charts', 'company', 'ranking'], 'a manager sees all but own');
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000001');
 select results_eq('select pg_temp.visible_parts()', array['charts', 'company', 'ranking'], 'so does an owner');
@@ -161,7 +260,7 @@ select results_eq('select pg_temp.visible_parts()', array['charts', 'company', '
 select pg_temp.act_as_ana_with('{view_own_progress}');
 select results_eq('select pg_temp.visible_parts()', array['own'], 'view_own_progress shows only own');
 select is(pg_temp.dashboard(pg_temp.day(2)) -> 'own',
-  '{"sold": 250, "returned": 40, "sale_count": 3, "return_count": 1, "goal": 400}', 'with the numbers of the seller');
+  '{"sold": 250, "returned": 40, "sale_count": 3, "return_count": 1, "goal": 400, "net_before_today": 210}', 'with the numbers of the seller');
 select is_empty('select id from public.goals', 'the goals table stays closed');
 select results_eq('select display_name from public.memberships', array['Ana'], 'so do the other members');
 select results_eq('select distinct seller_id from public.sales', array['a1000000-0000-0000-0000-000000000003'::uuid], 'and the sales of others');
@@ -191,10 +290,11 @@ select pg_temp.act_as('b0000000-0000-0000-0000-000000000001');
 select throws_ok('select pg_temp.dashboard()', '42501', 'You do not have permission to do this', 'refused for a member of another organization');
 select throws_ok($$ select public.dashboard('99999999-0000-0000-0000-000000000000') $$, '42501', 'You do not have permission to do this', 'refused for an unknown organization');
 
--- An organization without sellers.
+-- An organization without sellers. Its only date is from another month.
 select is(public.dashboard('bbbbbbbb-0000-0000-0000-000000000000') - 'today' - 'month', '{
-    "own": null, "ranking": [], "charts": {"goal": null, "days": []},
-    "company": {"sold": 0, "returned": 0, "sale_count": 0, "return_count": 0, "goal": null}
+    "own": null, "ranking": [], "charts": {"goals": [], "days": []},
+    "calendar": {"weeks": [{"from": "2000-01-01", "weekdays": [1, 2, 3, 4, 5]}], "dates": []},
+    "company": {"sold": 0, "returned": 0, "sale_count": 0, "return_count": 0, "goal": null, "net_before_today": 0}
   }', 'an organization without sellers has empty lists');
 
 -- New sellers ----------------------------------------------------------------
@@ -209,7 +309,7 @@ select pg_temp.act_as('d0000000-0000-0000-0000-000000000001');
 select is(public.accept_invitation('guest-token', 'Guest'), 'bbbbbbbb-0000-0000-0000-000000000000'::uuid, 'a seller accepts an invitation');
 select is(
   (select count(*) from jsonb_each(public.dashboard('bbbbbbbb-0000-0000-0000-000000000000')) where value <> 'null'),
-  6::bigint, 'and sees every part of the dashboard');
+  7::bigint, 'and sees every part of the dashboard');
 
 reset role;
 select * from finish();

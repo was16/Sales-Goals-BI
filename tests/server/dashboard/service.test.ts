@@ -24,8 +24,16 @@ beforeEach(() => {
   const data = {
     today: "2026-12-27",
     month: "2026-12-01",
+    calendar: { weeks: [{ from: "2000-01-01", weekdays: [1, 2, 3, 4, 5] }], dates: [] },
     own: null,
-    company: { sold: 10, returned: 1, sale_count: 2, return_count: 1, goal: 100 },
+    company: {
+      sold: 10,
+      returned: 1,
+      sale_count: 2,
+      return_count: 1,
+      goal: 100,
+      net_before_today: 8,
+    },
     ranking: null,
     charts: null,
   };
@@ -53,7 +61,7 @@ describe("getDashboard", () => {
       month: "2026-12",
       currentMonth: "2026-12",
       own: null,
-      company: { net: 9, percent: 9 },
+      company: { net: 9, percent: 9, today: { net: 1, isWorkingDay: false } },
       ranking: null,
       days: null,
     });

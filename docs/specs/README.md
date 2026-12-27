@@ -9,4 +9,4 @@ Index of all stories. Each one has its own folder, `docs/specs/<slug>/`, with th
 | S3a: Sales, returns and seller permissions | Done | 2026-12-26 | [Story](s3a-sales/story-s3a-sales.md) · [Spec](s3a-sales/spec-s3a-sales.md) |
 | S3b: Sales webhook | Done | 2026-12-27 | [Story](s3b-sales-webhook/story-s3b-sales-webhook.md) · [Spec](s3b-sales-webhook/spec-s3b-sales-webhook.md) |
 | S4a: Dashboard | Done | 2026-12-27 | [Story](s4a-dashboard/story-s4a-dashboard.md) · [Spec](s4a-dashboard/spec-s4a-dashboard.md) |
-| S4b: Working days and daily goal | Ready for user review | 2026-12-27 | [Story](s4b-working-days/story-s4b-working-days.md) · [Spec](s4b-working-days/spec-s4b-working-days.md) |
+| S4b: Working days and daily goal | Implemented, merge pending | 2026-12-27 | [Story](s4b-working-days/story-s4b-working-days.md) · [Spec](s4b-working-days/spec-s4b-working-days.md) |

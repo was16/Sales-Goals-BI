@@ -170,6 +170,11 @@ function RankingCard({
 function ChartCards({ days, currency }: { days: Day[]; currency: Currency }) {
   const amount = (value: number | null) => (value === null ? "–" : formatMoney(value, currency));
   const hasGoal = days.some(({ pace }) => pace !== null);
+  const hasDailyGoal = days.some(({ dailyGoal }) => dailyGoal !== null);
+  const goalText = ({ isWorkingDay, dailyGoal }: Day) => {
+    if (!isWorkingDay) return "Day off";
+    return dailyGoal === 0 ? "Reached" : amount(dailyGoal);
+  };
 
   return (
     <>
@@ -183,8 +188,12 @@ function ChartCards({ days, currency }: { days: Day[]; currency: Currency }) {
         <CardContent className="grid gap-4">
           <DailyChart days={days} currency={currency} />
           <ChartTable
-            columns={["Day", "Amount"]}
-            rows={days.filter(({ net }) => net !== null).map(({ day, net }) => [day, amount(net)])}
+            columns={hasDailyGoal ? ["Day", "Amount", "Daily goal"] : ["Day", "Amount"]}
+            rows={
+              hasDailyGoal
+                ? days.map((day) => [day.day, amount(day.net), goalText(day)])
+                : days.filter(({ net }) => net !== null).map(({ day, net }) => [day, amount(net)])
+            }
           />
         </CardContent>
       </Card>

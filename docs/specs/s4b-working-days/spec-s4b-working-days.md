@@ -1,7 +1,7 @@
 # Spec — Working days and daily goal (S4b)
 
 > **Story:** [story-s4b-working-days.md](story-s4b-working-days.md) (approved by analysis, rev. 4)
-> **Status:** APPROVED (round 2, score 4.65, CONFORMANT, 2026-12-27). Rev. 3 applies the three LOW findings of that round
+> **Status:** IMPLEMENTED (approved in round 2, score 4.65, CONFORMANT, 2026-12-27). Rev. 3 applies the three LOW findings of that round
 > **Branch:** `feat/s4b-sales`
 > **Complexity:** COMPLEX. 1 migration (3 tables, 1 enum, 2 triggers, 3 new API functions, 2 changed ones), 1 new server module, 2 new forms in Settings, changes in the cards and in both charts of the dashboard. No new dependency.
 
@@ -61,7 +61,11 @@ The function returns facts (versions and nets) and `src/server/` applies the rul
 
 ### 2.4 Extensions to the story
 
-None.
+None. Technical details settled during the implementation, without changing a decision of the story:
+
+- The forms of the working days and of new dates submit in a transition instead of with the form's action, as the permissions form does, so that an error does not undo the checkboxes. They need JavaScript.
+- With a goal in the month, the tooltip of the daily chart names each value. A coming working day without a goal has no tooltip.
+- The README explains why versions are stored instead of daily goals.
 
 ## 3. Technical approach
 

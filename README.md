@@ -15,11 +15,13 @@ This is a portfolio project under active development. All companies, people and 
 - Sales recorded by hand, with same-day cancellation, returns from the next day on, and a net total per month
 - A sales webhook for other systems, with tokens that the owner creates and revokes
 - A dashboard for each month: progress against the goals, a seller ranking in three orders, sales per day, and the accumulated total against an even pace
+- Working days chosen by the owner and the managers: the days of the week, days off (once or every year) and extra working days
+- A daily goal for each working day: what is left of the month, divided by the working days left, so a bad day makes the next goals higher. The dashboard also forecasts where the month ends at the current rate
 - Permissions that decide what each seller can do and see, including each part of the dashboard, with a warning when one page shows what another permission hides
 - Currency (USD, BRL or EUR) and time zone per organization
 - Tenant isolation enforced by the database and covered by automated tests
 
-**Planned:** working days with a daily goal, TV mode, lead distribution.
+**Planned:** TV mode, lead distribution.
 
 ## Tech stack
 
@@ -50,6 +52,10 @@ The password is `demo-password` for every user. These accounts exist only in the
 | Harbor Sports | `owner@harbor.example` | `manager@harbor.example` | `seller1@harbor.example` to `seller3@harbor.example` |
 
 In both organizations, `seller1` can also cancel and return their own sales. The other sellers have the default permissions: record sales, and view goals, members and every part of the dashboard.
+
+### Demo calendars
+
+Aurora works from Monday to Saturday, except on Christmas and New Year's Day. Harbor works from Monday to Friday. Some demo sales are on days off: those days have no goal, but their sales count in the month.
 
 ### Demo dates
 
@@ -116,9 +122,13 @@ The cost is that access rules live in SQL and need tests of their own. [`supabas
 
 ### Business rules on the server
 
-Pages only present data. Validation and rules live in [`src/server/`](src/server/), so they hold no matter which client makes the request. Some writes are SQL functions instead, because they change two tables that must change together: creating an organization, accepting an invitation, recording a sale from the webhook, and every change to goals, sales, returns, seller permissions, webhook tokens and settings, which also adds an entry to `audit_log`. These functions are the only way to write that data, so no client can skip their rules or the record.
+Pages only present data. Validation and rules live in [`src/server/`](src/server/), so they hold no matter which client makes the request. Some writes are SQL functions instead, because they change two tables that must change together: creating an organization, accepting an invitation, recording a sale from the webhook, and every change to goals, sales, returns, seller permissions, webhook tokens, working days and settings, which also adds an entry to `audit_log`. These functions are the only way to write that data, so no client can skip their rules or the record.
 
 The database also decides what day it is in the time zone of the organization. Each sale and return keeps that day, so the result of a closed month never changes.
+
+### Versions instead of stored daily goals
+
+Changing the monthly goal or the calendar must not change the daily goals of past days. Storing one goal per day would need a job at midnight in the time zone of each organization. Instead, the database keeps each version of the calendar and of the monthly goals, with the day from which it applies, and [`src/server/`](src/server/) works out the goal of any day from what was known on it. The result is always the same, because the sales of a past day cannot change.
 
 ## License
 

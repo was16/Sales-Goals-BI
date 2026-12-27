@@ -1010,3 +1010,15 @@ from (
   from public.organizations o
 ) d
 where d.id = r.organization_id;
+
+-- Aurora also works on Saturdays, but not on two holidays.
+update public.work_weeks set weekdays = '{1,2,3,4,5,6}' where organization_id = '36f17f3e-8c46-44e0-b785-be013a3f207a';
+
+insert into public.calendar_dates
+  (id, organization_id, day, name, kind, repeats, effective_from)
+values
+  ('c1292dd0-f6de-4d57-91e3-031c26179b3c', '36f17f3e-8c46-44e0-b785-be013a3f207a', '2000-01-01', 'New Year''s Day', 'day_off', true, '2000-01-01'),
+  ('2defe0e5-fc37-423c-9466-2f591eb5d21f', '36f17f3e-8c46-44e0-b785-be013a3f207a', '2000-12-25', 'Christmas', 'day_off', true, '2000-01-01');
+
+-- Each goal counts from the first day of its month, not from the day of the load.
+update public.goal_versions set effective_from = period;

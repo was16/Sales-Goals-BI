@@ -2,7 +2,7 @@
 -- database. Only works while the sales, returns and goals are the ones of the seed.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(12);
+select plan(15);
 
 create function pg_temp.act_as_owner(organization_name text) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object('sub', m.user_id, 'role', 'authenticated')::text, true),
@@ -71,6 +71,25 @@ select is_empty(
      where v.day > private.day_at(o.time_zone, now()) or v.time > now() $$,
   'nothing is in the future');
 
+-- The calendars -------------------------------------------------------------
+select results_eq(
+  $$ select o.name, w.effective_from, w.weekdays::text from public.work_weeks w join public.organizations o on o.id = w.organization_id
+     where o.name in ('Aurora Home Stores', 'Harbor Sports') order by o.name $$,
+  $$ values ('Aurora Home Stores', '2000-01-01'::date, '{1,2,3,4,5,6}'), ('Harbor Sports', '2000-01-01', '{1,2,3,4,5}') $$,
+  'Aurora also works on Saturdays');
+select results_eq(
+  $$ select o.name, c.day, c.name, c.kind::text, c.repeats, c.effective_from, c.effective_until
+     from public.calendar_dates c join public.organizations o on o.id = c.organization_id
+     where o.name in ('Aurora Home Stores', 'Harbor Sports') order by c.day $$,
+  $$ values
+    ('Aurora Home Stores', '2000-01-01'::date, 'New Year''s Day', 'day_off', true, '2000-01-01'::date, null::date),
+    ('Aurora Home Stores', '2000-12-25', 'Christmas', 'day_off', true, '2000-01-01', null) $$,
+  'and has two yearly days off');
+select set_eq(
+  $$ select v.organization_id, v.period, v.seller_id, v.effective_from, v.target_amount from public.goal_versions v $$,
+  $$ select g.organization_id, g.period, g.seller_id, g.period as effective_from, g.target_amount from public.goals g $$,
+  'each goal has one version, from the first day of its month');
+
 -- Back to the dates of the file, only in this transaction.
 create temp table moved as
   select organization_id, max(sold_on) - date '2026-12-24' as days from public.sales group by organization_id;
@@ -116,7 +135,7 @@ select is((select sum((d ->> 'net')::numeric) from jsonb_array_elements(pg_temp.
 
 reset role;
 \else
-select skip('the data is not the one of the seed', 11);
+select skip('the data is not the one of the seed', 14);
 \endif
 select * from finish();
 rollback;

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { calendarSchema } from "@/server/calendar/schema";
 
 export const orderSchema = z.enum(["net", "goal", "sales"]).catch("net");
 export const directionSchema = z.enum(["desc", "asc"]).catch("desc");
@@ -11,19 +12,27 @@ const totalsSchema = z.object({
   goal: z.number().nullable(),
 });
 
+const progressSchema = totalsSchema.extend({
+  /** The net of the days of the month before today. */
+  net_before_today: z.number(),
+});
+
 /** What the dashboard function returns. A part is null when the user cannot see it. */
 export const dashboardSchema = z.object({
   today: z.iso.date(),
   /** The first day of the month. */
   month: z.iso.date(),
-  own: totalsSchema.nullable(),
-  company: totalsSchema.nullable(),
+  /** Null when no visible part uses it. */
+  calendar: calendarSchema.nullable(),
+  own: progressSchema.nullable(),
+  company: progressSchema.nullable(),
   ranking: z
     .array(totalsSchema.extend({ name: z.string(), full_return_count: z.number() }))
     .nullable(),
   charts: z
     .object({
-      goal: z.number().nullable(),
+      /** The versions of the company goal, oldest first. The amount is null after a removal. */
+      goals: z.array(z.object({ from: z.iso.date(), amount: z.number().nullable() })),
       days: z.array(z.object({ day: z.iso.date(), net: z.number() })),
     })
     .nullable(),

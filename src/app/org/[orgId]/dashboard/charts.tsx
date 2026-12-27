@@ -3,8 +3,8 @@
 import type { ReactNode } from "react";
 import {
   Bar,
-  BarChart,
   CartesianGrid,
+  ComposedChart,
   Line,
   LineChart,
   ReferenceDot,
@@ -13,6 +13,7 @@ import {
   Tooltip,
   XAxis,
   YAxis,
+  usePlotArea,
 } from "recharts";
 import { formatDay } from "@/lib/day";
 import { formatMoney, formatShortMoney, type Currency } from "@/lib/money";
@@ -22,6 +23,8 @@ type ChartProps = { days: Day[]; currency: Currency };
 
 const ACCUMULATED_LINE = { stroke: "var(--chart-1)", strokeWidth: 2 };
 const PACE_LINE = { stroke: "var(--muted-foreground)", strokeWidth: 1.5, strokeDasharray: "6 4" };
+
+const GOAL_MARK = { stroke: "var(--foreground)", strokeWidth: 2 };
 
 const TICK = { fill: "var(--muted-foreground)", fontSize: 12 };
 const X_AXIS = {
@@ -63,36 +66,112 @@ function LineSample({ line }: { line: { stroke: string; strokeWidth: number } })
   );
 }
 
-export function DailyChart({ days, currency }: ChartProps) {
+/** A sample of a bar, as wide as the one of a line. */
+function BarSample() {
   return (
-    <ChartFrame>
-      <BarChart data={days} margin={MARGIN} title="Sales per day, net amount">
-        <CartesianGrid vertical={false} stroke="var(--border)" />
-        <XAxis {...X_AXIS} />
-        <YAxis {...Y_AXIS} tickFormatter={(amount: number) => formatShortMoney(amount, currency)} />
-        <Tooltip
-          isAnimationActive={false}
-          cursor={{ fill: "var(--muted)" }}
-          content={({ active, payload }) => {
-            const day: Day | undefined = payload[0]?.payload;
-            if (!active || !day || day.net === null) return null;
-            return (
-              <ChartTooltip day={day.day}>
-                <p className="font-medium">{formatMoney(day.net, currency)}</p>
-              </ChartTooltip>
-            );
-          }}
-        />
-        <Bar
-          dataKey="net"
-          fill="var(--chart-1)"
-          maxBarSize={24}
-          radius={[4, 4, 0, 0]}
-          isAnimationActive={false}
-        />
-        <ReferenceLine y={0} stroke="var(--muted-foreground)" />
-      </BarChart>
-    </ChartFrame>
+    <svg aria-hidden width="24" height="12" className="shrink-0">
+      <rect x="7" width="10" height="12" rx="2" fill="var(--chart-1)" />
+    </svg>
+  );
+}
+
+/** A short line over a day, at the height of its goal. */
+function GoalMark({ x, y, dayCount }: { x: number; y: number; dayCount: number }) {
+  const plotArea = usePlotArea();
+  if (!plotArea) return null;
+  const halfWidth = ((plotArea.width / dayCount) * 0.8) / 2;
+  return <line x1={x - halfWidth} x2={x + halfWidth} y1={y} y2={y} {...GOAL_MARK} />;
+}
+
+export function DailyChart({ days, currency }: ChartProps) {
+  const hasGoal = days.some(({ dailyGoal }) => dailyGoal !== null);
+
+  /** Null when there is nothing to say about the goal of the day. */
+  function goalText({ isWorkingDay, dailyGoal }: Day) {
+    if (!hasGoal) return null;
+    if (!isWorkingDay) return "Day off";
+    if (dailyGoal === null) return null;
+    return dailyGoal === 0 ? "Goal reached" : formatMoney(dailyGoal, currency);
+  }
+
+  return (
+    <div className="grid gap-3">
+      {hasGoal && (
+        <ul className="flex flex-wrap gap-x-4 gap-y-1">
+          <li className="flex items-center gap-2">
+            <BarSample />
+            Net amount
+          </li>
+          <li className="flex items-center gap-2">
+            <LineSample line={GOAL_MARK} />
+            Daily goal
+          </li>
+        </ul>
+      )}
+      <ChartFrame>
+        <ComposedChart data={days} margin={MARGIN} title="Sales per day, net amount">
+          <CartesianGrid vertical={false} stroke="var(--border)" />
+          <XAxis {...X_AXIS} />
+          <YAxis {...Y_AXIS} tickFormatter={(amount: number) => formatShortMoney(amount, currency)} />
+          <Tooltip
+            isAnimationActive={false}
+            cursor={{ stroke: "var(--border)" }}
+            // It also opens on a coming day off, where every value is null.
+            filterNull={false}
+            content={({ active, payload }) => {
+              const day: Day | undefined = payload[0]?.payload;
+              if (!active || !day) return null;
+              const goal = goalText(day);
+              if (day.net === null && goal === null) return null;
+              return (
+                <ChartTooltip day={day.day}>
+                  {day.net !== null && (
+                    <p className="flex items-center gap-2">
+                      {hasGoal && <BarSample />}
+                      <span className="font-medium">{formatMoney(day.net, currency)}</span>
+                      {hasGoal && <span className="text-muted-foreground">Net amount</span>}
+                    </p>
+                  )}
+                  {goal !== null && (
+                    <p className="flex items-center gap-2">
+                      {day.dailyGoal ? (
+                        <>
+                          <LineSample line={GOAL_MARK} />
+                          <span className="font-medium">{goal}</span>
+                          <span className="text-muted-foreground">Daily goal</span>
+                        </>
+                      ) : (
+                        goal
+                      )}
+                    </p>
+                  )}
+                </ChartTooltip>
+              );
+            }}
+          />
+          <Bar
+            dataKey="net"
+            fill="var(--chart-1)"
+            maxBarSize={24}
+            radius={[4, 4, 0, 0]}
+            isAnimationActive={false}
+          />
+          <ReferenceLine y={0} stroke="var(--muted-foreground)" />
+          {/* Only its marks are visible. */}
+          <Line
+            dataKey="dailyGoal"
+            stroke="none"
+            activeDot={false}
+            isAnimationActive={false}
+            dot={({ index, cx, cy, payload }) =>
+              payload.dailyGoal && cx !== undefined && cy !== undefined ? (
+                <GoalMark key={index} x={Number(cx)} y={Number(cy)} dayCount={days.length} />
+              ) : null
+            }
+          />
+        </ComposedChart>
+      </ChartFrame>
+    </div>
   );
 }
 

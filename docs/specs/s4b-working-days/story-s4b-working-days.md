@@ -1,6 +1,6 @@
 # Story — Working days and daily goal (S4b)
 
-> **Status:** Ready for user review (2026-12-27). Rev. 4. Story analysis: GO in round 2, 9/10; rev. 4 clarifies D11 and D15 after the spec review. [Spec](spec-s4b-working-days.md) approved in round 2, score 4.65
+> **Status:** Implemented and tested (2026-12-27), pending the merge. The user asked the agent to run the manual test. Validation: approved in round 1. Rev. 4. Story analysis: GO in round 2, 9/10; rev. 4 clarifies D11 and D15 after the spec review. [Spec](spec-s4b-working-days.md) approved in round 2, score 4.65
 > **Branch:** `feat/s4b-sales` (already created by the user)
 > **Original request:** "fiz o merge, pode iniciar-demanda S4b na branch nova". Brief, `docs/PROJECT_BRIEF.md` §6: "**S4b — Working days and daily goal** - Owner/manager chooses the working days of the week and the holidays of the organization. - The daily goal is what is left of the monthly goal divided by the working days left, so it adjusts itself every day. - Acceptance: days off have no goal; the daily goals always add up to what is left of the monthly goal." From the review of S4a: "é interessante para mostrar uma meta variavel, se ficar abaixo da meta em um dia no proximo a meta tem que ser maior para compensar o dia perdido, com essa linha da pra prever se a meta sera batida" and "dias uteis definidos pelo owoner e manager, assim permitidno seleciona os feriados caso tenham, um dia n trabalhado n deve contar meta pois n irao vender"
 > **Working rule:** the agent applies migrations to the local Supabase only; remote databases are the user's job; no commit without an explicit request.
@@ -87,19 +87,40 @@ It closes the features of the MVP. The design review, the deploy and the screens
 
 ## 5. Tasks
 
-- [ ] Migration — weekly schedule and dates with their history, goal history, write functions, and the dashboard function with the calendar. Rollback SQL in the spec. Applied locally by the agent, remotely by the user (AC1-AC4, AC8, AC13, AC14)
-- [ ] `src/server/calendar/` — schema, reading, writing and actions; the rule for working days (AC1-AC4)
-- [ ] `src/server/dashboard/` — daily goals, forecast and even pace (AC5-AC13)
-- [ ] `src/app/org/[orgId]/settings/` — the working days and the list of dates (AC1, AC2, AC16)
-- [ ] `src/app/org/[orgId]/dashboard/` — cards, charts and tables (AC5, AC9-AC12, AC16)
-- [ ] `src/lib/permissions.ts` — the note of Company progress (AC13)
-- [ ] `scripts/generate-seed.ts` and `supabase/seed.sql` (AC15); `src/types/database.ts` (generated)
-- [ ] pgTAP: write functions, isolation, history, dashboard function, seed (AC1-AC3, AC8, AC13-AC15)
-- [ ] Vitest: working days, daily goals, forecast, pace, service and actions (AC1, AC2, AC4-AC12)
-- [ ] Documentation — README (features, demo) and `docs/PROJECT_BRIEF.md` (data model, S4b, roles table)
-- [ ] Manual test (spec §5)
+- [x] Migration — weekly schedule and dates with their history, goal history, write functions, and the dashboard function with the calendar. Rollback SQL in the spec. Applied locally by the agent, remotely by the user (AC1-AC4, AC8, AC13, AC14)
+- [x] `src/server/calendar/` — schema, reading, writing and actions; the rule for working days (AC1-AC4)
+- [x] `src/server/dashboard/` — daily goals, forecast and even pace (AC5-AC13)
+- [x] `src/app/org/[orgId]/settings/` — the working days and the list of dates (AC1, AC2, AC16)
+- [x] `src/app/org/[orgId]/dashboard/` — cards, charts and tables (AC5, AC9-AC12, AC16)
+- [x] `src/lib/permissions.ts` — the note of Company progress (AC13)
+- [x] `scripts/generate-seed.ts` and `supabase/seed.sql` (AC15); `src/types/database.ts` (generated)
+- [x] pgTAP: write functions, isolation, history, dashboard function, seed (AC1-AC3, AC8, AC13-AC15)
+- [x] Vitest: working days, daily goals, forecast, pace, service and actions (AC1, AC2, AC4-AC12)
+- [x] Documentation — README (features, demo) and `docs/PROJECT_BRIEF.md` (data model, S4b, roles table)
+- [x] Manual test (spec §5.7), run by the agent at the user's request (2026-12-27)
 
-**File List:** *(filled in during implementation)*
+**File List:**
+
+New:
+
+- `supabase/migrations/20261230120000_working_days.sql`
+- `src/server/calendar/schema.ts`, `rules.ts`, `service.ts`, `actions.ts`
+- `src/app/org/[orgId]/settings/calendar-forms.tsx`
+- `supabase/tests/calendar.test.sql`
+- `tests/server/calendar/schema.test.ts`, `rules.test.ts`, `service.test.ts`
+
+Changed:
+
+- `src/server/dashboard/schema.ts`, `view.ts`
+- `src/app/org/[orgId]/settings/page.tsx`
+- `src/app/org/[orgId]/dashboard/page.tsx`, `charts.tsx`, `progress-card.tsx`
+- `src/lib/permissions.ts`
+- `scripts/generate-seed.ts`, `supabase/seed.sql` (generated)
+- `src/types/database.ts` (generated)
+- `supabase/tests/dashboard.test.sql`, `dashboard_seed.test.sql`, `settings.test.sql`, `tenant_isolation.test.sql`
+- `tests/server/dashboard/view.test.ts`, `service.test.ts`, `tests/server/actions.test.ts`
+- `README.md`, `docs/PROJECT_BRIEF.md`
+- `docs/specs/s4b-working-days/story-s4b-working-days.md` (tasks and this list)
 
 ## 6. Out of scope
 

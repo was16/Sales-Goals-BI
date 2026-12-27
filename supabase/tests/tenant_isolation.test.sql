@@ -1,7 +1,7 @@
 -- A member of organization A must never read or write organization B.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(127);
+select plan(160);
 
 create function pg_temp.act_as(user_id uuid) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object('sub', user_id, 'role', 'authenticated')::text, true),
@@ -46,6 +46,10 @@ insert into public.sale_returns (id, organization_id, sale_id, amount, returned_
 insert into public.webhook_tokens (id, organization_id, label, token_hash) values
   ('a4000000-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000000', 'Token A', repeat('a', 64)),
   ('b4000000-0000-0000-0000-000000000001', 'bbbbbbbb-0000-0000-0000-000000000000', 'Token B', repeat('b', 64));
+-- A trigger gives the working days of the week to both organizations.
+insert into public.calendar_dates (id, organization_id, day, name, kind, repeats, effective_from) values
+  ('a5000000-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000000', '2099-12-31', 'Date A', 'day_off', false, '2020-01-01'),
+  ('b5000000-0000-0000-0000-000000000001', 'bbbbbbbb-0000-0000-0000-000000000000', '2099-12-31', 'Date B', 'day_off', false, '2020-01-01');
 
 select is_empty(
   $$ select c.relname from pg_class c
@@ -66,6 +70,9 @@ select results_eq('select amount from public.sale_returns', array[10.00], 'A see
 select results_eq('select distinct seller_id from public.seller_permissions', array['a1000000-0000-0000-0000-000000000002'::uuid], 'A sees only its permissions');
 select results_eq('select label from public.webhook_tokens', array['Token A'], 'A sees only its tokens');
 select results_eq('select seller_id from public.seller_codes', array['a1000000-0000-0000-0000-000000000002'::uuid], 'A sees only its seller codes');
+select results_eq('select organization_id from public.work_weeks', array['aaaaaaaa-0000-0000-0000-000000000000'::uuid], 'A sees only its working days');
+select results_eq('select name from public.calendar_dates', array['Date A'], 'A sees only its dates');
+select throws_ok('select id from public.goal_versions', '42501', null, 'nobody reads the versions of the goals');
 
 select throws_ok($$ insert into public.organizations (name) values ('Direct') $$, '42501', null, 'organizations: no direct insert');
 select throws_ok($$ update public.organizations set name = 'Hacked' where id = 'bbbbbbbb-0000-0000-0000-000000000000' $$, '42501', null, 'organizations: cannot update B');
@@ -91,6 +98,13 @@ select throws_ok($$ select public.remove_goal('99999999-0000-0000-0000-000000000
 select throws_ok($$ select public.set_currency('99999999-0000-0000-0000-000000000000', 'EUR') $$, '42501', 'Only owners and managers of this organization can do this', 'set_currency: refused for an unknown id');
 select throws_ok($$ select public.set_time_zone('99999999-0000-0000-0000-000000000000', 'UTC') $$, '42501', 'Only owners and managers of this organization can do this', 'set_time_zone: refused for an unknown id');
 select throws_ok($$ select public.get_time_zone('99999999-0000-0000-0000-000000000000') $$, '42501', 'Only owners and managers of this organization can do this', 'get_time_zone: refused for an unknown id');
+select throws_ok($$ select public.set_work_week('bbbbbbbb-0000-0000-0000-000000000000', '{1}') $$, '42501', 'Only owners and managers of this organization can do this', 'set_work_week: refused for B');
+select throws_ok($$ select public.add_calendar_date('bbbbbbbb-0000-0000-0000-000000000000', '2099-06-01', 'X', 'day_off', false) $$, '42501', 'Only owners and managers of this organization can do this', 'add_calendar_date: refused for B');
+select throws_ok($$ select public.remove_calendar_date('bbbbbbbb-0000-0000-0000-000000000000', 'b5000000-0000-0000-0000-000000000001') $$, '42501', 'Only owners and managers of this organization can do this', 'remove_calendar_date: refused for B');
+select throws_ok($$ select public.set_work_week('99999999-0000-0000-0000-000000000000', '{1}') $$, '42501', 'Only owners and managers of this organization can do this', 'set_work_week: refused for an unknown id');
+select throws_ok($$ select public.add_calendar_date('99999999-0000-0000-0000-000000000000', '2099-06-01', 'X', 'day_off', false) $$, '42501', 'Only owners and managers of this organization can do this', 'add_calendar_date: refused for an unknown id');
+select throws_ok($$ select public.remove_calendar_date('99999999-0000-0000-0000-000000000000', 'b5000000-0000-0000-0000-000000000001') $$, '42501', 'Only owners and managers of this organization can do this', 'remove_calendar_date: refused for an unknown id');
+select lives_ok($$ select public.remove_calendar_date('aaaaaaaa-0000-0000-0000-000000000000', 'b5000000-0000-0000-0000-000000000001') $$, 'remove_calendar_date: a date of B is not found in A');
 select is(public.current_month('bbbbbbbb-0000-0000-0000-000000000000'), null, 'current_month: null for B');
 select throws_ok($$ select public.record_sale('bbbbbbbb-0000-0000-0000-000000000000', 1, 'b1000000-0000-0000-0000-000000000002') $$, '42501', 'You do not have permission to do this', 'record_sale: refused for B');
 select throws_ok($$ select public.cancel_sale('bbbbbbbb-0000-0000-0000-000000000000', 'b2000000-0000-0000-0000-000000000001') $$, '42501', 'You do not have permission to do this', 'cancel_sale: refused for B');
@@ -123,6 +137,8 @@ select results_eq($$ select amount, canceled_at from public.sales where organiza
 select results_eq($$ select amount, canceled_at from public.sale_returns where organization_id = 'bbbbbbbb-0000-0000-0000-000000000000' $$, $$ values (20.00, null::timestamptz) $$, 'sale_returns: B is unchanged');
 select is((select count(*) from public.seller_permissions where seller_id = 'b1000000-0000-0000-0000-000000000002'), 7::bigint, 'seller_permissions: B is unchanged');
 select results_eq($$ select label, revoked_at from public.webhook_tokens where organization_id = 'bbbbbbbb-0000-0000-0000-000000000000' $$, $$ values ('Token B', null::timestamptz) $$, 'webhook_tokens: B is unchanged');
+select results_eq($$ select w.weekdays::text, c.name, c.effective_until from public.work_weeks w join public.calendar_dates c using (organization_id) where organization_id = 'bbbbbbbb-0000-0000-0000-000000000000' $$, $$ values ('{1,2,3,4,5}', 'Date B', null::date) $$, 'calendar: B is unchanged');
+select throws_ok($$ insert into public.goal_versions (organization_id, period, seller_id, effective_from, target_amount) values ('aaaaaaaa-0000-0000-0000-000000000000', '2020-01-01', 'b1000000-0000-0000-0000-000000000002', '2020-01-01', 1) $$, '23503', null, 'a version of a goal cannot reference a seller of another organization');
 select throws_ok($$ insert into public.sales (organization_id, number, seller_id, amount, sold_on) values ('aaaaaaaa-0000-0000-0000-000000000000', 9, 'b1000000-0000-0000-0000-000000000002', 1, current_date) $$, '23503', null, 'a sale cannot reference a seller of another organization');
 select throws_ok($$ insert into public.sale_returns (organization_id, sale_id, amount, returned_on) values ('aaaaaaaa-0000-0000-0000-000000000000', 'b2000000-0000-0000-0000-000000000001', 1, current_date) $$, '23503', null, 'a return cannot reference a sale of another organization');
 select throws_ok($$ insert into public.seller_permissions (organization_id, seller_id, permission) values ('aaaaaaaa-0000-0000-0000-000000000000', 'b1000000-0000-0000-0000-000000000002', 'cancel_sales') $$, '23503', null, 'a permission cannot reference a seller of another organization');
@@ -146,9 +162,21 @@ select throws_ok($$ delete from public.webhook_tokens $$, '42501', null, 'webhoo
 select throws_ok($$ insert into public.seller_codes (organization_id, seller_id, code) values ('aaaaaaaa-0000-0000-0000-000000000000', 'a1000000-0000-0000-0000-000000000002', 'sel_x') $$, '42501', null, 'seller_codes: no direct insert');
 select throws_ok($$ update public.seller_codes set code = 'sel_x' $$, '42501', null, 'seller_codes: no direct update');
 select throws_ok($$ delete from public.seller_codes $$, '42501', null, 'seller_codes: no direct delete');
+select throws_ok($$ insert into public.work_weeks (organization_id, effective_from, weekdays) values ('aaaaaaaa-0000-0000-0000-000000000000', '2020-01-01', '{1}') $$, '42501', null, 'work_weeks: no direct insert');
+select throws_ok($$ update public.work_weeks set weekdays = '{1}' $$, '42501', null, 'work_weeks: no direct update');
+select throws_ok($$ delete from public.work_weeks $$, '42501', null, 'work_weeks: no direct delete');
+select throws_ok($$ insert into public.calendar_dates (organization_id, day, name, kind, repeats, effective_from) values ('aaaaaaaa-0000-0000-0000-000000000000', '2099-06-01', 'X', 'day_off', false, '2020-01-01') $$, '42501', null, 'calendar_dates: no direct insert');
+select throws_ok($$ update public.calendar_dates set name = 'X' $$, '42501', null, 'calendar_dates: no direct update');
+select throws_ok($$ delete from public.calendar_dates $$, '42501', null, 'calendar_dates: no direct delete');
+select throws_ok($$ insert into public.goal_versions (organization_id, period, effective_from, target_amount) values ('aaaaaaaa-0000-0000-0000-000000000000', '2020-01-01', '2020-01-01', 1) $$, '42501', null, 'goal_versions: no direct insert');
+select throws_ok($$ update public.goal_versions set target_amount = 1 $$, '42501', null, 'goal_versions: no direct update');
+select throws_ok($$ delete from public.goal_versions $$, '42501', null, 'goal_versions: no direct delete');
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000002');
 select throws_ok($$ update public.memberships set role = 'owner' where user_id = 'a0000000-0000-0000-0000-000000000002' $$, '42501', null, 'seller cannot promote themselves');
 select throws_ok($$ insert into public.memberships (organization_id, user_id, role, display_name) values ('aaaaaaaa-0000-0000-0000-000000000000', 'c0000000-0000-0000-0000-000000000001', 'seller', 'Friend') $$, '42501', null, 'seller cannot add members');
+select is_empty('select 1 from public.work_weeks', 'seller cannot read the working days');
+select is_empty('select 1 from public.calendar_dates', 'seller cannot read the dates');
+select throws_ok('select id from public.goal_versions', '42501', null, 'seller cannot read the versions of the goals');
 
 -- Signed in, but a member of nothing.
 select pg_temp.act_as('c0000000-0000-0000-0000-000000000001');
@@ -162,6 +190,8 @@ select is_empty('select id from public.sale_returns', 'outsider sees no returns'
 select is_empty('select permission from public.seller_permissions', 'outsider sees no permissions');
 select is_empty('select id from public.webhook_tokens', 'outsider sees no tokens');
 select is_empty('select code from public.seller_codes', 'outsider sees no seller codes');
+select is_empty('select 1 from public.work_weeks', 'outsider sees no working days');
+select is_empty('select 1 from public.calendar_dates', 'outsider sees no dates');
 
 -- Not signed in.
 reset role;
@@ -177,6 +207,9 @@ select throws_ok('select id from public.sale_returns', '42501', null, 'anon cann
 select throws_ok('select permission from public.seller_permissions', '42501', null, 'anon cannot read permissions');
 select throws_ok('select id from public.webhook_tokens', '42501', null, 'anon cannot read tokens');
 select throws_ok('select code from public.seller_codes', '42501', null, 'anon cannot read seller codes');
+select throws_ok('select weekdays from public.work_weeks', '42501', null, 'anon cannot read working days');
+select throws_ok('select id from public.calendar_dates', '42501', null, 'anon cannot read dates');
+select throws_ok('select id from public.goal_versions', '42501', null, 'anon cannot read the versions of the goals');
 select throws_ok($$ select public.create_organization('Anon Org', 'Anon', 'USD', 'UTC') $$, '42501', null, 'anon cannot create organizations');
 select throws_ok($$ select public.set_goal('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.open_month(), 1) $$, '42501', 'permission denied for function set_goal', 'anon cannot call set_goal');
 select throws_ok($$ select public.remove_goal('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.open_month()) $$, '42501', 'permission denied for function remove_goal', 'anon cannot call remove_goal');
@@ -192,6 +225,9 @@ select throws_ok($$ select public.set_seller_permissions('aaaaaaaa-0000-0000-000
 select throws_ok($$ select public.current_day('aaaaaaaa-0000-0000-0000-000000000000') $$, '42501', 'permission denied for function current_day', 'anon cannot call current_day');
 select throws_ok($$ select public.sales_total('aaaaaaaa-0000-0000-0000-000000000000', current_date) $$, '42501', 'permission denied for function sales_total', 'anon cannot call sales_total');
 select throws_ok($$ select public.dashboard('aaaaaaaa-0000-0000-0000-000000000000') $$, '42501', 'permission denied for function dashboard', 'anon cannot call dashboard');
+select throws_ok($$ select public.set_work_week('aaaaaaaa-0000-0000-0000-000000000000', '{1}') $$, '42501', 'permission denied for function set_work_week', 'anon cannot call set_work_week');
+select throws_ok($$ select public.add_calendar_date('aaaaaaaa-0000-0000-0000-000000000000', '2099-06-01', 'X', 'day_off', false) $$, '42501', 'permission denied for function add_calendar_date', 'anon cannot call add_calendar_date');
+select throws_ok($$ select public.remove_calendar_date('aaaaaaaa-0000-0000-0000-000000000000', 'b5000000-0000-0000-0000-000000000001') $$, '42501', 'permission denied for function remove_calendar_date', 'anon cannot call remove_calendar_date');
 select throws_ok($$ select public.accept_invitation('token', 'Anon') $$, '42501', null, 'anon cannot accept invitations');
 select throws_ok($$ select public.create_webhook_token('aaaaaaaa-0000-0000-0000-000000000000', 'Anon', repeat('c', 64)) $$, '42501', 'permission denied for function create_webhook_token', 'anon cannot call create_webhook_token');
 select throws_ok($$ select public.revoke_webhook_token('aaaaaaaa-0000-0000-0000-000000000000', 'a4000000-0000-0000-0000-000000000001') $$, '42501', 'permission denied for function revoke_webhook_token', 'anon cannot call revoke_webhook_token');
@@ -215,5 +251,11 @@ select is_empty(
        and p.proname in ('is_external_id', 'new_seller_code', 'create_seller_code', 'lock_organization_as_owner')
        and has_function_privilege('authenticated', p.oid, 'execute') $$,
   'signed-in users cannot execute the internal functions of the webhook');
+select is_empty(
+  $$ select p.proname from pg_proc p
+     where p.pronamespace = 'private'::regnamespace
+       and p.proname in ('create_work_week', 'record_goal_version')
+       and has_function_privilege('authenticated', p.oid, 'execute') $$,
+  'nor the triggers that write the history');
 select * from finish();
 rollback;

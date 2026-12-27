@@ -43,6 +43,52 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"calendar_dates": {
+                  Row: {
+                    "day": string,"effective_from": string,"effective_until": string | null,"id": string,"kind": Database["public"]['Enums']["calendar_date_kind"],"name": string,"organization_id": string,"repeats": boolean
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "day": string,"effective_from": string,"effective_until"?: string | null,"id"?: string,"kind": Database["public"]['Enums']["calendar_date_kind"],"name": string,"organization_id": string,"repeats": boolean
+                  }
+                  Update: {
+                    "day"?: string,"effective_from"?: string,"effective_until"?: string | null,"id"?: string,"kind"?: Database["public"]['Enums']["calendar_date_kind"],"name"?: string,"organization_id"?: string,"repeats"?: boolean
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "calendar_dates_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"goal_versions": {
+                  Row: {
+                    "effective_from": string,"id": string,"organization_id": string,"period": string,"seller_id": string | null,"target_amount": number | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "effective_from": string,"id"?: string,"organization_id": string,"period": string,"seller_id"?: string | null,"target_amount"?: number | null
+                  }
+                  Update: {
+                    "effective_from"?: string,"id"?: string,"organization_id"?: string,"period"?: string,"seller_id"?: string | null,"target_amount"?: number | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "goal_versions_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "goal_versions_organization_id_seller_id_fkey"
+      columns: ["organization_id","seller_id"]
+isOneToOne: false
+      referencedRelation: "memberships"
+      referencedColumns: ["organization_id","id"]
+    }
+                  ]
                 },"goals": {
                   Row: {
                     "created_at": string,"id": string,"organization_id": string,"period": string,"seller_id": string | null,"target_amount": number,"updated_at": string
@@ -235,6 +281,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"work_weeks": {
+                  Row: {
+                    "effective_from": string,"organization_id": string,"weekdays": (number)[]
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "effective_from": string,"organization_id": string,"weekdays": (number)[]
+                  }
+                  Update: {
+                    "effective_from"?: string,"organization_id"?: string,"weekdays"?: (number)[]
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "work_weeks_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
                 }
           }
           Views: {
@@ -243,6 +309,9 @@ isOneToOne: false
           Functions: {
             "accept_invitation":
 { Args: { "display_name": string,"token": string }; Returns: string
+                           },
+"add_calendar_date":
+{ Args: { "day": string,"kind": Database["public"]['Enums']["calendar_date_kind"],"name": string,"organization_id": string,"repeats": boolean }; Returns: undefined
                            },
 "cancel_return":
 { Args: { "organization_id": string,"return_id": string }; Returns: undefined
@@ -281,6 +350,9 @@ isOneToOne: false
               "created": boolean,"number": number,"sold_on": string
             }[]
                            },
+"remove_calendar_date":
+{ Args: { "date_id": string,"organization_id": string }; Returns: undefined
+                           },
 "remove_goal":
 { Args: { "organization_id": string,"period": string,"seller_id"?: string }; Returns: undefined
                            },
@@ -304,10 +376,13 @@ isOneToOne: false
                            },
 "set_time_zone":
 { Args: { "organization_id": string,"time_zone": string }; Returns: undefined
+                           },
+"set_work_week":
+{ Args: { "organization_id": string,"weekdays": (number)[] }; Returns: undefined
                            }
           }
           Enums: {
-            "currency_code": "USD"|"BRL"|"EUR","member_role": "seller"|"manager"|"owner","sale_source": "manual"|"webhook","seller_permission": "record_sales"|"cancel_sales"|"return_sales"|"view_goals"|"view_members"|"view_own_progress"|"view_company_progress"|"view_ranking"|"view_charts"
+            "calendar_date_kind": "day_off"|"work_day","currency_code": "USD"|"BRL"|"EUR","member_role": "seller"|"manager"|"owner","sale_source": "manual"|"webhook","seller_permission": "record_sales"|"cancel_sales"|"return_sales"|"view_goals"|"view_members"|"view_own_progress"|"view_company_progress"|"view_ranking"|"view_charts"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -427,7 +502,7 @@ export const Constants = {
           }
         },"public": {
           Enums: {
-            "currency_code": ["USD", "BRL", "EUR"],"member_role": ["seller", "manager", "owner"],"sale_source": ["manual", "webhook"],"seller_permission": ["record_sales", "cancel_sales", "return_sales", "view_goals", "view_members", "view_own_progress", "view_company_progress", "view_ranking", "view_charts"]
+            "calendar_date_kind": ["day_off", "work_day"],"currency_code": ["USD", "BRL", "EUR"],"member_role": ["seller", "manager", "owner"],"sale_source": ["manual", "webhook"],"seller_permission": ["record_sales", "cancel_sales", "return_sales", "view_goals", "view_members", "view_own_progress", "view_company_progress", "view_ranking", "view_charts"]
           }
         }
 } as const
