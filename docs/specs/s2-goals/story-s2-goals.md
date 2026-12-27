@@ -1,6 +1,6 @@
 # Story — Monthly goals (S2)
 
-> **Status:** Implemented (2026-12-26), pending the user's manual test. Rev. 5. Approved by the user with one change: sellers have no access to Settings (D22). [Spec](spec-s2-goals.md) approved in round 2, score 4.8, then updated with D22. Story analysis: GO in round 2; rev. 3 applies its two LOW findings and rev. 4 aligns the wording of D14 with the spec
+> **Status:** Done (tested and merged by the user, 2026-12-26). Rev. 5. Approved by the user with one change: sellers have no access to Settings (D22). [Spec](spec-s2-goals.md) approved in round 2, score 4.8, then updated with D22. Story analysis: GO in round 2; rev. 3 applies its two LOW findings and rev. 4 aligns the wording of D14 with the spec
 > **Branch:** `feat/s2-goals` (created during planning, at the user's request)
 > **Original request:** "S2 — Goals. Owner/manager sets a monthly company goal and per-seller goals. Acceptance: one goal per seller per month (unique constraint); editing a goal writes to `audit_log`." (`docs/PROJECT_BRIEF.md` §6)
 > **Working rule:** the agent applies migrations to the local Supabase only; remote databases are the user's job; no commit without an explicit request.
