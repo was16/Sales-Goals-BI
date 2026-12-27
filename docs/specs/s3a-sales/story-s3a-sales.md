@@ -1,6 +1,6 @@
 # Story — Sales, returns and seller permissions (S3a)
 
-> **Status:** Implemented (2026-12-26), pending the user's manual test. Rev. 3. [Spec](spec-s3a-sales.md) approved in round 2, score 4.8. Story analysis: GO in round 2, 10/10; rev. 3 applies its five LOW findings
+> **Status:** Done (tested and merged by the user, 2026-12-26). Rev. 3. [Spec](spec-s3a-sales.md) approved in round 2, score 4.8. Story analysis: GO in round 2, 10/10; rev. 3 applies its five LOW findings
 > **Branch:** `feat/s3-sales` (already created by the user)
 > **Original request:** "fiz o merge, pode iniciar-demanda S3 na branch nova". Brief, `docs/PROJECT_BRIEF.md` §6: "**S3 — Sales** - Record a sale manually (form) or through `POST /api/webhooks/sales` authenticated by an organization token. - Acceptance: invalid payloads return 422 with a readable error; tokens are stored hashed and can be revoked; duplicate webhook deliveries (same external id) are ignored."
 > **Working rule:** the agent applies migrations to the local Supabase only; remote databases are the user's job; no commit without an explicit request.
