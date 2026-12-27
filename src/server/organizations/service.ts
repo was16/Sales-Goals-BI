@@ -2,6 +2,7 @@ import "server-only";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import type { z } from "zod";
+import { ALL_PERMISSIONS, type Permission } from "@/lib/permissions";
 import { requireUser } from "@/server/auth/service";
 import { createClient } from "@/server/supabase/server";
 import type { Database } from "@/types/database";
@@ -15,17 +16,23 @@ import {
 
 type Role = Database["public"]["Enums"]["member_role"];
 
-/** The user's organizations with their role in each, oldest membership first. */
+/** The user's organizations with their role and permissions in each, oldest membership first. */
 export const listMyOrganizations = cache(async () => {
   const user = await requireUser();
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("memberships")
-    .select("role, organizations(id, name, currency)")
+    .select("role, organizations(id, name, currency), seller_permissions(permission)")
     .eq("user_id", user.id)
     .order("created_at");
   if (error) throw error;
-  return data.map(({ role, organizations }) => ({ ...organizations, role }));
+  return data.map(({ role, organizations, seller_permissions }) => ({
+    ...organizations,
+    role,
+    permissions: canManage(role)
+      ? ALL_PERMISSIONS
+      : seller_permissions.map(({ permission }) => permission),
+  }));
 });
 
 /**
@@ -49,11 +56,17 @@ export async function requireManager(organizationId: string) {
   return canManage(organization.role) ? organization : notFound();
 }
 
+/** Like requireOrganization, but sellers without the permission get the 404 page as well. */
+export async function requirePermission(organizationId: string, permission: Permission) {
+  const organization = await requireOrganization(organizationId);
+  return organization.permissions.includes(permission) ? organization : notFound();
+}
+
 /** Translates the error codes about settings; rethrows anything else. */
 export function settingsError(error: { code: string }) {
   switch (error.code) {
     case "SG006":
-      return "The currency cannot change while there are goals.";
+      return "The currency cannot change once there are goals or sales.";
     case "SG007":
       return TIME_ZONE_MESSAGE;
     default:
@@ -78,18 +91,20 @@ export async function createOrganization(
 export async function getSettings(organizationId: string) {
   const { currency } = await requireManager(organizationId);
   const supabase = await createClient();
-  const [timeZone, goals] = await Promise.all([
+  const [timeZone, goals, sales] = await Promise.all([
     supabase.rpc("get_time_zone", { organization_id: organizationId }),
     supabase.from("goals").select("id").eq("organization_id", organizationId).limit(1),
+    supabase.from("sales").select("id").eq("organization_id", organizationId).limit(1),
   ]);
   if (timeZone.error) throw timeZone.error;
   if (goals.error) throw goals.error;
+  if (sales.error) throw sales.error;
 
   return {
     currency,
     timeZone: timeZone.data,
     // Only for display: set_currency enforces the rule.
-    currencyLocked: goals.data.length > 0,
+    currencyLocked: goals.data.length > 0 || sales.data.length > 0,
   };
 }
 
@@ -120,13 +135,27 @@ export async function setTimeZone({
 }
 
 export async function listMembers(organizationId: string) {
-  await requireOrganization(organizationId);
+  await requirePermission(organizationId, "view_members");
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("memberships")
     .select("id, display_name, role")
     .eq("organization_id", organizationId)
     .order("role", { ascending: false })
+    .order("display_name");
+  if (error) throw error;
+  return data;
+}
+
+/** The sellers that the user can see. */
+export async function listSellers(organizationId: string) {
+  await requireOrganization(organizationId);
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("memberships")
+    .select("id, display_name")
+    .eq("organization_id", organizationId)
+    .eq("role", "seller")
     .order("display_name");
   if (error) throw error;
   return data;

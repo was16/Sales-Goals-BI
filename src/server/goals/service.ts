@@ -1,14 +1,15 @@
 import "server-only";
 import type { z } from "zod";
 import { isMonth } from "@/lib/month";
+import { AMOUNT_MESSAGE } from "@/server/amount";
 import {
   canManage,
-  listMembers,
+  listSellers,
   requireManager,
-  requireOrganization,
+  requirePermission,
 } from "@/server/organizations/service";
 import { createClient } from "@/server/supabase/server";
-import { AMOUNT_MESSAGE, type goalFormSchema } from "./schema";
+import type { goalFormSchema } from "./schema";
 import { summarizeGoals } from "./summary";
 
 type GoalForm = z.infer<typeof goalFormSchema>;
@@ -33,7 +34,7 @@ export function goalError(error: { code: string }) {
 
 /** The goals of the requested month, or of the current one if it is missing or invalid. */
 export async function getGoals(organizationId: string, requestedMonth: unknown) {
-  const { role } = await requireOrganization(organizationId);
+  const { role } = await requirePermission(organizationId, "view_goals");
   const supabase = await createClient();
 
   // Only the database works out the month, so that the page and the write functions always agree.
@@ -42,8 +43,8 @@ export async function getGoals(organizationId: string, requestedMonth: unknown) 
   const currentMonth = current.data.slice(0, "YYYY-MM".length);
   const month = isMonth(requestedMonth) ? requestedMonth : currentMonth;
 
-  const [members, goals] = await Promise.all([
-    listMembers(organizationId),
+  const [sellers, goals] = await Promise.all([
+    listSellers(organizationId),
     supabase
       .from("goals")
       .select("seller_id, target_amount")
@@ -53,10 +54,7 @@ export async function getGoals(organizationId: string, requestedMonth: unknown) 
   if (goals.error) throw goals.error;
 
   return {
-    ...summarizeGoals(
-      members.filter((member) => member.role === "seller"),
-      goals.data,
-    ),
+    ...summarizeGoals(sellers, goals.data),
     month,
     currentMonth,
     editable: canManage(role) && month >= currentMonth,

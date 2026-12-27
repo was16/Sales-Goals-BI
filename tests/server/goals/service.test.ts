@@ -3,33 +3,31 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/server/supabase/server");
 vi.mock("@/server/organizations/service", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/organizations/service")>()),
-  requireOrganization: vi.fn(),
-  listMembers: vi.fn(),
+  requirePermission: vi.fn(),
+  listSellers: vi.fn(),
 }));
 
 import { getGoals, goalError } from "@/server/goals/service";
-import { listMembers, requireOrganization } from "@/server/organizations/service";
+import { listSellers, requirePermission } from "@/server/organizations/service";
 import { createClient } from "@/server/supabase/server";
 
 const organizationId = "3f0f5a0e-6f1b-4c1e-9d38-0a4f7f2f8a11";
 const eqPeriod = vi.fn();
 
 function signInAs(role: "owner" | "manager" | "seller") {
-  vi.mocked(requireOrganization).mockResolvedValue({
+  vi.mocked(requirePermission).mockResolvedValue({
     id: organizationId,
     name: "Aurora",
     currency: "BRL",
     role,
+    permissions: ["view_goals"],
   });
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
   signInAs("manager");
-  vi.mocked(listMembers).mockResolvedValue([
-    { id: "owner", display_name: "Olga", role: "owner" },
-    { id: "ana", display_name: "Ana", role: "seller" },
-  ]);
+  vi.mocked(listSellers).mockResolvedValue([{ id: "ana", display_name: "Ana" }]);
   eqPeriod.mockResolvedValue({ data: [{ seller_id: "ana", target_amount: 400 }], error: null });
   vi.mocked(createClient).mockResolvedValue({
     rpc: vi.fn().mockResolvedValue({ data: "2026-12-01", error: null }),
@@ -47,7 +45,14 @@ describe("getGoals", () => {
     },
   );
 
-  it("lists only sellers", async () => {
+  it("needs the permission to view goals", async () => {
+    vi.mocked(requirePermission).mockRejectedValue(new Error("404"));
+    await expect(getGoals(organizationId, undefined)).rejects.toThrow("404");
+    expect(requirePermission).toHaveBeenCalledWith(organizationId, "view_goals");
+    expect(createClient).not.toHaveBeenCalled();
+  });
+
+  it("lists the sellers", async () => {
     const goals = await getGoals(organizationId, undefined);
     expect(goals.sellers).toEqual([{ id: "ana", name: "Ana", amount: 400 }]);
   });
