@@ -12,10 +12,12 @@ This is a portfolio project under active development. All companies, people and 
 - Organizations with three roles: owner, manager and seller
 - Invitation links that work once, expire after 7 days and only work for the invited email
 - Monthly goals for the company and for each seller, with a record of every change
+- Sales recorded by hand, with same-day cancellation, returns from the next day on, and a net total per month
+- Permissions that decide what each seller can do and see
 - Currency (USD, BRL or EUR) and time zone per organization
 - Tenant isolation enforced by the database and covered by automated tests
 
-**Planned:** sales entry and webhook, dashboard, TV mode, lead distribution.
+**Planned:** sales webhook, dashboard, TV mode, lead distribution.
 
 ## Tech stack
 
@@ -45,6 +47,8 @@ The password is `demo-password` for every user. These accounts exist only in the
 | Aurora Home Stores | `owner@aurora.example` | `manager@aurora.example` | `seller1@aurora.example` to `seller5@aurora.example` |
 | Harbor Sports | `owner@harbor.example` | `manager@harbor.example` | `seller1@harbor.example` to `seller3@harbor.example` |
 
+In both organizations, `seller1` can also cancel and return their own sales. The other sellers have the default permissions: record sales, and view goals and members.
+
 ### Scripts
 
 | Command | What it does |
@@ -67,7 +71,9 @@ The cost is that access rules live in SQL and need tests of their own. [`supabas
 
 ### Business rules on the server
 
-Pages only present data. Validation and rules live in [`src/server/`](src/server/), so they hold no matter which client makes the request. Some writes are SQL functions instead, because they change two tables that must change together: creating an organization, accepting an invitation, and every change to goals and settings, which also adds an entry to `audit_log`. These functions are the only way to write that data, so no client can skip their rules or the record.
+Pages only present data. Validation and rules live in [`src/server/`](src/server/), so they hold no matter which client makes the request. Some writes are SQL functions instead, because they change two tables that must change together: creating an organization, accepting an invitation, and every change to goals, sales, returns, seller permissions and settings, which also adds an entry to `audit_log`. These functions are the only way to write that data, so no client can skip their rules or the record.
+
+The database also decides what day it is in the time zone of the organization. Each sale and return keeps that day, so the result of a closed month never changes.
 
 ## License
 

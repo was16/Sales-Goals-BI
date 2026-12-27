@@ -19,7 +19,7 @@ export default async function SettingsPage({ params }: PageProps<"/org/[orgId]/s
           <h1>Settings</h1>
         </CardTitle>
         <CardDescription>
-          Goals use this currency. The time zone decides when each month starts and ends.
+          Goals and sales use this currency. The time zone decides when each month starts and ends.
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-6">
@@ -27,7 +27,9 @@ export default async function SettingsPage({ params }: PageProps<"/org/[orgId]/s
           <div className="grid gap-1">
             <p className="font-medium">Currency</p>
             <p>{currency}</p>
-            <p className="text-muted-foreground">The currency cannot change while there are goals.</p>
+            <p className="text-muted-foreground">
+              The currency cannot change once there are goals or sales.
+            </p>
           </div>
         ) : (
           <CurrencyForm organizationId={orgId} currency={currency} />

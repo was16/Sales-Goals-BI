@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { organizationHome } from "@/lib/paths";
 
 export function OrganizationSwitcher({
   organizations,
@@ -16,7 +17,7 @@ export function OrganizationSwitcher({
       aria-label="Organization"
       className="max-w-full"
       value={currentId}
-      onChange={(event) => router.push(`/org/${event.target.value}/members`)}
+      onChange={(event) => router.push(organizationHome(event.target.value))}
     >
       {organizations.map(({ id, name }) => (
         <NativeSelectOption key={id} value={id}>

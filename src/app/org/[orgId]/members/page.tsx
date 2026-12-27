@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { listMembers, requireOrganization } from "@/server/organizations/service";
+import { canManage, listMembers, requireOrganization } from "@/server/organizations/service";
 import { InvitationList } from "./invitation-list";
 import { InviteForm } from "./invite-form";
 
@@ -12,6 +13,7 @@ export default async function MembersPage({ params }: PageProps<"/org/[orgId]/me
   const { orgId } = await params;
   const organization = await requireOrganization(orgId);
   const members = await listMembers(orgId);
+  const showPermissions = canManage(organization.role);
 
   return (
     <>
@@ -28,6 +30,7 @@ export default async function MembersPage({ params }: PageProps<"/org/[orgId]/me
               <TableRow>
                 <TableHead>Name</TableHead>
                 <TableHead>Role</TableHead>
+                {showPermissions && <TableHead>Access</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -39,6 +42,19 @@ export default async function MembersPage({ params }: PageProps<"/org/[orgId]/me
                       {role}
                     </Badge>
                   </TableCell>
+                  {showPermissions && (
+                    <TableCell>
+                      {role === "seller" && (
+                        <Link
+                          href={`/org/${orgId}/members/${id}/permissions`}
+                          aria-label={`Permissions of ${display_name}`}
+                          className="underline underline-offset-4"
+                        >
+                          Permissions
+                        </Link>
+                      )}
+                    </TableCell>
+                  )}
                 </TableRow>
               ))}
             </TableBody>

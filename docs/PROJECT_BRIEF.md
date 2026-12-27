@@ -45,7 +45,9 @@ Do not add other runtime dependencies without asking.
 | `organizations` | Tenant (a company) | `id`, `name`, `currency` (`USD` / `BRL` / `EUR`), `time_zone` (decides when its months start and end), `created_at` |
 | `memberships` | User ↔ organization with role | `organization_id`, `user_id`, `role` (`owner` / `manager` / `seller`), `display_name` |
 | `goals` | Monthly targets | `organization_id`, `period` (first day of month), `seller_id` (the seller's membership; null = company goal), `target_amount`, `created_at`, `updated_at` |
-| `sales` | Closed sales | `organization_id`, `seller_id`, `amount`, `occurred_at`, `source` (`manual` / `webhook`) |
+| `sales` | Closed sales, never edited or deleted | `organization_id`, `number` (sequential in each organization), `seller_id`, `amount`, `occurred_at`, `sold_on` (day in the organization's time zone), `canceled_at`; `source` (`manual` / `webhook`) comes with S3b |
+| `sale_returns` | Whole or partial returns of a sale | `organization_id`, `sale_id`, `amount`, `returned_at`, `returned_on` (the day it counts on), `canceled_at` |
+| `seller_permissions` | What each seller can do and see, one row per permission | `organization_id`, `seller_id`, `permission` (`record_sales` / `cancel_sales` / `return_sales` / `view_goals` / `view_members`) |
 | `webhook_tokens` | Tokens for external systems | `organization_id`, `token_hash`, `label`, `revoked_at` |
 | `leads` | Incoming leads (phase 2) | `organization_id`, `name`, `channel`, `status`, `created_at` |
 | `lead_assignments` | Round-robin result (phase 2) | `lead_id`, `seller_id`, `assigned_at` |
@@ -57,7 +59,12 @@ Do not add other runtime dependencies without asking.
 | --- | --- | --- | --- |
 | Invite members, manage tokens | ✓ | — | — |
 | Set goals | ✓ | ✓ | — |
-| Record a sale | ✓ | ✓ | own sales only |
+| Change seller permissions | ✓ | ✓ | — |
+| Record a sale | ✓ | ✓ | own sales, with permission (on by default) |
+| Cancel a sale on the same day | ✓ | ✓ | own sales, with permission (off by default) |
+| Register a return, or cancel it on the same day | ✓ | ✓ | own sales, with permission (off by default) |
+| View sales and returns | ✓ | ✓ | own only |
+| View goals, view members | ✓ | ✓ | with permission (on by default) |
 | View dashboard and leaderboard | ✓ | ✓ | ✓ |
 
 ## 6. Stories (MVP = S1–S4)
@@ -69,11 +76,16 @@ Do not add other runtime dependencies without asking.
 
 **S2 — Goals**
 - Owner/manager sets a monthly company goal and per-seller goals.
-- Owner/manager sets the organization's currency and time zone. The currency can only change while there are no goals.
+- Owner/manager sets the organization's currency and time zone. The currency can only change while there are no goals or sales, so the first sale locks it for good.
 - Acceptance: one goal per seller per month (unique constraint); editing a goal writes to `audit_log`.
 
-**S3 — Sales**
-- Record a sale manually (form) or through `POST /api/webhooks/sales` authenticated by an organization token.
+**S3a — Sales by hand**
+- Record a sale with a form. It can be canceled on the same day, and returned in whole or in part from the next day on.
+- Owner/manager chooses what each seller can do and see.
+- Acceptance: the result of a closed month never changes; a seller only reads and changes their own sales; every write is logged in `audit_log`.
+
+**S3b — Sales webhook**
+- Record a sale through `POST /api/webhooks/sales` authenticated by an organization token.
 - Acceptance: invalid payloads return 422 with a readable error; tokens are stored hashed and can be revoked; duplicate webhook deliveries (same external id) are ignored.
 
 **S4 — Dashboard**

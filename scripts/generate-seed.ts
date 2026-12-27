@@ -28,6 +28,10 @@ const GOAL_MONTHS = [2026, 2027].flatMap((year) =>
   Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, "0")}-01`),
 );
 
+// Fixed dates, like everything else here.
+const SALES_FROM = "2026-11-01";
+const SALES_UNTIL = "2026-12-24";
+
 faker.seed(2026);
 
 const quote = (value: string) => `'${value.replaceAll("'", "''")}'`;
@@ -38,6 +42,9 @@ const identities: string[] = [];
 const organizations: string[] = [];
 const memberships: string[] = [];
 const goals: string[] = [];
+const sales: string[] = [];
+const returns: string[] = [];
+const extraPermissions: string[] = [];
 const sellersByOrganization = new Map<string, string[]>();
 
 for (const { name, domain, sellers, currency, timeZone } of ORGANIZATIONS) {
@@ -97,7 +104,7 @@ for (const { name, domain, sellers, currency, timeZone } of ORGANIZATIONS) {
   }
 }
 
-// Generated last, so that the ids and names above do not change.
+// Generated after the members, so that the ids and names above do not change.
 for (const [organizationId, sellerIds] of sellersByOrganization) {
   const addGoal = (period: string, sellerId: string | null, amount: number) =>
     goals.push(
@@ -121,6 +128,76 @@ for (const [organizationId, sellerIds] of sellersByOrganization) {
     }
     // Rounded up, so that the demo shows a difference between the two.
     addGoal(period, null, Math.ceil(sellerTotal / 5000) * 5000);
+  }
+}
+
+/** The day `by` days later, both as "YYYY-MM-DD". */
+function addDays(day: string, by: number) {
+  const date = new Date(`${day}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + by);
+  return date.toISOString().slice(0, 10);
+}
+
+/** Between 15:00 and 21:00 UTC, which is the same day in the time zones of both organizations. */
+function timeOn(day: string) {
+  const start = Date.parse(`${day}T15:00:00Z`);
+  const seconds = faker.number.int({ min: 0, max: 6 * 60 * 60 - 1 });
+  return new Date(start + seconds * 1000).toISOString();
+}
+
+// Generated last, so that nothing above changes.
+for (const [organizationId, sellerIds] of sellersByOrganization) {
+  const organizationSales: { sellerId: string; day: string; occurredAt: string }[] = [];
+  for (let day = SALES_FROM; day <= SALES_UNTIL; day = addDays(day, 1)) {
+    for (const sellerId of sellerIds) {
+      const count = faker.number.int({ min: 0, max: 3 });
+      for (let i = 0; i < count; i++) {
+        organizationSales.push({ sellerId, day, occurredAt: timeOn(day) });
+      }
+    }
+  }
+  organizationSales.sort((a, b) => (a.occurredAt < b.occurredAt ? -1 : 1));
+
+  organizationSales.forEach(({ sellerId, day, occurredAt }, index) => {
+    const saleId = faker.string.uuid();
+    const cents = faker.number.int({ min: 5_000, max: 180_000 });
+    const canceled = faker.datatype.boolean(0.04);
+    // At most one hour later, so still on the same day.
+    const canceledAt = new Date(
+      Date.parse(occurredAt) + faker.number.int({ min: 1, max: 60 }) * 60_000,
+    ).toISOString();
+    sales.push(
+      row(
+        quote(saleId),
+        quote(organizationId),
+        String(index + 1),
+        quote(sellerId),
+        (cents / 100).toFixed(2),
+        quote(occurredAt),
+        quote(day),
+        canceled ? quote(canceledAt) : "null",
+      ),
+    );
+
+    const daysLeft = (Date.parse(SALES_UNTIL) - Date.parse(day)) / (24 * 60 * 60 * 1000);
+    if (canceled || daysLeft === 0 || !faker.datatype.boolean(0.05)) return;
+    const returnDay = addDays(day, faker.number.int({ min: 1, max: Math.min(10, daysLeft) }));
+    const returnedCents = faker.datatype.boolean() ? cents : faker.number.int({ min: 1_000, max: cents });
+    returns.push(
+      row(
+        quote(faker.string.uuid()),
+        quote(organizationId),
+        quote(saleId),
+        (returnedCents / 100).toFixed(2),
+        quote(timeOn(returnDay)),
+        quote(returnDay),
+      ),
+    );
+  });
+
+  // The first seller can also cancel and return. A trigger grants the default permissions.
+  for (const permission of ["cancel_sales", "return_sales"]) {
+    extraPermissions.push(row(quote(organizationId), quote(sellerIds[0]), quote(permission)));
   }
 }
 
@@ -152,6 +229,24 @@ const sql = [
     "id, organization_id, period, seller_id, target_amount, created_at, updated_at",
     goals,
   ),
+  insert(
+    "public.sales",
+    "id, organization_id, number, seller_id, amount, occurred_at, sold_on, canceled_at",
+    sales,
+  ),
+  insert(
+    "public.sale_returns",
+    "id, organization_id, sale_id, amount, returned_at, returned_on",
+    returns,
+  ),
+  insert(
+    "public.seller_permissions",
+    "organization_id, seller_id, permission",
+    extraPermissions,
+  ),
+  // The next sale continues from the last number.
+  "update public.organizations o\n" +
+    "set sale_count = (select count(*) from public.sales s where s.organization_id = o.id);\n",
 ].join("\n");
 
 writeFileSync("supabase/seed.sql", sql);

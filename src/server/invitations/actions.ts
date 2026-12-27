@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { FormState } from "@/lib/form-state";
+import { organizationHome } from "@/lib/paths";
 import { parseForm } from "@/server/form";
 import { acceptInvitationSchema, createInvitationSchema, revokeInvitationSchema } from "./schema";
 import * as invitations from "./service";
@@ -34,5 +35,5 @@ export async function acceptInvitationAction(_: FormState, formData: FormData): 
   const result = await invitations.acceptInvitation(form.data);
   // The page explains the problem: it checks the invitation again on every visit.
   if ("problem" in result) redirect(`/invite/${encodeURIComponent(form.data.token)}`);
-  redirect(`/org/${result.organizationId}/members`);
+  redirect(organizationHome(result.organizationId));
 }

@@ -1,9 +1,7 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { Button } from "@/components/ui/button";
+import { MonthNav } from "@/components/month-nav";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatMoney, type Currency } from "@/lib/money";
-import { formatMonth, shiftMonth } from "@/lib/month";
 import { getGoals } from "@/server/goals/service";
 import { requireOrganization } from "@/server/organizations/service";
 import { GoalForm } from "./goal-form";
@@ -21,9 +19,6 @@ export default async function GoalsPage({ params, searchParams }: PageProps<"/or
   const { currency } = await requireOrganization(orgId);
   const goals = await getGoals(orgId, (await searchParams).month);
   const { month, currentMonth, editable } = goals;
-  const previousMonth = shiftMonth(month, -1);
-  const nextMonth = shiftMonth(month, 1);
-  const pageUrl = `/org/${orgId}/goals`;
 
   const goal = (name: string, sellerId: string | null, amount: number | null) =>
     editable ? (
@@ -47,26 +42,7 @@ export default async function GoalsPage({ params, searchParams }: PageProps<"/or
   return (
     <>
       <div className="grid gap-2">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-xl font-medium">{formatMonth(month)}</h1>
-          <nav aria-label="Months" className="flex flex-wrap gap-2">
-            {previousMonth && (
-              <Button asChild variant="outline" size="sm">
-                <Link href={`${pageUrl}?month=${previousMonth}`}>Previous month</Link>
-              </Button>
-            )}
-            {month !== currentMonth && (
-              <Button asChild variant="outline" size="sm">
-                <Link href={pageUrl}>Current month</Link>
-              </Button>
-            )}
-            {nextMonth && (
-              <Button asChild variant="outline" size="sm">
-                <Link href={`${pageUrl}?month=${nextMonth}`}>Next month</Link>
-              </Button>
-            )}
-          </nav>
-        </div>
+        <MonthNav month={month} currentMonth={currentMonth} pageUrl={`/org/${orgId}/goals`} />
         {month < currentMonth && (
           <p className="text-sm text-muted-foreground">This month is closed.</p>
         )}

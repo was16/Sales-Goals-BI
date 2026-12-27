@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { FormState } from "@/lib/form-state";
+import { organizationHome } from "@/lib/paths";
 import { parseForm } from "@/server/form";
 import { createOrganizationSchema, setCurrencySchema, setTimeZoneSchema } from "./schema";
 import { createOrganization, setCurrency, setTimeZone } from "./service";
@@ -13,7 +14,7 @@ export async function createOrganizationAction(_: FormState, formData: FormData)
 
   const result = await createOrganization(form.data);
   if (result.error !== undefined) return { errors: { timeZone: [result.error] }, values: form.values };
-  redirect(`/org/${result.organizationId}/members`);
+  redirect(organizationHome(result.organizationId));
 }
 
 export async function setCurrencyAction(_: FormState, formData: FormData): Promise<FormState> {

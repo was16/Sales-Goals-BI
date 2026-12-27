@@ -4,6 +4,8 @@ export type FormState = {
   errors?: Record<string, string[] | undefined>;
   /** Message about the form as a whole. */
   message?: string;
+  /** What the action did, when the page itself may not show it. */
+  success?: string;
   /** Submitted values, so that React's form reset does not lose them. Never includes passwords. */
   values?: Record<string, string>;
 };

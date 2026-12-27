@@ -6,7 +6,11 @@ vi.mock("@/server/auth/service");
 vi.mock("@/server/organizations/service");
 vi.mock("@/server/invitations/service");
 vi.mock("@/server/goals/service");
+vi.mock("@/server/sales/service");
+vi.mock("@/server/permissions/service");
 
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import * as authActions from "@/server/auth/actions";
 import * as auth from "@/server/auth/service";
 import * as goalActions from "@/server/goals/actions";
@@ -15,6 +19,13 @@ import * as invitationActions from "@/server/invitations/actions";
 import * as invitations from "@/server/invitations/service";
 import * as organizationActions from "@/server/organizations/actions";
 import * as organizations from "@/server/organizations/service";
+import * as permissionActions from "@/server/permissions/actions";
+import * as permissions from "@/server/permissions/service";
+import * as salesActions from "@/server/sales/actions";
+import * as sales from "@/server/sales/service";
+
+const organizationId = "3f0f5a0e-6f1b-4c1e-9d38-0a4f7f2f8a11";
+const id = "7b0e4c52-51b5-4f0a-8f3c-2d8f3b6f4a10";
 
 function form(values: Record<string, string>) {
   const data = new FormData();
@@ -86,5 +97,92 @@ describe("server actions stop invalid input before the service", () => {
     const state = await invitationActions.acceptInvitationAction({}, form({ token: "t", displayName: " " }));
     expect(state.errors?.displayName).toBeDefined();
     expect(invitations.acceptInvitation).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["recordSaleAction", ["organizationId", "amount", "sellerId"], sales.recordSale],
+    ["cancelSaleAction", ["organizationId", "saleId"], sales.cancelSale],
+    ["returnSaleAction", ["organizationId", "saleId", "amount"], sales.returnSale],
+    ["cancelReturnAction", ["organizationId", "returnId"], sales.cancelReturn],
+    ["findSaleAction", ["organizationId", "number"], sales.getSale],
+  ] as const)("%s", async (action, fields, service) => {
+    const input = {
+      organizationId: "1",
+      sellerId: "",
+      saleId: "1",
+      returnId: "1",
+      amount: "1,000",
+      number: "x",
+    };
+    const state = await salesActions[action]({}, form(input));
+    expect(Object.keys(state.errors ?? {})).toEqual(fields);
+    expect(service).not.toHaveBeenCalled();
+  });
+
+  it("savePermissionsAction", async () => {
+    const state = await permissionActions.savePermissionsAction({}, form({ sellerId: "1" }));
+    expect(Object.keys(state.errors ?? {})).toEqual(["organizationId", "sellerId"]);
+    expect(permissions.setSellerPermissions).not.toHaveBeenCalled();
+  });
+});
+
+describe("landing pages", () => {
+  it("a new organization opens on Sales", async () => {
+    vi.mocked(organizations.createOrganization).mockResolvedValue({ organizationId });
+    const input = { name: "Aurora", displayName: "Ana", currency: "BRL", timeZone: "UTC" };
+    await organizationActions.createOrganizationAction({}, form(input));
+    expect(redirect).toHaveBeenCalledWith(`/org/${organizationId}/sales`);
+  });
+
+  it("an accepted invitation opens Sales", async () => {
+    vi.mocked(invitations.acceptInvitation).mockResolvedValue({ organizationId });
+    const input = { token: "a".repeat(43), displayName: "Ana" };
+    await invitationActions.acceptInvitationAction({}, form(input));
+    expect(redirect).toHaveBeenCalledWith(`/org/${organizationId}/sales`);
+  });
+});
+
+describe("sales actions", () => {
+  it("say which sale was recorded", async () => {
+    vi.mocked(sales.recordSale).mockResolvedValue({ number: 1042 });
+    const state = await salesActions.recordSaleAction({}, form({ organizationId, amount: "10" }));
+    expect(state).toEqual({ success: "Sale #1042 recorded." });
+    expect(revalidatePath).toHaveBeenCalledWith("/org/[orgId]/sales", "layout");
+  });
+
+  it("keep the values when the service refuses", async () => {
+    vi.mocked(sales.returnSale).mockResolvedValue({ error: "Too much." });
+    const values = { organizationId, saleId: id, amount: "10" };
+    const state = await salesActions.returnSaleAction({}, form(values));
+    expect(state).toEqual({ message: "Too much.", values });
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("open a sale by its number", async () => {
+    vi.mocked(sales.getSale).mockResolvedValue({} as Awaited<ReturnType<typeof sales.getSale>>);
+    await salesActions.findSaleAction({}, form({ organizationId, number: "#1042" }));
+    expect(sales.getSale).toHaveBeenCalledWith(organizationId, 1042);
+    expect(redirect).toHaveBeenCalledWith(`/org/${organizationId}/sales/1042`);
+  });
+
+  it("say when there is no such sale", async () => {
+    vi.mocked(sales.getSale).mockResolvedValue(null);
+    const state = await salesActions.findSaleAction({}, form({ organizationId, number: "1042" }));
+    expect(state.errors).toEqual({ number: ["This sale was not found."] });
+    expect(redirect).not.toHaveBeenCalled();
+  });
+});
+
+describe("savePermissionsAction", () => {
+  it("saves the marked permissions and goes back to Members", async () => {
+    vi.mocked(permissions.setSellerPermissions).mockResolvedValue({});
+    const input = { organizationId, sellerId: id, view_goals: "on" };
+    await permissionActions.savePermissionsAction({}, form(input));
+    expect(permissions.setSellerPermissions).toHaveBeenCalledWith({
+      organizationId,
+      sellerId: id,
+      permissions: ["view_goals"],
+    });
+    expect(redirect).toHaveBeenCalledWith(`/org/${organizationId}/members`);
   });
 });

@@ -47,7 +47,8 @@ export function SelectField({
   ...props
 }: Omit<ComponentProps<typeof NativeSelect>, "defaultValue" | "children"> & {
   label: string;
-  options: readonly string[];
+  /** Text only, when it is also the value. */
+  options: readonly (string | { value: string; label: string })[];
   /** Text of an extra empty option, for fields that start without a choice. */
   placeholder?: string;
   defaultValue: string;
@@ -71,11 +72,15 @@ export function SelectField({
       >
         {/* Not disabled, because React would then select the next option. */}
         {placeholder && <NativeSelectOption value="">{placeholder}</NativeSelectOption>}
-        {options.map((option) => (
-          <NativeSelectOption key={option} value={option}>
-            {option}
-          </NativeSelectOption>
-        ))}
+        {options.map((option) => {
+          const { value, label } =
+            typeof option === "string" ? { value: option, label: option } : option;
+          return (
+            <NativeSelectOption key={value} value={value}>
+              {label}
+            </NativeSelectOption>
+          );
+        })}
       </NativeSelect>
       <FieldError id={`${id}-error`} errors={errors} />
     </div>

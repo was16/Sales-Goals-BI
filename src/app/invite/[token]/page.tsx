@@ -3,6 +3,7 @@ import Link from "next/link";
 import { CenteredCard } from "@/components/centered-card";
 import { SignOutButton } from "@/components/sign-out-button";
 import { Button } from "@/components/ui/button";
+import { organizationHome } from "@/lib/paths";
 import { requireUser } from "@/server/auth/service";
 import { previewInvitation } from "@/server/invitations/service";
 import { AcceptInvitationForm } from "./accept-invitation-form";
@@ -21,7 +22,7 @@ export default async function InvitePage({ params }: PageProps<"/invite/[token]"
       return (
         <CenteredCard title="You are already a member" description="Your role has not changed.">
           <Button asChild>
-            <Link href={`/org/${invitation.organizationId}/members`}>Open the organization</Link>
+            <Link href={organizationHome(invitation.organizationId)}>Open the organization</Link>
           </Button>
         </CenteredCard>
       );

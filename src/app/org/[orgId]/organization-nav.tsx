@@ -5,15 +5,20 @@ import { usePathname } from "next/navigation";
 
 export function OrganizationNav({
   organizationId,
+  showGoals,
+  showMembers,
   showSettings,
 }: {
   organizationId: string;
+  showGoals: boolean;
+  showMembers: boolean;
   showSettings: boolean;
 }) {
   const pathname = usePathname();
   const links = [
-    { label: "Goals", href: `/org/${organizationId}/goals` },
-    { label: "Members", href: `/org/${organizationId}/members` },
+    { label: "Sales", href: `/org/${organizationId}/sales` },
+    ...(showGoals ? [{ label: "Goals", href: `/org/${organizationId}/goals` }] : []),
+    ...(showMembers ? [{ label: "Members", href: `/org/${organizationId}/members` }] : []),
     ...(showSettings ? [{ label: "Settings", href: `/org/${organizationId}/settings` }] : []),
   ];
 

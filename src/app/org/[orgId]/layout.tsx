@@ -28,6 +28,8 @@ export default async function OrganizationLayout({ children, params }: LayoutPro
         </div>
         <OrganizationNav
           organizationId={organization.id}
+          showGoals={organization.permissions.includes("view_goals")}
+          showMembers={organization.permissions.includes("view_members")}
           showSettings={canManage(organization.role)}
         />
       </header>

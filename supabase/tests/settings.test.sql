@@ -1,7 +1,7 @@
 -- Currency and time zone: who can read and change them, and when.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(36);
+select plan(40);
 
 create function pg_temp.act_as(user_id uuid) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object('sub', user_id, 'role', 'authenticated')::text, true),
@@ -19,10 +19,10 @@ insert into auth.users (id, email, email_confirmed_at) values
   ('a0000000-0000-0000-0000-000000000003', 'seller@a.example', now());
 insert into public.organizations (id, name, currency, time_zone) values
   ('aaaaaaaa-0000-0000-0000-000000000000', 'Org A', 'USD', 'UTC');
-insert into public.memberships (organization_id, user_id, role, display_name) values
-  ('aaaaaaaa-0000-0000-0000-000000000000', 'a0000000-0000-0000-0000-000000000001', 'owner', 'Owner'),
-  ('aaaaaaaa-0000-0000-0000-000000000000', 'a0000000-0000-0000-0000-000000000002', 'manager', 'Manager'),
-  ('aaaaaaaa-0000-0000-0000-000000000000', 'a0000000-0000-0000-0000-000000000003', 'seller', 'Seller');
+insert into public.memberships (id, organization_id, user_id, role, display_name) values
+  ('a1000000-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000000', 'a0000000-0000-0000-0000-000000000001', 'owner', 'Owner'),
+  ('a1000000-0000-0000-0000-000000000002', 'aaaaaaaa-0000-0000-0000-000000000000', 'a0000000-0000-0000-0000-000000000002', 'manager', 'Manager'),
+  ('a1000000-0000-0000-0000-000000000003', 'aaaaaaaa-0000-0000-0000-000000000000', 'a0000000-0000-0000-0000-000000000003', 'seller', 'Seller');
 
 select col_hasnt_default('public', 'organizations', 'currency', 'the currency has no default');
 select col_hasnt_default('public', 'organizations', 'time_zone', 'the time zone has no default');
@@ -67,6 +67,12 @@ select lives_ok($$ select public.set_currency('aaaaaaaa-0000-0000-0000-000000000
 select lives_ok($$ select public.set_time_zone('aaaaaaaa-0000-0000-0000-000000000000', 'UTC') $$, 'the time zone can change while there is a goal');
 select lives_ok($$ select public.remove_goal('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.open_month()) $$, 'the goal is removed');
 select lives_ok($$ select public.set_currency('aaaaaaaa-0000-0000-0000-000000000000', 'USD') $$, 'the currency is unlocked without goals');
+
+-- With sales -----------------------------------------------------------------
+select is(public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', 10, 'a1000000-0000-0000-0000-000000000003'), 1, 'the first sale is recorded');
+select throws_ok($$ select public.set_currency('aaaaaaaa-0000-0000-0000-000000000000', 'BRL') $$, 'SG006', null, 'the currency is locked once there is a sale');
+select lives_ok($$ select public.cancel_sale('aaaaaaaa-0000-0000-0000-000000000000', (select id from public.sales)) $$, 'the sale is canceled');
+select throws_ok($$ select public.set_currency('aaaaaaaa-0000-0000-0000-000000000000', 'BRL') $$, 'SG006', null, 'and the currency stays locked');
 
 -- Seller ---------------------------------------------------------------------
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000003');

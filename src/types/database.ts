@@ -111,17 +111,89 @@ isOneToOne: false
                   ]
                 },"organizations": {
                   Row: {
-                    "created_at": string,"currency": Database["public"]['Enums']["currency_code"],"id": string,"name": string,"time_zone": string
+                    "created_at": string,"currency": Database["public"]['Enums']["currency_code"],"id": string,"name": string,"sale_count": number,"time_zone": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"currency": Database["public"]['Enums']["currency_code"],"id"?: string,"name": string,"time_zone": string
+                    "created_at"?: string,"currency": Database["public"]['Enums']["currency_code"],"id"?: string,"name": string,"sale_count"?: number,"time_zone": string
                   }
                   Update: {
-                    "created_at"?: string,"currency"?: Database["public"]['Enums']["currency_code"],"id"?: string,"name"?: string,"time_zone"?: string
+                    "created_at"?: string,"currency"?: Database["public"]['Enums']["currency_code"],"id"?: string,"name"?: string,"sale_count"?: number,"time_zone"?: string
                   }
                   Relationships: [
                     
+                  ]
+                },"sale_returns": {
+                  Row: {
+                    "amount": number,"canceled_at": string | null,"id": string,"organization_id": string,"returned_at": string,"returned_on": string,"sale_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount": number,"canceled_at"?: string | null,"id"?: string,"organization_id": string,"returned_at"?: string,"returned_on": string,"sale_id": string
+                  }
+                  Update: {
+                    "amount"?: number,"canceled_at"?: string | null,"id"?: string,"organization_id"?: string,"returned_at"?: string,"returned_on"?: string,"sale_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "sale_returns_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "sale_returns_organization_id_sale_id_fkey"
+      columns: ["organization_id","sale_id"]
+isOneToOne: false
+      referencedRelation: "sales"
+      referencedColumns: ["organization_id","id"]
+    }
+                  ]
+                },"sales": {
+                  Row: {
+                    "amount": number,"canceled_at": string | null,"id": string,"number": number,"occurred_at": string,"organization_id": string,"seller_id": string,"sold_on": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount": number,"canceled_at"?: string | null,"id"?: string,"number": number,"occurred_at"?: string,"organization_id": string,"seller_id": string,"sold_on": string
+                  }
+                  Update: {
+                    "amount"?: number,"canceled_at"?: string | null,"id"?: string,"number"?: number,"occurred_at"?: string,"organization_id"?: string,"seller_id"?: string,"sold_on"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "sales_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "sales_organization_id_seller_id_fkey"
+      columns: ["organization_id","seller_id"]
+isOneToOne: false
+      referencedRelation: "memberships"
+      referencedColumns: ["organization_id","id"]
+    }
+                  ]
+                },"seller_permissions": {
+                  Row: {
+                    "organization_id": string,"permission": Database["public"]['Enums']["seller_permission"],"seller_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "organization_id": string,"permission": Database["public"]['Enums']["seller_permission"],"seller_id": string
+                  }
+                  Update: {
+                    "organization_id"?: string,"permission"?: Database["public"]['Enums']["seller_permission"],"seller_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "seller_permissions_organization_id_seller_id_fkey"
+      columns: ["organization_id","seller_id"]
+isOneToOne: false
+      referencedRelation: "memberships"
+      referencedColumns: ["organization_id","id"]
+    }
                   ]
                 }
           }
@@ -132,8 +204,17 @@ isOneToOne: false
             "accept_invitation":
 { Args: { "display_name": string,"token": string }; Returns: string
                            },
+"cancel_return":
+{ Args: { "organization_id": string,"return_id": string }; Returns: undefined
+                           },
+"cancel_sale":
+{ Args: { "organization_id": string,"sale_id": string }; Returns: undefined
+                           },
 "create_organization":
 { Args: { "currency": Database["public"]['Enums']["currency_code"],"display_name": string,"name": string,"time_zone": string }; Returns: string
+                           },
+"current_day":
+{ Args: { "organization_id": string }; Returns: string
                            },
 "current_month":
 { Args: { "organization_id": string }; Returns: string
@@ -146,8 +227,17 @@ isOneToOne: false
               "organization_name": string,"role": Database["public"]['Enums']["member_role"]
             }[]
                            },
+"record_sale":
+{ Args: { "amount": number,"organization_id": string,"seller_id"?: string }; Returns: number
+                           },
 "remove_goal":
 { Args: { "organization_id": string,"period": string,"seller_id"?: string }; Returns: undefined
+                           },
+"return_sale":
+{ Args: { "amount": number,"organization_id": string,"sale_id": string }; Returns: undefined
+                           },
+"sales_total":
+{ Args: { "month": string,"organization_id": string }; Returns: number
                            },
 "set_currency":
 { Args: { "currency": Database["public"]['Enums']["currency_code"],"organization_id": string }; Returns: undefined
@@ -155,12 +245,15 @@ isOneToOne: false
 "set_goal":
 { Args: { "amount": number,"organization_id": string,"period": string,"seller_id"?: string }; Returns: undefined
                            },
+"set_seller_permissions":
+{ Args: { "organization_id": string,"permissions": (Database["public"]['Enums']["seller_permission"])[],"seller_id": string }; Returns: undefined
+                           },
 "set_time_zone":
 { Args: { "organization_id": string,"time_zone": string }; Returns: undefined
                            }
           }
           Enums: {
-            "currency_code": "USD"|"BRL"|"EUR","member_role": "seller"|"manager"|"owner"
+            "currency_code": "USD"|"BRL"|"EUR","member_role": "seller"|"manager"|"owner","seller_permission": "record_sales"|"cancel_sales"|"return_sales"|"view_goals"|"view_members"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -280,7 +373,7 @@ export const Constants = {
           }
         },"public": {
           Enums: {
-            "currency_code": ["USD", "BRL", "EUR"],"member_role": ["seller", "manager", "owner"]
+            "currency_code": ["USD", "BRL", "EUR"],"member_role": ["seller", "manager", "owner"],"seller_permission": ["record_sales", "cancel_sales", "return_sales", "view_goals", "view_members"]
           }
         }
 } as const
