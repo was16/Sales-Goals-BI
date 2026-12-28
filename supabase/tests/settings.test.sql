@@ -8,6 +8,11 @@ create function pg_temp.act_as(user_id uuid) returns void language sql as $$
          set_config('role', 'authenticated', true);
 $$;
 
+-- Who did an entry of the log. Members cannot read actor_id, so it is read as postgres.
+create function pg_temp.author(entry_id uuid) returns uuid language sql security definer as $$
+  select l.actor_id from public.audit_log l where l.id = entry_id;
+$$;
+
 -- Two months ahead, so that it stays open in every time zone.
 create function pg_temp.open_month() returns date language sql security definer as $$
   select (private.month_at('UTC', now()) + interval '2 months')::date;
@@ -43,7 +48,7 @@ select lives_ok($$ select public.set_time_zone('aaaaaaaa-0000-0000-0000-00000000
 select is(public.get_time_zone('aaaaaaaa-0000-0000-0000-000000000000'), 'Asia/Kolkata', 'manager reads the time zone');
 
 select set_eq(
-  $$ select actor_id, action, entity, entity_id, payload from public.audit_log $$,
+  $$ select pg_temp.author(id), action, entity, entity_id, payload from public.audit_log $$,
   $$ values
     ('a0000000-0000-0000-0000-000000000001'::uuid, 'organization.currency_changed', 'organization', 'aaaaaaaa-0000-0000-0000-000000000000'::uuid, '{"old": "USD", "new": "BRL"}'::jsonb),
     ('a0000000-0000-0000-0000-000000000001', 'organization.time_zone_changed', 'organization', 'aaaaaaaa-0000-0000-0000-000000000000', '{"old": "UTC", "new": "America/Sao_Paulo"}'),

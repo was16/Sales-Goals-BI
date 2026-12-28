@@ -11,8 +11,9 @@ const PUBLIC_PATHS = ["/sign-in", "/sign-up", "/auth/confirm", "/tv", "/tv/data"
 const isPublic = (pathname: string) =>
   PUBLIC_PATHS.includes(pathname) || pathname.startsWith("/tv/open/");
 
-/** The numbers that an open TV mode of a member asks for. */
-const isMemberTvData = (pathname: string) => /^\/tv\/[^/]+\/data$/.test(pathname);
+/** What an open page asks for by itself: the notices, and the numbers of TV mode of a member. */
+const isAskedByPage = (pathname: string) =>
+  pathname === "/notices" || /^\/tv\/[^/]+\/data$/.test(pathname);
 
 /**
  * Refreshes the session cookies and sends signed-out visitors to the sign-in page.
@@ -41,8 +42,8 @@ export async function updateSession(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
 
   if (!data && !isPublic(pathname)) {
-    // Without an answer from Auth, nobody knows if the session ended, so the page keeps its numbers.
-    if (isMemberTvData(pathname) && isAuthRetryableFetchError(error)) {
+    // Without an answer from Auth, nobody knows if the session ended, so the page keeps what it has.
+    if (isAskedByPage(pathname) && isAuthRetryableFetchError(error)) {
       return new NextResponse(null, { status: 503, headers: { "Cache-Control": "no-store" } });
     }
     return NextResponse.redirect(new URL(withNext("/sign-in", pathname + search), request.url));

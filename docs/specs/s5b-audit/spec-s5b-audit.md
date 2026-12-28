@@ -1,7 +1,7 @@
 # Spec — Notice of blocked attempts and audit page (S5b)
 
 > **Story:** [story-s5b-audit.md](story-s5b-audit.md) (approved by analysis, rev. 3)
-> **Status:** APPROVED (rev. 3, score 4.6 in round 2, 2026-12-28)
+> **Status:** IMPLEMENTED (2026-12-28; rev. 3, approved with score 4.6)
 > **Branch:** `feat/s5b-audit`
 > **Complexity:** COMPLEX. 1 migration (1 table, 1 column, 3 functions for clients, 1 trigger), 1 page, 1 route handler, the notice on 4 kinds of page, no new dependency.
 

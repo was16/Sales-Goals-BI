@@ -8,6 +8,11 @@ create function pg_temp.act_as(user_id uuid) returns void language sql as $$
          set_config('role', 'authenticated', true);
 $$;
 
+-- Who did an entry of the log. Members cannot read actor_id, so it is read as postgres.
+create function pg_temp.author(entry_id uuid) returns uuid language sql security definer as $$
+  select l.actor_id from public.audit_log l where l.id = entry_id;
+$$;
+
 -- The caller of the webhook.
 create function pg_temp.act_as_anon() returns void language sql as $$
   select set_config('request.jwt.claims', '{"role":"anon"}', true), set_config('role', 'anon', true);
@@ -122,7 +127,7 @@ select lives_ok($$ select public.revoke_webhook_token('aaaaaaaa-0000-0000-0000-0
 select throws_ok($$ select public.revoke_webhook_token('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.token_id('System B')) $$, 'SG014', 'Token not found', 'a token of B is not found in A');
 select throws_ok($$ select public.revoke_webhook_token('aaaaaaaa-0000-0000-0000-000000000000', '99999999-0000-0000-0000-000000000001') $$, 'SG014', 'Token not found', 'with the same error as for an unknown one');
 select set_eq(
-  $$ select actor_id, action, entity, entity_id, payload from public.audit_log $$,
+  $$ select pg_temp.author(id), action, entity, entity_id, payload from public.audit_log $$,
   $$ values
     ('a0000000-0000-0000-0000-000000000001'::uuid, 'token.created', 'webhook_token', pg_temp.token_id('Store system'), '{"label": "Store system"}'::jsonb),
     ('a0000000-0000-0000-0000-000000000001', 'token.created', 'webhook_token', pg_temp.token_id('Old system'), '{"label": "Old system"}'),

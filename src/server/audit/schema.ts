@@ -1,0 +1,92 @@
+import { z } from "zod";
+import { ALL_PERMISSIONS } from "@/lib/permissions";
+import { currencySchema } from "@/server/organizations/schema";
+
+/** The only list of the actions of each subject. */
+export const ACTIONS_BY_SUBJECT = {
+  sales: ["sale.recorded", "sale.canceled", "return.recorded", "return.canceled"],
+  goals: ["goal.created", "goal.updated", "goal.removed"],
+  permissions: ["permissions.changed"],
+  settings: [
+    "organization.currency_changed",
+    "organization.time_zone_changed",
+    "organization.work_week_changed",
+    "calendar_date.added",
+    "calendar_date.removed",
+  ],
+  integrations: ["token.created", "token.revoked"],
+  tv: ["tv.settings_changed", "tv.link_created", "tv.link_ended", "tv.amounts_refused"],
+} as const;
+
+export type Subject = keyof typeof ACTIONS_BY_SUBJECT;
+export type Action = (typeof ACTIONS_BY_SUBJECT)[Subject][number];
+
+const SUBJECTS = Object.keys(ACTIONS_BY_SUBJECT) as Subject[];
+
+// What the page can be asked for, from an address that anyone can edit. Anything invalid is null.
+export const subjectSchema = z.enum(SUBJECTS).nullable().catch(null);
+export const beforeSchema = z.uuid().nullable().catch(null);
+
+// The payloads, as the database writes them. The database gives the name of the seller.
+
+const amountSchema = z.number();
+const daySchema = z.iso.date();
+const change = <Value extends z.ZodType>(value: Value) => z.object({ old: value, new: value });
+
+const saleSchema = z.object({
+  number: z.number(),
+  seller_id: z.string(),
+  day: daySchema,
+  currency: currencySchema,
+  amount: amountSchema,
+});
+
+const returnSchema = saleSchema.omit({ number: true }).extend({ sale_number: z.number() });
+
+const goalSchema = z.object({
+  period: daySchema,
+  /** Null for the company. */
+  seller_id: z.string().nullable(),
+  currency: currencySchema,
+});
+
+const calendarDateSchema = z.object({
+  day: daySchema,
+  name: z.string(),
+  kind: z.enum(["day_off", "work_day"]),
+  repeats: z.boolean(),
+});
+
+const tokenSchema = z.object({ label: z.string() });
+
+const tvSettingsSchema = z.object({
+  show_ranking: z.boolean(),
+  show_company: z.boolean(),
+  show_amounts: z.boolean(),
+  ranking_order: z.enum(["goal", "net", "sales"]),
+});
+
+export const PAYLOADS = {
+  // Only the webhook sends an external_id.
+  "sale.recorded": saleSchema.extend({ external_id: z.string().optional() }),
+  "sale.canceled": saleSchema,
+  "return.recorded": returnSchema,
+  "return.canceled": returnSchema,
+  "goal.created": goalSchema.extend({ old_amount: z.null(), new_amount: amountSchema }),
+  "goal.updated": goalSchema.extend({ old_amount: amountSchema, new_amount: amountSchema }),
+  "goal.removed": goalSchema.extend({ old_amount: amountSchema, new_amount: z.null() }),
+  "permissions.changed": change(z.array(z.enum(ALL_PERMISSIONS))),
+  "organization.currency_changed": change(currencySchema),
+  "organization.time_zone_changed": change(z.string()),
+  "organization.work_week_changed": change(z.array(z.int().min(1).max(7))),
+  "calendar_date.added": calendarDateSchema,
+  "calendar_date.removed": calendarDateSchema,
+  "token.created": tokenSchema,
+  "token.revoked": tokenSchema,
+  "tv.settings_changed": change(tvSettingsSchema),
+  "tv.link_created": z.object({ replaced: z.boolean() }),
+  "tv.link_ended": z.object({}),
+  "tv.amounts_refused": z.object({}),
+} satisfies Record<Action, z.ZodType>;
+
+export type Payloads = { [Name in Action]: z.infer<(typeof PAYLOADS)[Name]> };

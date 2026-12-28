@@ -1,6 +1,6 @@
 # Story — Notice of blocked attempts and audit page (S5b)
 
-> **Status:** Ready for user review (rev. 3, 2026-12-28). [Spec](spec-s5b-audit.md) approved in round 2, score 4.6.
+> **Status:** Implemented (2026-12-28), pending the user's test and the merge. [Spec](spec-s5b-audit.md) approved in round 2, score 4.6.
 > **Branch:** `feat/s5b-audit` (published by the user, from `main` at `40bf581`)
 > **Original request:** "fiz o merge, pode iniciar-demanda S5b na branch nova". Decided by the user while planning S5a: "se alguem tentar deve bloquear a avisar q teve a tentativa" and "notificacao pop-up para owoner e manager, que leva para auditoria, assim idependente de onde eles estiverem, ele vao receber o aviso, podendo ver oque ouve e depois revogar o link".
 > **Working rule:** the agent applies migrations to the local Supabase only; remote databases are the user's job; no commit without an explicit request.
@@ -83,17 +83,42 @@ With this story, owners and managers are told about an attempt on whatever page 
 
 ## 5. Tasks
 
-- [ ] Migration: the state of the notice for each person, its channel and announcement, the reading of the audit with its filters, and the grant without the author (D17) — with the rollback SQL in the spec; applied locally by the agent, remotely by the user
-- [ ] `src/server/audit/` — list, filters, and the sentence of each action
-- [ ] `src/server/notices/` — attempts not seen, and dismissing them
-- [ ] Audit page, menu item, and turning the link off
-- [ ] Notice on the pages of the organization and in TV mode for members
-- [ ] Generated types (`npm run db:types`)
-- [ ] Tests (Vitest and pgTAP), and the existing pgTAP tests that read the author as a member, which keep checking it another way
-- [ ] Documentation — README, `docs/PROJECT_BRIEF.md` (S5b, data model, roles), `docs/specs/README.md`
+- [x] Migration: the state of the notice for each person, its channel and announcement, the reading of the audit with its filters, and the grant without the author (D17) — with the rollback SQL in the spec; applied locally by the agent, remotely by the user
+- [x] `src/server/audit/` — list, filters, and the sentence of each action
+- [x] `src/server/notices/` — attempts not seen, and dismissing them
+- [x] Audit page, menu item, and turning the link off
+- [x] Notice on the pages of the organization and in TV mode for members
+- [x] Generated types (`npm run db:types`)
+- [x] Tests (Vitest and pgTAP), and the existing pgTAP tests that read the author as a member, which keep checking it another way
+- [x] Documentation — README, `docs/PROJECT_BRIEF.md` (S5b, data model, roles), `docs/specs/README.md`
 - [ ] Manual test (spec §5)
 
-**File List:** *(filled in during implementation)*
+**File List:**
+
+New:
+
+- `supabase/migrations/20270101120000_audit.sql`
+- `src/lib/live.ts`, `notices.ts`, `tv-orders.ts`, `weekdays.ts`
+- `src/server/notices/schema.ts`, `service.ts`
+- `src/server/audit/schema.ts`, `view.ts`, `service.ts`
+- `src/app/notices/route.ts`, `src/app/org/[orgId]/audit/page.tsx`
+- `src/components/attempt-notices.tsx`, `attempt-notices-client.tsx`, `end-tv-link-form.tsx`
+- `supabase/tests/audit.test.sql`
+- `tests/lib/notices.test.ts`, `tests/server/notices/service.test.ts`, `route.test.ts`
+- `tests/server/audit/schema.test.ts`, `service.test.ts`, `view.test.ts`
+
+Changed:
+
+- `src/types/database.ts` (generated)
+- `src/app/tv/use-tv-data.ts`, `controls.tsx`, `[orgId]/page.tsx`
+- `src/app/org/[orgId]/layout.tsx`, `organization-nav.tsx`, `settings/tv-forms.tsx`, `settings/calendar-forms.tsx`
+- `src/app/onboarding/page.tsx`, `src/app/invite/[token]/page.tsx`, `src/app/globals.css`
+- `src/components/month-nav.tsx`
+- `src/server/supabase/session.ts`, `src/server/tv/actions.ts`
+- `supabase/tests/calendar.test.sql`, `goals.test.sql`, `permissions.test.sql`, `sales.test.sql`, `settings.test.sql`, `tenant_isolation.test.sql`, `tv.test.sql`, `webhook.test.sql`
+- `tests/server/tv/actions.test.ts`, `session.test.ts`
+- `README.md`, `docs/PROJECT_BRIEF.md`
+- `docs/specs/README.md` (status, by the coordinator), `docs/specs/s5b-audit/story-s5b-audit.md` (status by the coordinator, tasks and this list)
 
 ## 6. Out of scope
 

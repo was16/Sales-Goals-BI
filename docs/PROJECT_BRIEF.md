@@ -53,10 +53,11 @@ Do not add other runtime dependencies without asking.
 | `seller_permissions` | What each seller can do and see, one row per permission | `organization_id`, `seller_id`, `permission` (`record_sales` / `cancel_sales` / `return_sales` / `view_goals` / `view_members` / `view_own_progress` / `view_company_progress` / `view_ranking` / `view_charts`) |
 | `webhook_tokens` | Tokens for external systems | `organization_id`, `token_hash`, `label`, `created_at`, `revoked_at` |
 | `seller_codes` | Identifies each seller in the webhook, never changes | `organization_id`, `seller_id`, `code` |
-| `tv_settings` | What the TV of the secret link shows, and the link itself. One row per organization | `organization_id`, `show_ranking`, `show_company`, `show_amounts` (off by default), `ranking_order` (`goal` / `net` / `sales`), `channel` (random name of its Realtime channel), `token_hash` (null without a link), `link_created_at`, `last_refusal_at` (so that repeated attempts are logged once a minute) |
+| `tv_settings` | What the TV of the secret link shows, and the link itself. One row per organization | `organization_id`, `show_ranking`, `show_company`, `show_amounts` (off by default), `ranking_order` (`goal` / `net` / `sales`), `channel` (random name of its Realtime channel), `token_hash` (null without a link), `link_created_at`, `last_refusal_at` (so that repeated attempts are logged once a minute), `attempts_channel` (random name of the Realtime channel that tells owners and managers about attempts) |
+| `attempt_dismissals` | Until when each owner or manager has seen the attempts to see hidden amounts. Clients cannot read it | `member_id`, `organization_id`, `dismissed_until` |
 | `leads` | Incoming leads (phase 2) | `organization_id`, `name`, `channel`, `status`, `created_at` |
 | `lead_assignments` | Round-robin result (phase 2) | `lead_id`, `seller_id`, `assigned_at` |
-| `audit_log` | Who changed what | `organization_id`, `actor_id` (null for the webhook, whose `payload` has the `token_id`, and for an attempt to see hidden amounts with the TV link), `action`, `entity`, `entity_id`, `payload`, `created_at` |
+| `audit_log` | Who changed what. Clients cannot read `actor_id`: a function gives the name of the author | `organization_id`, `actor_id` (null for the webhook, whose `payload` has the `token_id`, and for an attempt to see hidden amounts with the TV link), `action`, `entity`, `entity_id`, `payload`, `created_at` |
 
 ### Roles
 
@@ -74,6 +75,7 @@ Do not add other runtime dependencies without asking.
 | View the dashboard: company progress, ranking, charts | ✓ | ✓ | each part with its own permission (on by default) |
 | Open TV mode signed in, and choose its order and amounts | ✓ | ✓ | only the parts of the dashboard with permission |
 | Create and turn off the TV link, choose what its TV shows | ✓ | ✓ | — |
+| Get a notice of the attempts to see hidden amounts, view the audit log | ✓ | ✓ | — |
 | View own progress on the dashboard | — | — | with permission (on by default) |
 
 ## 6. Stories (MVP = S1–S4)
@@ -114,7 +116,9 @@ Do not add other runtime dependencies without asking.
 - Acceptance: with amounts turned off, neither the page nor the database gives them to the link, and an attempt to get them is logged in `audit_log`; the numbers match the ones of the dashboard in a test.
 
 **S5b — Notice of blocked attempts and audit page** (after S5a)
-- Owner/manager gets a notice on any page when someone tries to see hidden amounts with the TV link. It leads to a page with the audit log.
+- Owner/manager gets a notice on any page when someone tries to see hidden amounts with the TV link. Each person dismisses their own.
+- It leads to a page with the audit log, with filters by subject, month and person, where the link can be turned off.
+- Acceptance: a seller gets neither the notice nor the page, also with a direct call to the database; every recorded action is explained with names and values; nobody can change or delete an entry.
 
 **S6 — Lead distribution** (phase 2)
 - New leads are assigned round-robin among active sellers, respecting working hours; every assignment is logged.

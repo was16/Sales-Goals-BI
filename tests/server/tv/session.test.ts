@@ -50,6 +50,14 @@ describe("updateSession and TV mode", () => {
     expect(await visit("/org/1/data")).toBe("/sign-in?next=%2Forg%2F1%2Fdata");
   });
 
+  it("without an answer from Auth, the notices are 503 too, and signed out they are not", async () => {
+    getClaims.mockResolvedValue(noAnswer);
+    expect(await visit("/notices")).toBe(503);
+    expect(await visit("/notices/1")).toBe("/sign-in?next=%2Fnotices%2F1");
+    getClaims.mockResolvedValue({ data: null, error: new AuthSessionMissingError() });
+    expect(await visit("/notices")).toBe("/sign-in?next=%2Fnotices");
+  });
+
   it("lets a member through", async () => {
     getClaims.mockResolvedValue({ data: { claims: { sub: "u1" } }, error: null });
     expect(await visit(memberTv)).toBe(200);
