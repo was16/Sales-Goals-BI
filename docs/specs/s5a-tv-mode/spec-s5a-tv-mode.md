@@ -1,7 +1,7 @@
 # Spec — TV mode (S5a)
 
 > **Story:** [story-s5a-tv-mode.md](story-s5a-tv-mode.md) (approved by analysis, rev. 4)
-> **Status:** APPROVED (rev. 4, score 4.6, CONFORMANT, 2026-12-28), in round 3. Rev. 4 applies the two LOW findings of that round
+> **Status:** IMPLEMENTED (approved in rev. 4, score 4.6, CONFORMANT, 2026-12-28), in round 3. Rev. 4 applies the two LOW findings of that round
 > **Branch:** `feat/s5-tv-mode`
 > **Complexity:** COMPLEX. 1 migration (1 table, 1 enum, 5 API functions, triggers on 9 tables), 1 new server module, 2 pages, 3 route handlers, 1 card in Settings, the first browser connection to Supabase Realtime. No new dependency.
 

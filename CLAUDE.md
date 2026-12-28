@@ -11,6 +11,7 @@ Multi-tenant sales goals dashboard (Next.js + Supabase). Public portfolio projec
 - `npm run lint` · `npm run typecheck` · `npm test`
 - `npx supabase db reset` — reapply migrations and seed
 - `npm run test:db` — pgTAP tests in `supabase/tests/` (local Supabase must be running)
+- `npm run test:parity` — compares the numbers of TV mode in SQL with the ones of the dashboard (local Supabase must be running)
 
 ## Rules
 

@@ -44,3 +44,4 @@ jobs:
       # Starts Postgres only, then applies the migrations and the seed.
       - run: npx supabase db start
       - run: npm run test:db
+      - run: npm run test:parity

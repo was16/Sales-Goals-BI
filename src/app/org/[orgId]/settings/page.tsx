@@ -3,17 +3,20 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { getCalendar } from "@/server/calendar/service";
 import { getSettings } from "@/server/organizations/service";
 import { TIME_ZONES } from "@/server/organizations/time-zones";
+import { getTvSettings } from "@/server/tv/service";
 import { AddDateForm, DateList, WorkWeekForm } from "./calendar-forms";
 import { CurrencyForm, TimeZoneForm } from "./settings-forms";
+import { TvLinkForms, TvSettingsForm } from "./tv-forms";
 
 export const metadata: Metadata = { title: "Settings" };
 
 export default async function SettingsPage({ params }: PageProps<"/org/[orgId]/settings">) {
   const { orgId } = await params;
-  const [{ currency, timeZone, currencyLocked }, { weekdays, dates }] = await Promise.all([
-    getSettings(orgId),
-    getCalendar(orgId),
-  ]);
+  const [
+    { currency, timeZone, currencyLocked },
+    { weekdays, dates },
+    { linkCreatedOn, ...tvSettings },
+  ] = await Promise.all([getSettings(orgId), getCalendar(orgId), getTvSettings(orgId)]);
   // Postgres knows some time zones that Node.js does not list.
   const timeZones = TIME_ZONES.includes(timeZone) ? TIME_ZONES : [timeZone, ...TIME_ZONES];
 
@@ -61,6 +64,25 @@ export default async function SettingsPage({ params }: PageProps<"/org/[orgId]/s
             <DateList organizationId={orgId} dates={dates} />
           </section>
           <AddDateForm organizationId={orgId} />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>
+            <h2>TV mode</h2>
+          </CardTitle>
+          <CardDescription>
+            A full-screen page for the TV of the sales room, which opens it with a secret link and
+            without an account.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-6">
+          <TvSettingsForm organizationId={orgId} {...tvSettings} />
+          <section className="grid gap-3">
+            <h3 className="font-medium">Link</h3>
+            <TvLinkForms organizationId={orgId} createdOn={linkCreatedOn} />
+          </section>
         </CardContent>
       </Card>
     </>

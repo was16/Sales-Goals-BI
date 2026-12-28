@@ -1,6 +1,6 @@
 # Story — TV mode (S5a)
 
-> **Status:** Ready for user review (2026-12-28). Rev. 4. Story analysis: GO in round 3, 9/10; rev. 4 applies its three LOW findings. [Spec](spec-s5a-tv-mode.md) approved in round 3, score 4.6
+> **Status:** Implemented (2026-12-28), pending the user's test and the merge. Validation: approved in round 2. The agent ran the manual test in Chrome. Rev. 4. Story analysis: GO in round 3, 9/10; rev. 4 applies its three LOW findings. [Spec](spec-s5a-tv-mode.md) approved in round 3, score 4.6
 > **Branch:** `feat/s5-tv-mode` (created by the agent at the user's request, from `main` at `c00b2ff`)
 > **Original request:** "pode recriar e iniciar a s5, a identidade visual é o designer q vou rever, ele so vem depois do produto pronto funcional, ai venho com os retoques, vc pode criar a nova branch qnd for iniciar a s5". Brief, `docs/PROJECT_BRIEF.md` §6: "**S5 — TV mode** (after MVP) - Full-screen leaderboard that updates in real time (Supabase Realtime) and highlights when a seller hits the goal."
 > **Working rule:** the agent applies migrations to the local Supabase only; remote databases are the user's job; no commit without an explicit request.
@@ -76,38 +76,63 @@ The user split S5 in two. **S5a** (this story) has TV mode, its settings and its
 
 ## 4. Acceptance criteria
 
-- [ ] **AC1** Given an owner or a manager in Settings, when they create the TV link, then it is shown once, and only its hash is stored. Creating another one or turning it off asks for confirmation. A seller cannot see these settings, create or end a link, neither on the page nor by calling the database.
-- [ ] **AC2** Given the link, when it is opened in a browser without a session, then TV mode appears at an address without the secret, and still appears after the browser is closed and that address is opened again. Each use renews the life of the cookie. In a browser where someone is signed in, opening the link does not end their session, and each address keeps its own view.
-- [ ] **AC3** Given the TV of a link, then it shows exactly the parts, the order and the amounts chosen in Settings, with no control to change them. A part that is turned off is also missing from the answer of the database to a direct call with the link. Settings refuses to turn both parts off. An organization that never changed them has both parts, no amounts, and the order by percentage of the goal.
-- [ ] **AC4** Given amounts turned off, then the page of the TV, the data sent to it, and the answer of the database to a direct call with the link contain no amount of money, nor values from which one can be calculated. A member with amounts hidden gets none in the page.
-- [ ] **AC5** Given a link that was turned off or replaced, then an open TV loses its numbers in up to 5 seconds, or 65 without Realtime, and opening that link shows that it does not work.
-- [ ] **AC6** Given a signed-in member with permission for the ranking or the company progress, when they open TV mode from the dashboard, then they see only the parts they have permission for, and can change the order and show the amounts; reloading keeps the choice. Without both permissions they get a 404 page, and so does a non-member. On an open page, a part whose permission was removed leaves in up to 5 seconds, and all numbers leave in up to 65 seconds after signing out.
-- [ ] **AC7** Given an open TV mode, when any of the changes of D17 happens, by hand or by the webhook, then the page shows it in up to 5 seconds, without anyone touching it. This still works on a signed-in page after the link changes.
-- [ ] **AC8** Given an open TV mode, when a sale makes a seller or the company reach the goal of the month or of the day, then the celebration appears for 8 seconds and the seller stays marked. Two sellers at once appear one after the other; the month and the day of the same seller appear once, as the month. Reloading, a new day, and reaching again a goal that was undone do not celebrate.
-- [ ] **AC9** The goals of today, percentages and positions match the rules of S4a and S4b, checked in tests with fixed numbers and against the seed data. The cases include a day off, no goal, the month reached before today, reached today, and reopened, and give the same result with and without amounts. With the seed, net, percentages and positions are always equal to the ones of the dashboard, and the goal of today is equal on a working day with the goal of the month still open.
-- [ ] **AC10** Nothing on the channel has names, amounts or ids of the organization. Changes in organization A do not reach the TVs of organization B, and a link of A never reads data of B (automated tests).
-- [ ] **AC11** Given a failure to announce a change, then the sale is recorded anyway.
-- [ ] **AC12** Every change to the settings of the TV, every link created or turned off, and every recorded attempt is in `audit_log`, without the link or its hash.
-- [ ] **AC13** Given the server out of reach, then the last numbers stay with a notice, and the page recovers by itself.
-- [ ] **AC14** With 8 sellers or fewer, everything fits a 1920×1080 and a 1280×720 screen without scrolling, and a button opens the full screen. With more, the pages alternate; this is checked with temporary local sellers, removed after the test, because the seed has up to 5. On a phone (375 px) the page can be read without horizontal scrolling.
-- [ ] **AC15** Celebrations are announced to screen readers and have no movement when the system asks for reduced motion.
-- [ ] **AC17** Given amounts turned off, when someone asks for them with the link, through the address or directly to the database, then the request is refused and recorded, except in the cases of R2. Repeating it within a minute adds nothing. Normal use of the TV never records an attempt, also when the settings change while it is open.
-- [ ] **AC16** Lint, typecheck and tests are green, with new tests covering the rules, the settings, the link, the isolation and the announcements. The dashboard page keeps its numbers.
+- [x] **AC1** Given an owner or a manager in Settings, when they create the TV link, then it is shown once, and only its hash is stored. Creating another one or turning it off asks for confirmation. A seller cannot see these settings, create or end a link, neither on the page nor by calling the database.
+- [x] **AC2** Given the link, when it is opened in a browser without a session, then TV mode appears at an address without the secret, and still appears after the browser is closed and that address is opened again. Each use renews the life of the cookie. In a browser where someone is signed in, opening the link does not end their session, and each address keeps its own view.
+- [x] **AC3** Given the TV of a link, then it shows exactly the parts, the order and the amounts chosen in Settings, with no control to change them. A part that is turned off is also missing from the answer of the database to a direct call with the link. Settings refuses to turn both parts off. An organization that never changed them has both parts, no amounts, and the order by percentage of the goal.
+- [x] **AC4** Given amounts turned off, then the page of the TV, the data sent to it, and the answer of the database to a direct call with the link contain no amount of money, nor values from which one can be calculated. A member with amounts hidden gets none in the page.
+- [x] **AC5** Given a link that was turned off or replaced, then an open TV loses its numbers in up to 5 seconds, or 65 without Realtime, and opening that link shows that it does not work.
+- [x] **AC6** Given a signed-in member with permission for the ranking or the company progress, when they open TV mode from the dashboard, then they see only the parts they have permission for, and can change the order and show the amounts; reloading keeps the choice. Without both permissions they get a 404 page, and so does a non-member. On an open page, a part whose permission was removed leaves in up to 5 seconds, and all numbers leave in up to 65 seconds after signing out.
+- [x] **AC7** Given an open TV mode, when any of the changes of D17 happens, by hand or by the webhook, then the page shows it in up to 5 seconds, without anyone touching it. This still works on a signed-in page after the link changes.
+- [x] **AC8** Given an open TV mode, when a sale makes a seller or the company reach the goal of the month or of the day, then the celebration appears for 8 seconds and the seller stays marked. Two sellers at once appear one after the other; the month and the day of the same seller appear once, as the month. Reloading, a new day, and reaching again a goal that was undone do not celebrate.
+- [x] **AC9** The goals of today, percentages and positions match the rules of S4a and S4b, checked in tests with fixed numbers and against the seed data. The cases include a day off, no goal, the month reached before today, reached today, and reopened, and give the same result with and without amounts. With the seed, net, percentages and positions are always equal to the ones of the dashboard, and the goal of today is equal on a working day with the goal of the month still open.
+- [x] **AC10** Nothing on the channel has names, amounts or ids of the organization. Changes in organization A do not reach the TVs of organization B, and a link of A never reads data of B (automated tests).
+- [x] **AC11** Given a failure to announce a change, then the sale is recorded anyway.
+- [x] **AC12** Every change to the settings of the TV, every link created or turned off, and every recorded attempt is in `audit_log`, without the link or its hash.
+- [x] **AC13** Given the server out of reach, then the last numbers stay with a notice, and the page recovers by itself.
+- [x] **AC14** With 8 sellers or fewer, everything fits a 1920×1080 and a 1280×720 screen without scrolling, and a button opens the full screen. With more, the pages alternate; this is checked with temporary local sellers, removed after the test, because the seed has up to 5. On a phone (375 px) the page can be read without horizontal scrolling.
+- [x] **AC15** Celebrations are announced to screen readers and have no movement when the system asks for reduced motion.
+- [x] **AC17** Given amounts turned off, when someone asks for them with the link, through the address or directly to the database, then the request is refused and recorded, except in the cases of R2. Repeating it within a minute adds nothing. Normal use of the TV never records an attempt, also when the settings change while it is open.
+- [x] **AC16** Lint, typecheck and tests are green, with new tests covering the rules, the settings, the link, the isolation and the announcements. The dashboard page keeps its numbers.
 
 ## 5. Tasks
 
-- [ ] Migration: settings and link of the TV, the numbers of TV mode for both ways in (D26), the record of attempts, and the announcements — with the rollback SQL in the spec; applied locally by the agent, remotely by the user
-- [ ] `src/server/tv/` — settings, link, reading the numbers for both ways in, and the rules of which goals to celebrate
-- [ ] TV pages outside `/org/[orgId]`, and the paths open to signed-out visitors
-- [ ] Settings — card "TV mode"; dashboard — link to TV mode
-- [ ] Notes of the permissions that now show more (`src/lib/permissions.ts`)
-- [ ] The same fixed cases for the numbers of TV mode (pgTAP) and of the dashboard (Vitest), and the list of functions open to signed-out callers
-- [ ] Generated types (`npm run db:types`)
-- [ ] Tests (Vitest and pgTAP)
-- [ ] Documentation — README (features, the second function open to signed-out callers, the exception of D26, how updates work), `docs/PROJECT_BRIEF.md` (S5, data model, roles), `docs/specs/README.md`
-- [ ] Manual test (spec §5)
+- [x] Migration: settings and link of the TV, the numbers of TV mode for both ways in (D26), the record of attempts, and the announcements — with the rollback SQL in the spec; applied locally by the agent, remotely by the user
+- [x] `src/server/tv/` — settings, link, reading the numbers for both ways in, and the rules of which goals to celebrate
+- [x] TV pages outside `/org/[orgId]`, and the paths open to signed-out visitors
+- [x] Settings — card "TV mode"; dashboard — link to TV mode
+- [x] Notes of the permissions that now show more (`src/lib/permissions.ts`)
+- [x] The same fixed cases for the numbers of TV mode (pgTAP) and of the dashboard (Vitest), and the list of functions open to signed-out callers
+- [x] Generated types (`npm run db:types`)
+- [x] Tests (Vitest and pgTAP)
+- [x] Documentation — README (features, the second function open to signed-out callers, the exception of D26, how updates work), `docs/PROJECT_BRIEF.md` (S5, data model, roles), `docs/specs/README.md`
+- [x] Manual test (spec §5)
 
-**File List:** *(filled in during implementation)*
+**File List:**
+
+New:
+
+- `supabase/migrations/20261231120000_tv_mode.sql`
+- `src/server/tv/schema.ts`, `service.ts`, `actions.ts`, `cookie.ts`
+- `src/server/supabase/public.ts`
+- `src/app/tv/page.tsx`, `data/route.ts`, `open/[token]/route.ts`, `[orgId]/page.tsx`, `[orgId]/data/route.ts`
+- `src/app/tv/tv-screen.tsx`, `use-tv-data.ts`, `ranking.tsx`, `company.tsx`, `celebration.tsx`, `controls.tsx`
+- `src/app/org/[orgId]/settings/tv-forms.tsx`
+- `src/lib/celebrations.ts`, `tv-requests.ts`
+- `supabase/tests/tv.test.sql`
+- `tests/db/tv-parity.sql`, `tv-parity.test.ts`, `vitest.db.config.mts`
+- `tests/server/tv/schema.test.ts`, `service.test.ts`, `actions.test.ts`, `routes.test.ts`, `session.test.ts`, `numbers.ts` (fixture)
+- `tests/lib/celebrations.test.ts`, `tv-requests.test.ts`
+
+Changed:
+
+- `src/server/supabase/session.ts`, `src/server/webhooks/service.ts`
+- `src/lib/permissions.ts`
+- `src/app/org/[orgId]/settings/page.tsx`, `src/app/org/[orgId]/dashboard/page.tsx`
+- `src/types/database.ts` (generated)
+- `supabase/tests/tenant_isolation.test.sql`, `tests/server/dashboard/view.test.ts`
+- `next.config.ts`, `vitest.config.mts`, `package.json`, `.github/workflows/ci.yml`
+- `README.md`, `CLAUDE.md`, `docs/PROJECT_BRIEF.md`
+- `docs/specs/README.md` (status), `docs/specs/s5a-tv-mode/story-s5a-tv-mode.md` (status, tasks and this list)
 
 ## 6. Out of scope
 
