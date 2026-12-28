@@ -1,10 +1,18 @@
 import "server-only";
 import { createServerClient } from "@supabase/ssr";
+import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 import { withNext } from "@/lib/safe-next";
 import { env } from "@/server/env";
 
-const PUBLIC_PATHS = ["/sign-in", "/sign-up", "/auth/confirm"];
+// TV mode of the secret link has a token instead of a session.
+const PUBLIC_PATHS = ["/sign-in", "/sign-up", "/auth/confirm", "/tv", "/tv/data"];
+
+const isPublic = (pathname: string) =>
+  PUBLIC_PATHS.includes(pathname) || pathname.startsWith("/tv/open/");
+
+/** The numbers that an open TV mode of a member asks for. */
+const isMemberTvData = (pathname: string) => /^\/tv\/[^/]+\/data$/.test(pathname);
 
 /**
  * Refreshes the session cookies and sends signed-out visitors to the sign-in page.
@@ -29,10 +37,14 @@ export async function updateSession(request: NextRequest) {
     },
   );
 
-  const { data } = await supabase.auth.getClaims();
+  const { data, error } = await supabase.auth.getClaims();
   const { pathname, search } = request.nextUrl;
 
-  if (!data && !PUBLIC_PATHS.includes(pathname)) {
+  if (!data && !isPublic(pathname)) {
+    // Without an answer from Auth, nobody knows if the session ended, so the page keeps its numbers.
+    if (isMemberTvData(pathname) && isAuthRetryableFetchError(error)) {
+      return new NextResponse(null, { status: 503, headers: { "Cache-Control": "no-store" } });
+    }
     return NextResponse.redirect(new URL(withNext("/sign-in", pathname + search), request.url));
   }
   return response;

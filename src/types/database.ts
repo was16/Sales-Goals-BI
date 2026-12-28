@@ -261,6 +261,26 @@ isOneToOne: false
       referencedColumns: ["organization_id","id"]
     }
                   ]
+                },"tv_settings": {
+                  Row: {
+                    "channel": string,"last_refusal_at": string | null,"link_created_at": string | null,"organization_id": string,"ranking_order": Database["public"]['Enums']["tv_order"],"show_amounts": boolean,"show_company": boolean,"show_ranking": boolean,"token_hash": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "channel"?: string,"last_refusal_at"?: string | null,"link_created_at"?: string | null,"organization_id": string,"ranking_order"?: Database["public"]['Enums']["tv_order"],"show_amounts"?: boolean,"show_company"?: boolean,"show_ranking"?: boolean,"token_hash"?: string | null
+                  }
+                  Update: {
+                    "channel"?: string,"last_refusal_at"?: string | null,"link_created_at"?: string | null,"organization_id"?: string,"ranking_order"?: Database["public"]['Enums']["tv_order"],"show_amounts"?: boolean,"show_company"?: boolean,"show_ranking"?: boolean,"token_hash"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "tv_settings_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: true
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"webhook_tokens": {
                   Row: {
                     "created_at": string,"id": string,"label": string,"organization_id": string,"revoked_at": string | null,"token_hash": string
@@ -322,6 +342,9 @@ isOneToOne: false
 "create_organization":
 { Args: { "currency": Database["public"]['Enums']["currency_code"],"display_name": string,"name": string,"time_zone": string }; Returns: string
                            },
+"create_tv_link":
+{ Args: { "organization_id": string,"token_hash": string }; Returns: undefined
+                           },
 "create_webhook_token":
 { Args: { "label": string,"organization_id": string,"token_hash": string }; Returns: undefined
                            },
@@ -333,6 +356,9 @@ isOneToOne: false
                            },
 "dashboard":
 { Args: { "month"?: string,"organization_id": string }; Returns: Json
+                           },
+"end_tv_link":
+{ Args: { "organization_id": string }; Returns: undefined
                            },
 "get_time_zone":
 { Args: { "organization_id": string }; Returns: string
@@ -377,12 +403,21 @@ isOneToOne: false
 "set_time_zone":
 { Args: { "organization_id": string,"time_zone": string }; Returns: undefined
                            },
+"set_tv_settings":
+{ Args: { "organization_id": string,"ranking_order": Database["public"]['Enums']["tv_order"],"show_amounts": boolean,"show_company": boolean,"show_ranking": boolean }; Returns: undefined
+                           },
 "set_work_week":
 { Args: { "organization_id": string,"weekdays": (number)[] }; Returns: undefined
+                           },
+"tv":
+{ Args: { "amounts": boolean,"organization_id": string,"ranking_order": Database["public"]['Enums']["tv_order"] }; Returns: Json
+                           },
+"tv_by_link":
+{ Args: { "amounts"?: boolean,"token": string }; Returns: Json
                            }
           }
           Enums: {
-            "calendar_date_kind": "day_off"|"work_day","currency_code": "USD"|"BRL"|"EUR","member_role": "seller"|"manager"|"owner","sale_source": "manual"|"webhook","seller_permission": "record_sales"|"cancel_sales"|"return_sales"|"view_goals"|"view_members"|"view_own_progress"|"view_company_progress"|"view_ranking"|"view_charts"
+            "calendar_date_kind": "day_off"|"work_day","currency_code": "USD"|"BRL"|"EUR","member_role": "seller"|"manager"|"owner","sale_source": "manual"|"webhook","seller_permission": "record_sales"|"cancel_sales"|"return_sales"|"view_goals"|"view_members"|"view_own_progress"|"view_company_progress"|"view_ranking"|"view_charts","tv_order": "goal"|"net"|"sales"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -502,7 +537,7 @@ export const Constants = {
           }
         },"public": {
           Enums: {
-            "calendar_date_kind": ["day_off", "work_day"],"currency_code": ["USD", "BRL", "EUR"],"member_role": ["seller", "manager", "owner"],"sale_source": ["manual", "webhook"],"seller_permission": ["record_sales", "cancel_sales", "return_sales", "view_goals", "view_members", "view_own_progress", "view_company_progress", "view_ranking", "view_charts"]
+            "calendar_date_kind": ["day_off", "work_day"],"currency_code": ["USD", "BRL", "EUR"],"member_role": ["seller", "manager", "owner"],"sale_source": ["manual", "webhook"],"seller_permission": ["record_sales", "cancel_sales", "return_sales", "view_goals", "view_members", "view_own_progress", "view_company_progress", "view_ranking", "view_charts"],"tv_order": ["goal", "net", "sales"]
           }
         }
 } as const

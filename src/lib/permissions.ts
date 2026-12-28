@@ -34,7 +34,7 @@ export const PERMISSION_GROUPS = [
       {
         value: "view_ranking",
         label: "Ranking",
-        note: "The totals and goals of every seller.",
+        note: "The totals and goals of every seller, also of today in TV mode.",
         shows: ["view_goals", "view_members", "view_own_progress"],
       },
       {
@@ -66,6 +66,12 @@ export const DASHBOARD_PERMISSIONS = [
   "view_company_progress",
   "view_ranking",
   "view_charts",
+] as const satisfies Permission[];
+
+/** One for each part of TV mode. */
+export const TV_PERMISSIONS = [
+  "view_ranking",
+  "view_company_progress",
 ] as const satisfies Permission[];
 
 /** `page` is on and shows data that `hidden`, which is off, would hide. */

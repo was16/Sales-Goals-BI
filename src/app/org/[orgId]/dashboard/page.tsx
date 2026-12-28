@@ -7,6 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDay } from "@/lib/day";
 import { formatMoney, formatPercent, type Currency } from "@/lib/money";
+import { TV_PERMISSIONS } from "@/lib/permissions";
 import { getDashboard } from "@/server/dashboard/service";
 import type { Day, Direction, Order } from "@/server/dashboard/view";
 import { requireOrganization } from "@/server/organizations/service";
@@ -34,7 +35,7 @@ export default async function DashboardPage({
   searchParams,
 }: PageProps<"/org/[orgId]/dashboard">) {
   const { orgId } = await params;
-  const { currency } = await requireOrganization(orgId);
+  const { currency, permissions } = await requireOrganization(orgId);
   const query = await searchParams;
   const { month, currentMonth, own, company, ranking, days, order, direction } = await getDashboard(
     orgId,
@@ -44,6 +45,11 @@ export default async function DashboardPage({
 
   return (
     <>
+      {TV_PERMISSIONS.some((permission) => permissions.includes(permission)) && (
+        <Button asChild variant="outline" size="sm" className="justify-self-end">
+          <Link href={`/tv/${orgId}`}>TV mode</Link>
+        </Button>
+      )}
       <MonthNav
         month={month}
         currentMonth={currentMonth}

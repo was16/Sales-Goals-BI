@@ -77,6 +77,7 @@ describe("rankSellers", () => {
     expect(ranking(sellers, order, "asc")).toEqual(highestFirst.toReversed());
   });
 
+  // Also in supabase/tests/tv.test.sql.
   it("shares positions and lists ties by name in both directions", () => {
     const tied = [seller("Caio"), seller("Édson", { sold: 5 }), seller("Dora", { sold: 5 })];
     expect(ranking(tied, "net", "desc")).toEqual([
@@ -107,6 +108,20 @@ describe("rankSellers", () => {
     expect(ranked.map(({ position, name }) => [position, name])).toEqual([
       [1, "Bia"],
       [2, "Ana"],
+    ]);
+  });
+
+  // Also in supabase/tests/tv.test.sql.
+  it("tells apart percentages that only differ after 20 decimals", () => {
+    const close = [
+      seller("Caio", { sold: 900 }),
+      seller("Dora", { sold: 9_999_999_999.97, goal: 9_999_999_999.98 }),
+      seller("Édson", { sold: 9_999_999_999.98, goal: 9_999_999_999.99 }),
+    ];
+    expect(ranking(close, "goal", "desc")).toEqual([
+      [1, "Édson"],
+      [2, "Dora"],
+      [null, "Caio"],
     ]);
   });
 
@@ -495,6 +510,8 @@ describe("describeToday", () => {
   const SUNDAY = "2026-12-20";
 
   it.each<[string, string, number, number, number | null, object]>([
+    // The next two and the last working day are also in supabase/tests/tv.test.sql.
+    ["open", "2026-12-02", 0, 1000, 22_000, { workingDaysLeft: 22, net: 1000, dailyGoal: 1000 }],
     ["open", TUESDAY, 33.33, 5, 1000, { workingDaysLeft: 13, net: 5, dailyGoal: 74.36 }],
     ["open", SUNDAY, 100, 0, 1000, { workingDaysLeft: 9, net: 0, dailyGoal: 100 }],
     ["no_goal", TUESDAY, 100, 5, null, { workingDaysLeft: 13, net: 5, dailyGoal: null }],

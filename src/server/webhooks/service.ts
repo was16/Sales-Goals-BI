@@ -1,8 +1,6 @@
 import "server-only";
-import { createClient } from "@supabase/supabase-js";
 import type { z } from "zod";
-import { env } from "@/server/env";
-import type { Database } from "@/types/database";
+import { createPublicClient } from "@/server/supabase/public";
 import {
   AMOUNT_MESSAGE,
   EXTERNAL_ID_MESSAGE,
@@ -57,12 +55,7 @@ export async function recordWebhookSale(
   token: string,
   sale: z.infer<typeof webhookSaleSchema> | null,
 ): Promise<WebhookSaleResult> {
-  const supabase = createClient<Database>(
-    env().NEXT_PUBLIC_SUPABASE_URL,
-    env().NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
-    // Without these, every call would leave a timer running in the server.
-    { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } },
-  );
+  const supabase = createPublicClient();
   const { data, error } = await supabase.rpc("record_webhook_sale", { token, ...sale }).single();
   if (error) return webhookSaleError(error);
   return {

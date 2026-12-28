@@ -1,7 +1,7 @@
 -- A member of organization A must never read or write organization B.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(160);
+select plan(184);
 
 create function pg_temp.act_as(user_id uuid) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object('sub', user_id, 'role', 'authenticated')::text, true),
@@ -50,6 +50,8 @@ insert into public.webhook_tokens (id, organization_id, label, token_hash) value
 insert into public.calendar_dates (id, organization_id, day, name, kind, repeats, effective_from) values
   ('a5000000-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000000', '2099-12-31', 'Date A', 'day_off', false, '2020-01-01'),
   ('b5000000-0000-0000-0000-000000000001', 'bbbbbbbb-0000-0000-0000-000000000000', '2099-12-31', 'Date B', 'day_off', false, '2020-01-01');
+-- A trigger gives the settings of the TV to both organizations. Only B has a link.
+update public.tv_settings set token_hash = private.hash_token('tv-b'), link_created_at = now() where organization_id = 'bbbbbbbb-0000-0000-0000-000000000000';
 
 select is_empty(
   $$ select c.relname from pg_class c
@@ -72,6 +74,7 @@ select results_eq('select label from public.webhook_tokens', array['Token A'], '
 select results_eq('select seller_id from public.seller_codes', array['a1000000-0000-0000-0000-000000000002'::uuid], 'A sees only its seller codes');
 select results_eq('select organization_id from public.work_weeks', array['aaaaaaaa-0000-0000-0000-000000000000'::uuid], 'A sees only its working days');
 select results_eq('select name from public.calendar_dates', array['Date A'], 'A sees only its dates');
+select results_eq('select organization_id from public.tv_settings', array['aaaaaaaa-0000-0000-0000-000000000000'::uuid], 'A sees only its TV settings');
 select throws_ok('select id from public.goal_versions', '42501', null, 'nobody reads the versions of the goals');
 
 select throws_ok($$ insert into public.organizations (name) values ('Direct') $$, '42501', null, 'organizations: no direct insert');
@@ -127,9 +130,18 @@ select is(public.current_day('bbbbbbbb-0000-0000-0000-000000000000'), null, 'cur
 select is(public.sales_total('bbbbbbbb-0000-0000-0000-000000000000', date_trunc('month', current_date)::date), 0::numeric, 'sales_total: 0 for B');
 select throws_ok($$ select public.dashboard('bbbbbbbb-0000-0000-0000-000000000000') $$, '42501', 'You do not have permission to do this', 'dashboard: refused for B');
 select throws_ok($$ select public.dashboard('99999999-0000-0000-0000-000000000000') $$, '42501', 'You do not have permission to do this', 'dashboard: refused for an unknown id');
+select throws_ok($$ select public.set_tv_settings('bbbbbbbb-0000-0000-0000-000000000000', true, true, true, 'net') $$, '42501', 'Only owners and managers of this organization can do this', 'set_tv_settings: refused for B');
+select throws_ok($$ select public.create_tv_link('bbbbbbbb-0000-0000-0000-000000000000', repeat('c', 64)) $$, '42501', 'Only owners and managers of this organization can do this', 'create_tv_link: refused for B');
+select throws_ok($$ select public.end_tv_link('bbbbbbbb-0000-0000-0000-000000000000') $$, '42501', 'Only owners and managers of this organization can do this', 'end_tv_link: refused for B');
+select throws_ok($$ select public.tv('bbbbbbbb-0000-0000-0000-000000000000', true, 'net') $$, '42501', 'You do not have permission to do this', 'tv: refused for B');
+select throws_ok($$ select public.set_tv_settings('99999999-0000-0000-0000-000000000000', true, true, true, 'net') $$, '42501', 'Only owners and managers of this organization can do this', 'set_tv_settings: refused for an unknown id');
+select throws_ok($$ select public.create_tv_link('99999999-0000-0000-0000-000000000000', repeat('c', 64)) $$, '42501', 'Only owners and managers of this organization can do this', 'create_tv_link: refused for an unknown id');
+select throws_ok($$ select public.end_tv_link('99999999-0000-0000-0000-000000000000') $$, '42501', 'Only owners and managers of this organization can do this', 'end_tv_link: refused for an unknown id');
+select throws_ok($$ select public.tv('99999999-0000-0000-0000-000000000000', true, 'net') $$, '42501', 'You do not have permission to do this', 'tv: refused for an unknown id');
 select throws_ok('select sale_count from public.organizations', '42501', null, 'nobody reads the number of sales');
 select throws_ok($$ select private.writable_sale('aaaaaaaa-0000-0000-0000-000000000000', 'a2000000-0000-0000-0000-000000000001') $$, '42501', null, 'internal functions are not callable');
 select throws_ok($$ select * from public.record_webhook_sale('token') $$, '42501', 'permission denied for function record_webhook_sale', 'signed-in users cannot call the webhook function');
+select is(public.tv_by_link('tv-a'), '{"status": "unknown"}'::jsonb, 'tv_by_link: nothing without a link');
 reset role;
 select results_eq($$ select target_amount from public.goals where organization_id = 'bbbbbbbb-0000-0000-0000-000000000000' $$, array[2000.00], 'goals: B is unchanged');
 select results_eq($$ select currency::text, time_zone from public.organizations where id = 'bbbbbbbb-0000-0000-0000-000000000000' $$, $$ values ('EUR', 'Europe/Paris') $$, 'settings: B is unchanged');
@@ -138,6 +150,7 @@ select results_eq($$ select amount, canceled_at from public.sale_returns where o
 select is((select count(*) from public.seller_permissions where seller_id = 'b1000000-0000-0000-0000-000000000002'), 7::bigint, 'seller_permissions: B is unchanged');
 select results_eq($$ select label, revoked_at from public.webhook_tokens where organization_id = 'bbbbbbbb-0000-0000-0000-000000000000' $$, $$ values ('Token B', null::timestamptz) $$, 'webhook_tokens: B is unchanged');
 select results_eq($$ select w.weekdays::text, c.name, c.effective_until from public.work_weeks w join public.calendar_dates c using (organization_id) where organization_id = 'bbbbbbbb-0000-0000-0000-000000000000' $$, $$ values ('{1,2,3,4,5}', 'Date B', null::date) $$, 'calendar: B is unchanged');
+select results_eq($$ select show_ranking, show_company, show_amounts, token_hash from public.tv_settings where organization_id = 'bbbbbbbb-0000-0000-0000-000000000000' $$, $$ values (true, true, false, private.hash_token('tv-b')) $$, 'tv_settings: B is unchanged');
 select throws_ok($$ insert into public.goal_versions (organization_id, period, seller_id, effective_from, target_amount) values ('aaaaaaaa-0000-0000-0000-000000000000', '2020-01-01', 'b1000000-0000-0000-0000-000000000002', '2020-01-01', 1) $$, '23503', null, 'a version of a goal cannot reference a seller of another organization');
 select throws_ok($$ insert into public.sales (organization_id, number, seller_id, amount, sold_on) values ('aaaaaaaa-0000-0000-0000-000000000000', 9, 'b1000000-0000-0000-0000-000000000002', 1, current_date) $$, '23503', null, 'a sale cannot reference a seller of another organization');
 select throws_ok($$ insert into public.sale_returns (organization_id, sale_id, amount, returned_on) values ('aaaaaaaa-0000-0000-0000-000000000000', 'b2000000-0000-0000-0000-000000000001', 1, current_date) $$, '23503', null, 'a return cannot reference a sale of another organization');
@@ -171,12 +184,16 @@ select throws_ok($$ delete from public.calendar_dates $$, '42501', null, 'calend
 select throws_ok($$ insert into public.goal_versions (organization_id, period, effective_from, target_amount) values ('aaaaaaaa-0000-0000-0000-000000000000', '2020-01-01', '2020-01-01', 1) $$, '42501', null, 'goal_versions: no direct insert');
 select throws_ok($$ update public.goal_versions set target_amount = 1 $$, '42501', null, 'goal_versions: no direct update');
 select throws_ok($$ delete from public.goal_versions $$, '42501', null, 'goal_versions: no direct delete');
+select throws_ok($$ insert into public.tv_settings (organization_id) values ('aaaaaaaa-0000-0000-0000-000000000000') $$, '42501', null, 'tv_settings: no direct insert');
+select throws_ok($$ update public.tv_settings set show_amounts = true $$, '42501', null, 'tv_settings: no direct update');
+select throws_ok($$ delete from public.tv_settings $$, '42501', null, 'tv_settings: no direct delete');
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000002');
 select throws_ok($$ update public.memberships set role = 'owner' where user_id = 'a0000000-0000-0000-0000-000000000002' $$, '42501', null, 'seller cannot promote themselves');
 select throws_ok($$ insert into public.memberships (organization_id, user_id, role, display_name) values ('aaaaaaaa-0000-0000-0000-000000000000', 'c0000000-0000-0000-0000-000000000001', 'seller', 'Friend') $$, '42501', null, 'seller cannot add members');
 select is_empty('select 1 from public.work_weeks', 'seller cannot read the working days');
 select is_empty('select 1 from public.calendar_dates', 'seller cannot read the dates');
 select throws_ok('select id from public.goal_versions', '42501', null, 'seller cannot read the versions of the goals');
+select is_empty('select organization_id from public.tv_settings', 'seller cannot read the TV settings');
 
 -- Signed in, but a member of nothing.
 select pg_temp.act_as('c0000000-0000-0000-0000-000000000001');
@@ -192,6 +209,7 @@ select is_empty('select id from public.webhook_tokens', 'outsider sees no tokens
 select is_empty('select code from public.seller_codes', 'outsider sees no seller codes');
 select is_empty('select 1 from public.work_weeks', 'outsider sees no working days');
 select is_empty('select 1 from public.calendar_dates', 'outsider sees no dates');
+select is_empty('select organization_id from public.tv_settings', 'outsider sees no TV settings');
 
 -- Not signed in.
 reset role;
@@ -210,6 +228,7 @@ select throws_ok('select code from public.seller_codes', '42501', null, 'anon ca
 select throws_ok('select weekdays from public.work_weeks', '42501', null, 'anon cannot read working days');
 select throws_ok('select id from public.calendar_dates', '42501', null, 'anon cannot read dates');
 select throws_ok('select id from public.goal_versions', '42501', null, 'anon cannot read the versions of the goals');
+select throws_ok('select organization_id from public.tv_settings', '42501', null, 'anon cannot read the TV settings');
 select throws_ok($$ select public.create_organization('Anon Org', 'Anon', 'USD', 'UTC') $$, '42501', null, 'anon cannot create organizations');
 select throws_ok($$ select public.set_goal('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.open_month(), 1) $$, '42501', 'permission denied for function set_goal', 'anon cannot call set_goal');
 select throws_ok($$ select public.remove_goal('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.open_month()) $$, '42501', 'permission denied for function remove_goal', 'anon cannot call remove_goal');
@@ -232,14 +251,21 @@ select throws_ok($$ select public.accept_invitation('token', 'Anon') $$, '42501'
 select throws_ok($$ select public.create_webhook_token('aaaaaaaa-0000-0000-0000-000000000000', 'Anon', repeat('c', 64)) $$, '42501', 'permission denied for function create_webhook_token', 'anon cannot call create_webhook_token');
 select throws_ok($$ select public.revoke_webhook_token('aaaaaaaa-0000-0000-0000-000000000000', 'a4000000-0000-0000-0000-000000000001') $$, '42501', 'permission denied for function revoke_webhook_token', 'anon cannot call revoke_webhook_token');
 select throws_ok($$ select * from public.record_webhook_sale('token') $$, 'SG014', null, 'anon can call record_webhook_sale, which does nothing without an active token');
+select throws_ok($$ select public.set_tv_settings('aaaaaaaa-0000-0000-0000-000000000000', true, true, true, 'net') $$, '42501', 'permission denied for function set_tv_settings', 'anon cannot call set_tv_settings');
+select throws_ok($$ select public.create_tv_link('aaaaaaaa-0000-0000-0000-000000000000', repeat('c', 64)) $$, '42501', 'permission denied for function create_tv_link', 'anon cannot call create_tv_link');
+select throws_ok($$ select public.end_tv_link('aaaaaaaa-0000-0000-0000-000000000000') $$, '42501', 'permission denied for function end_tv_link', 'anon cannot call end_tv_link');
+select throws_ok($$ select public.tv('aaaaaaaa-0000-0000-0000-000000000000', false, 'net') $$, '42501', 'permission denied for function tv', 'anon cannot call tv');
+select is(public.tv_by_link('tv-a'), '{"status": "unknown"}'::jsonb, 'anon can call tv_by_link, which gives nothing without a link');
+select is(public.tv_by_link('tv-b') ->> 'organization', 'Org B', 'and only the organization of the link');
 
 reset role;
--- The webhook has no user, so its function is the only one open to signed-out callers.
+-- The webhook and the TV of the link have no user, so only their functions are open to signed-out callers.
 select results_eq(
   $$ select p.proname::text collate "default" from pg_proc p
      where p.pronamespace in ('public'::regnamespace, 'private'::regnamespace)
-       and has_function_privilege('anon', p.oid, 'execute') $$,
-  array['record_webhook_sale'], 'anon can execute exactly one function');
+       and has_function_privilege('anon', p.oid, 'execute')
+     order by 1 $$,
+  array['record_webhook_sale', 'tv_by_link'], 'anon can execute exactly two functions');
 select is_empty(
   $$ select c.relname from pg_class c
      where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm')
@@ -257,5 +283,11 @@ select is_empty(
        and p.proname in ('create_work_week', 'record_goal_version')
        and has_function_privilege('authenticated', p.oid, 'execute') $$,
   'nor the triggers that write the history');
+select is_empty(
+  $$ select p.proname from pg_proc p
+     where p.pronamespace = 'private'::regnamespace
+       and p.proname in ('create_tv_settings', 'working_days_left', 'tv_numbers', 'send_to_tv', 'announce', 'announce_change', 'announce_time_zone', 'announce_tv_change')
+       and has_function_privilege('authenticated', p.oid, 'execute') $$,
+  'nor the internal functions of TV mode');
 select * from finish();
 rollback;

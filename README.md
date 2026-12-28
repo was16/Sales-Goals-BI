@@ -17,11 +17,12 @@ This is a portfolio project under active development. All companies, people and 
 - A dashboard for each month: progress against the goals, a seller ranking in three orders, sales per day, and the accumulated total against an even pace
 - Working days chosen by the owner and the managers: the days of the week, days off (once or every year) and extra working days
 - A daily goal for each working day: what is left of the month, divided by the working days left, so a bad day makes the next goals higher. The dashboard also forecasts where the month ends at the current rate
+- TV mode for the sales room: a full-screen ranking and company progress that updates by itself and celebrates each goal as it is reached. It opens with a secret link, without an account
 - Permissions that decide what each seller can do and see, including each part of the dashboard, with a warning when one page shows what another permission hides
 - Currency (USD, BRL or EUR) and time zone per organization
 - Tenant isolation enforced by the database and covered by automated tests
 
-**Planned:** TV mode, lead distribution.
+**Planned:** a page with the audit log, lead distribution.
 
 ## Tech stack
 
@@ -33,7 +34,7 @@ You need Node.js 24 and Docker.
 
 ```bash
 npm install
-npx supabase start     # local Postgres and Auth, with migrations and demo data
+npx supabase start     # local Postgres, Auth and Realtime, with migrations and demo data
 cp .env.example .env.local
 npm run dev
 ```
@@ -69,11 +70,25 @@ The demo has 54 days of sales. Loading it moves them by whole days, so that the 
 | `npm run typecheck` | TypeScript |
 | `npm test` | Unit tests |
 | `npm run test:db` | RLS and SQL function tests (local Supabase must be running) |
+| `npm run test:parity` | Compares the numbers of TV mode, in SQL, with the ones of the dashboard, in TypeScript (local Supabase must be running) |
 | `npm run db:seed` | Regenerates `supabase/seed.sql` |
 | `npm run db:types` | Regenerates `src/types/database.ts` from the local database |
 | `npx supabase db reset` | Reapplies migrations and seed |
 
 `npm run test:db` needs a database that was just reset. After you use the app, some of its tests fail until you run `npx supabase db reset`: the one that compares the dashboard with the demo data says so, but others do not say why.
+
+## TV mode
+
+There are two ways to open it:
+
+- **With the secret link.** An owner or a manager creates it in Settings and opens it once on the TV. The link has no account behind it and only shows numbers. What appears is decided in Settings: the ranking, the company progress, the order, and whether amounts of money are shown. There is one link per organization, for any number of TVs. Creating a new one, or turning it off, ends the previous one on every TV.
+- **Signed in, from the dashboard.** Each member sees the parts that their permissions allow, and chooses the order and the amounts for themselves.
+
+Amounts start off. While they are off, the database does not send them to the link, only percentages, so they are not in the page or in its data either. If someone with the link asks for them anyway, the request is refused and recorded in `audit_log`.
+
+When a sale, a goal, the calendar or the settings change, the database announces it on a Supabase Realtime channel. The announcement has no data: it only tells the open screens to ask the server for the numbers again. They also ask once a minute, so a lost announcement only causes a delay.
+
+In a hosted Supabase project, Realtime must allow public channels ("Allow public access" in the Realtime settings). Without them TV mode still works, but only updates once a minute.
 
 ## Sales webhook
 
@@ -116,13 +131,15 @@ Repeating a delivery is always safe, so the other system can send it again when 
 
 With app-level filtering, one forgotten `where organization_id = ...` exposes another company's data. Here Postgres applies the rule to every query, and the app always connects as the signed-in user, never with an admin key.
 
-The sales webhook is the one case without a signed-in user, so RLS has nobody to check. The token takes that place: the app still has no admin key, and calls the only SQL function open to signed-out callers. That function compares the hash of the token before anything else, and then only touches the organization of that token. It enforces every rule by itself, because anyone can call it without the app.
+The sales webhook and the TV link are the two cases without a signed-in user, so RLS has nobody to check. The token takes that place: the app still has no admin key, and calls one of the only two SQL functions open to signed-out callers. Each one looks for the hash of the token before anything else, and then only touches the organization of that token. They enforce every rule by themselves, because anyone can call them without the app.
 
 The cost is that access rules live in SQL and need tests of their own. [`supabase/tests/`](supabase/tests/) signs in as users of different organizations and roles and tries to cross each boundary. One test also fails if any new table is created without RLS, and another if signed-out callers can run any other function.
 
 ### Business rules on the server
 
 Pages only present data. Validation and rules live in [`src/server/`](src/server/), so they hold no matter which client makes the request. Some writes are SQL functions instead, because they change two tables that must change together: creating an organization, accepting an invitation, recording a sale from the webhook, and every change to goals, sales, returns, seller permissions, webhook tokens, working days and settings, which also adds an entry to `audit_log`. These functions are the only way to write that data, so no client can skip their rules or the record.
+
+The numbers of TV mode are the exception among the reads: they are worked out in SQL. The TV link can be used without the app, so the database itself has to turn amounts into percentages. This repeats part of the calculation of the dashboard, and `npm run test:parity` runs both on the same cases and fails if they differ.
 
 The database also decides what day it is in the time zone of the organization. Each sale and return keeps that day, so the result of a closed month never changes.
 
