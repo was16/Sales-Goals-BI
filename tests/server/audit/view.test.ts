@@ -1,0 +1,204 @@
+import { describe, expect, it } from "vitest";
+import { ACTIONS_BY_SUBJECT } from "@/server/audit/schema";
+import { toEntry, type EntryRow } from "@/server/audit/view";
+
+const seller_id = "a1000000-0000-0000-0000-000000000003";
+const token_id = "a4000000-0000-0000-0000-000000000001";
+
+const entry = (row: Partial<EntryRow>) =>
+  toEntry({
+    id: "e1",
+    action: "tv.link_ended",
+    payload: {},
+    day: "2026-12-28",
+    time: "14:05",
+    author_kind: "member",
+    author_name: "Marta",
+    seller_name: "Ana",
+    token_label: null,
+    ...row,
+  });
+
+// The payloads are the ones that the functions of the migrations write.
+const sale = { number: 12, seller_id, day: "2026-12-05", currency: "BRL", amount: 1499.9 };
+const saleReturn = { sale_number: 12, seller_id, day: "2026-12-06", currency: "BRL", amount: 200 };
+const goal = { period: "2026-12-01", seller_id, currency: "USD", old_amount: null, new_amount: null };
+const date = { day: "2026-12-25", name: "Christmas", kind: "day_off", repeats: true };
+const tv = { show_ranking: true, show_company: true, show_amounts: false, ranking_order: "goal" };
+
+const cases: [action: string, payload: object, text: string, changes?: string[]][] = [
+  ["sale.recorded", sale, "Recorded sale #12 of Ana: R$1,499.90."],
+  [
+    "sale.recorded",
+    { ...sale, external_id: "ORDER-1042", token_id },
+    "Recorded sale #12 of Ana: R$1,499.90. Number in the other system: ORDER-1042.",
+  ],
+  ["sale.canceled", sale, "Canceled sale #12 of Ana, from Dec 5, 2026: R$1,499.90."],
+  ["return.recorded", saleReturn, "Recorded a return of sale #12 of Ana: R$200.00."],
+  ["return.canceled", saleReturn, "Canceled a return of sale #12 of Ana, from Dec 6, 2026: R$200.00."],
+  [
+    "goal.created",
+    { ...goal, new_amount: 40000.5 },
+    "Set the goal of Ana for December 2026.",
+    ["Goal: None → $40,000.50"],
+  ],
+  [
+    "goal.created",
+    { ...goal, seller_id: null, new_amount: 100000 },
+    "Set the goal of the company for December 2026.",
+    ["Goal: None → $100,000.00"],
+  ],
+  [
+    "goal.updated",
+    { ...goal, old_amount: 40000.5, new_amount: 45000 },
+    "Changed the goal of Ana for December 2026.",
+    ["Goal: $40,000.50 → $45,000.00"],
+  ],
+  [
+    "goal.updated",
+    { ...goal, seller_id: null, old_amount: 1, new_amount: 2 },
+    "Changed the goal of the company for December 2026.",
+    ["Goal: $1.00 → $2.00"],
+  ],
+  [
+    "goal.removed",
+    { ...goal, old_amount: 45000 },
+    "Removed the goal of Ana for December 2026.",
+    ["Goal: $45,000.00 → None"],
+  ],
+  [
+    "goal.removed",
+    { ...goal, seller_id: null, old_amount: 45000 },
+    "Removed the goal of the company for December 2026.",
+    ["Goal: $45,000.00 → None"],
+  ],
+  [
+    "permissions.changed",
+    { old: ["record_sales", "view_goals"], new: [] },
+    "Changed the permissions of Ana.",
+    ["Permissions: Record own sales, Goals → None"],
+  ],
+  [
+    "organization.currency_changed",
+    { old: "BRL", new: "USD" },
+    "Changed the currency.",
+    ["Currency: BRL → USD"],
+  ],
+  [
+    "organization.time_zone_changed",
+    { old: "UTC", new: "America/Sao_Paulo" },
+    "Changed the time zone.",
+    ["Time zone: UTC → America/Sao_Paulo"],
+  ],
+  [
+    "organization.work_week_changed",
+    { old: [1, 2], new: [1, 7] },
+    "Changed the working days of the week.",
+    ["Working days: Monday, Tuesday → Monday, Sunday"],
+  ],
+  [
+    "calendar_date.added",
+    date,
+    "Added Christmas to the calendar, on Dec 25, 2026, every year: day off.",
+  ],
+  [
+    "calendar_date.added",
+    { day: "2026-12-26", name: "Stock count", kind: "work_day", repeats: false },
+    "Added Stock count to the calendar, on Dec 26, 2026: working day.",
+  ],
+  [
+    "calendar_date.removed",
+    date,
+    "Removed Christmas from the calendar, on Dec 25, 2026, every year: day off.",
+  ],
+  [
+    "calendar_date.removed",
+    { ...date, repeats: false, kind: "work_day" },
+    "Removed Christmas from the calendar, on Dec 25, 2026: working day.",
+  ],
+  ["token.created", { label: "Store system" }, "Created the webhook token Store system."],
+  ["token.revoked", { label: "Store system" }, "Revoked the webhook token Store system."],
+  [
+    "tv.settings_changed",
+    {
+      old: tv,
+      new: { show_ranking: false, show_company: false, show_amounts: true, ranking_order: "net" },
+    },
+    "Changed what the TV link shows.",
+    ["Ranking: On → Off", "Company: On → Off", "Amounts: Off → On", "Order: % of goal → Net amount"],
+  ],
+  [
+    "tv.settings_changed",
+    { old: tv, new: { ...tv, show_amounts: true } },
+    "Changed what the TV link shows.",
+    ["Amounts: Off → On"],
+  ],
+  ["tv.link_created", { replaced: false }, "Created a TV link."],
+  [
+    "tv.link_created",
+    { replaced: true },
+    "Created a new TV link, which replaced the previous one.",
+  ],
+  ["tv.link_ended", {}, "Turned off the TV link."],
+  [
+    "tv.amounts_refused",
+    {},
+    "Tried to see the hidden amounts with the TV link. It was blocked.",
+  ],
+];
+
+describe("toEntry, the text", () => {
+  it.each(cases)("%s %j", (action, payload, text, changes = []) => {
+    const result = entry({ action, payload });
+    expect(result.text).toBe(text);
+    expect(result.changes.map(({ label, before, after }) => `${label}: ${before} → ${after}`)).toEqual(
+      changes,
+    );
+    expect(JSON.stringify(result)).not.toMatch(/a[14]000000-/);
+  });
+
+  it("covers every action", () => {
+    expect(new Set(cases.map(([action]) => action))).toEqual(
+      new Set(Object.values(ACTIONS_BY_SUBJECT).flat()),
+    );
+  });
+
+  it.each([
+    ["an unknown action", "sale.merged", sale],
+    ["the name of a property of every object", "constructor", {}],
+    ["a payload without a field", "sale.recorded", { number: 12 }],
+    ["a payload with another type", "goal.created", { ...goal, new_amount: "100" }],
+    ["an unknown permission", "permissions.changed", { old: [], new: ["fly"] }],
+    ["a sale without a seller", "sale.recorded", { ...sale, seller_id: null }],
+    ["no payload", "tv.link_created", null],
+  ])("%s has its technical name", (_, action, payload) => {
+    expect(entry({ action, payload })).toMatchObject({ text: action, changes: [] });
+  });
+
+  it("says when the seller is not found", () => {
+    expect(entry({ action: "sale.recorded", payload: sale, seller_name: null }).text).toBe(
+      "Recorded sale #12 of Unknown person: R$1,499.90.",
+    );
+    expect(
+      entry({ action: "goal.created", payload: { ...goal, new_amount: 1 }, seller_name: null }).text,
+    ).toBe("Set the goal of Unknown person for December 2026.");
+  });
+});
+
+describe("toEntry, the author", () => {
+  it.each<[Partial<EntryRow>, string]>([
+    [{ author_kind: "member", author_name: "Marta" }, "Marta"],
+    [{ author_kind: "webhook", author_name: null, token_label: "Store system" }, "Webhook (Store system)"],
+    [{ author_kind: "webhook", author_name: null, token_label: null }, "Webhook"],
+    [{ author_kind: "tv", author_name: null }, "TV link"],
+    [{ author_kind: "outsider", author_name: null }, "Someone outside the organization"],
+    [{ author_kind: "unknown", author_name: null }, "Unknown person"],
+    [{ author_kind: "robot", author_name: null }, "Unknown person"],
+  ])("%j is %s", (row, author) => {
+    expect(entry(row).author).toBe(author);
+  });
+
+  it("keeps the id, the day and the time", () => {
+    expect(entry({})).toMatchObject({ id: "e1", day: "2026-12-28", time: "14:05" });
+  });
+});

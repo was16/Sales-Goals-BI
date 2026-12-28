@@ -8,6 +8,11 @@ create function pg_temp.act_as(user_id uuid) returns void language sql as $$
          set_config('role', 'authenticated', true);
 $$;
 
+-- Who did an entry of the log. Members cannot read actor_id, so it is read as postgres.
+create function pg_temp.author(entry_id uuid) returns uuid language sql security definer as $$
+  select l.actor_id from public.audit_log l where l.id = entry_id;
+$$;
+
 insert into auth.users (id, email, email_confirmed_at) values
   ('a0000000-0000-0000-0000-000000000001', 'owner@a.example', now()),
   ('a0000000-0000-0000-0000-000000000002', 'manager@a.example', now()),
@@ -55,7 +60,7 @@ select results_eq(
   $$ select permission::text from public.seller_permissions where seller_id = 'a1000000-0000-0000-0000-000000000003' $$,
   array['cancel_sales'], 'the old ones are gone');
 select set_eq(
-  $$ select actor_id, action, entity, entity_id, payload from public.audit_log $$,
+  $$ select pg_temp.author(id), action, entity, entity_id, payload from public.audit_log $$,
   $$ values
     ('a0000000-0000-0000-0000-000000000001'::uuid, 'permissions.changed', 'membership', 'a1000000-0000-0000-0000-000000000003'::uuid, '{"old": ["record_sales", "view_goals", "view_members", "view_own_progress", "view_company_progress", "view_ranking", "view_charts"], "new": ["record_sales", "return_sales", "view_goals"]}'::jsonb),
     ('a0000000-0000-0000-0000-000000000002', 'permissions.changed', 'membership', 'a1000000-0000-0000-0000-000000000003', '{"old": ["record_sales", "return_sales", "view_goals"], "new": ["cancel_sales"]}') $$,

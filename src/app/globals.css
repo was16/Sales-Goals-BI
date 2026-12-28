@@ -127,4 +127,8 @@
   html {
     @apply font-sans;
   }
+  /* The most that attempt-notices-client.tsx covers, so that the field with the focus is not behind it. */
+  html:has([data-attempt-notice]) {
+    scroll-padding-bottom: 50dvh;
+  }
 }

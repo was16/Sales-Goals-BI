@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Suspense } from "react";
+import { AttemptNotices } from "@/components/attempt-notices";
 import { CenteredCard } from "@/components/centered-card";
 import { SignOutButton } from "@/components/sign-out-button";
 import { Button } from "@/components/ui/button";
@@ -13,6 +15,17 @@ export const metadata: Metadata = { title: "Invitation", referrer: "no-referrer"
 
 export default async function InvitePage({ params }: PageProps<"/invite/[token]">) {
   const { token } = await params;
+  return (
+    <>
+      {await invitationCard(token)}
+      <Suspense>
+        <AttemptNotices />
+      </Suspense>
+    </>
+  );
+}
+
+async function invitationCard(token: string) {
   const path = `/invite/${token}`;
   const user = await requireUser(path);
   const invitation = await previewInvitation(token);

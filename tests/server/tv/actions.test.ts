@@ -74,6 +74,6 @@ describe("the link", () => {
   it("is turned off", async () => {
     expect(await endTvLinkAction({ message: "old" }, form({ organizationId }))).toEqual({});
     expect(endTvLink).toHaveBeenCalledWith({ organizationId });
-    expect(revalidatePath).toHaveBeenCalledWith(settingsPage);
+    expect(vi.mocked(revalidatePath).mock.calls).toEqual([[settingsPage], [`/org/${organizationId}/audit`]]);
   });
 });

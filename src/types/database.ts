@@ -23,7 +23,27 @@ export type Database = {
           }
         },"public": {
           Tables: {
-            "audit_log": {
+            "attempt_dismissals": {
+                  Row: {
+                    "dismissed_until": string,"member_id": string,"organization_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "dismissed_until": string,"member_id": string,"organization_id": string
+                  }
+                  Update: {
+                    "dismissed_until"?: string,"member_id"?: string,"organization_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "attempt_dismissals_organization_id_member_id_fkey"
+      columns: ["organization_id","member_id"]
+isOneToOne: false
+      referencedRelation: "memberships"
+      referencedColumns: ["organization_id","id"]
+    }
+                  ]
+                },"audit_log": {
                   Row: {
                     "action": string,"actor_id": string | null,"created_at": string,"entity": string,"entity_id": string,"id": string,"organization_id": string,"payload": NonNullable<Json>
                   }
@@ -263,14 +283,14 @@ isOneToOne: false
                   ]
                 },"tv_settings": {
                   Row: {
-                    "channel": string,"last_refusal_at": string | null,"link_created_at": string | null,"organization_id": string,"ranking_order": Database["public"]['Enums']["tv_order"],"show_amounts": boolean,"show_company": boolean,"show_ranking": boolean,"token_hash": string | null
+                    "attempts_channel": string,"channel": string,"last_refusal_at": string | null,"link_created_at": string | null,"organization_id": string,"ranking_order": Database["public"]['Enums']["tv_order"],"show_amounts": boolean,"show_company": boolean,"show_ranking": boolean,"token_hash": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "channel"?: string,"last_refusal_at"?: string | null,"link_created_at"?: string | null,"organization_id": string,"ranking_order"?: Database["public"]['Enums']["tv_order"],"show_amounts"?: boolean,"show_company"?: boolean,"show_ranking"?: boolean,"token_hash"?: string | null
+                    "attempts_channel"?: string,"channel"?: string,"last_refusal_at"?: string | null,"link_created_at"?: string | null,"organization_id": string,"ranking_order"?: Database["public"]['Enums']["tv_order"],"show_amounts"?: boolean,"show_company"?: boolean,"show_ranking"?: boolean,"token_hash"?: string | null
                   }
                   Update: {
-                    "channel"?: string,"last_refusal_at"?: string | null,"link_created_at"?: string | null,"organization_id"?: string,"ranking_order"?: Database["public"]['Enums']["tv_order"],"show_amounts"?: boolean,"show_company"?: boolean,"show_ranking"?: boolean,"token_hash"?: string | null
+                    "attempts_channel"?: string,"channel"?: string,"last_refusal_at"?: string | null,"link_created_at"?: string | null,"organization_id"?: string,"ranking_order"?: Database["public"]['Enums']["tv_order"],"show_amounts"?: boolean,"show_company"?: boolean,"show_ranking"?: boolean,"token_hash"?: string | null
                   }
                   Relationships: [
                     {
@@ -333,6 +353,11 @@ isOneToOne: false
 "add_calendar_date":
 { Args: { "day": string,"kind": Database["public"]['Enums']["calendar_date_kind"],"name": string,"organization_id": string,"repeats": boolean }; Returns: undefined
                            },
+"audit_entries":
+{ Args: { "actions"?: (string)[],"before"?: string,"done_by"?: string,"max_entries": number,"month"?: string,"organization_id": string }; Returns: {
+              "action": string,"author_kind": string,"author_name": string,"day": string,"id": string,"payload": Json,"seller_name": string,"time": string,"token_label": string
+            }[]
+                           },
 "cancel_return":
 { Args: { "organization_id": string,"return_id": string }; Returns: undefined
                            },
@@ -356,6 +381,9 @@ isOneToOne: false
                            },
 "dashboard":
 { Args: { "month"?: string,"organization_id": string }; Returns: Json
+                           },
+"dismiss_tv_attempts":
+{ Args: { "last_attempt": string,"organization_id": string }; Returns: undefined
                            },
 "end_tv_link":
 { Args: { "organization_id": string }; Returns: undefined
@@ -411,6 +439,11 @@ isOneToOne: false
                            },
 "tv":
 { Args: { "amounts": boolean,"organization_id": string,"ranking_order": Database["public"]['Enums']["tv_order"] }; Returns: Json
+                           },
+"tv_attempts":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "channel": string,"last_attempt": string,"last_day": string,"last_time": string,"organization_id": string,"organization_name": string,"recorded": number
+            }[]
                            },
 "tv_by_link":
 { Args: { "amounts"?: boolean,"token": string }; Returns: Json

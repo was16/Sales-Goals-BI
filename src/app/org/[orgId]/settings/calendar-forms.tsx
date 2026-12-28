@@ -5,17 +5,8 @@ import { FieldError, SelectField, SubmitButton, TextField } from "@/components/f
 import { Badge } from "@/components/ui/badge";
 import { formatDay } from "@/lib/day";
 import type { FormState } from "@/lib/form-state";
+import { WEEKDAYS } from "@/lib/weekdays";
 import { addDateAction, removeDateAction, setWorkWeekAction } from "@/server/calendar/actions";
-
-const WEEKDAYS = [
-  "Monday",
-  "Tuesday",
-  "Wednesday",
-  "Thursday",
-  "Friday",
-  "Saturday",
-  "Sunday",
-].map((label, index) => ({ label, value: index + 1 }));
 
 const KINDS = [
   { value: "day_off", label: "Day off" },

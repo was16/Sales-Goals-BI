@@ -36,5 +36,6 @@ export async function endTvLinkAction(_: FormState, formData: FormData): Promise
 
   await endTvLink(form.data);
   revalidatePath(`/org/${form.data.organizationId}/settings`);
+  revalidatePath(`/org/${form.data.organizationId}/audit`);
   return {};
 }

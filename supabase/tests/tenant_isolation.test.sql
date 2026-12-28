@@ -1,7 +1,7 @@
 -- A member of organization A must never read or write organization B.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(184);
+select plan(203);
 
 create function pg_temp.act_as(user_id uuid) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object('sub', user_id, 'role', 'authenticated')::text, true),
@@ -52,6 +52,11 @@ insert into public.calendar_dates (id, organization_id, day, name, kind, repeats
   ('b5000000-0000-0000-0000-000000000001', 'bbbbbbbb-0000-0000-0000-000000000000', '2099-12-31', 'Date B', 'day_off', false, '2020-01-01');
 -- A trigger gives the settings of the TV to both organizations. Only B has a link.
 update public.tv_settings set token_hash = private.hash_token('tv-b'), link_created_at = now() where organization_id = 'bbbbbbbb-0000-0000-0000-000000000000';
+-- An attempt in B, which its owner dismissed.
+insert into public.audit_log (id, organization_id, action, entity, entity_id, payload) values
+  ('eb000000-0000-0000-0000-000000000001', 'bbbbbbbb-0000-0000-0000-000000000000', 'tv.amounts_refused', 'tv_settings', 'bbbbbbbb-0000-0000-0000-000000000000', '{}');
+insert into public.attempt_dismissals (organization_id, member_id, dismissed_until)
+  select organization_id, id, '2020-01-01' from public.memberships where display_name = 'Owner B';
 
 select is_empty(
   $$ select c.relname from pg_class c
@@ -76,6 +81,9 @@ select results_eq('select organization_id from public.work_weeks', array['aaaaaa
 select results_eq('select name from public.calendar_dates', array['Date A'], 'A sees only its dates');
 select results_eq('select organization_id from public.tv_settings', array['aaaaaaaa-0000-0000-0000-000000000000'::uuid], 'A sees only its TV settings');
 select throws_ok('select id from public.goal_versions', '42501', null, 'nobody reads the versions of the goals');
+select throws_ok('select member_id from public.attempt_dismissals', '42501', null, 'nobody reads the dismissals');
+select results_eq('select organization_name, recorded from public.tv_attempts()', $$ values ('Org A', 0::bigint) $$, 'tv_attempts: A gets nothing about B');
+select results_eq($$ select action from public.audit_entries('aaaaaaaa-0000-0000-0000-000000000000', 10) $$, array['test.a'], 'audit_entries: A gets only its entries');
 
 select throws_ok($$ insert into public.organizations (name) values ('Direct') $$, '42501', null, 'organizations: no direct insert');
 select throws_ok($$ update public.organizations set name = 'Hacked' where id = 'bbbbbbbb-0000-0000-0000-000000000000' $$, '42501', null, 'organizations: cannot update B');
@@ -138,6 +146,11 @@ select throws_ok($$ select public.set_tv_settings('99999999-0000-0000-0000-00000
 select throws_ok($$ select public.create_tv_link('99999999-0000-0000-0000-000000000000', repeat('c', 64)) $$, '42501', 'Only owners and managers of this organization can do this', 'create_tv_link: refused for an unknown id');
 select throws_ok($$ select public.end_tv_link('99999999-0000-0000-0000-000000000000') $$, '42501', 'Only owners and managers of this organization can do this', 'end_tv_link: refused for an unknown id');
 select throws_ok($$ select public.tv('99999999-0000-0000-0000-000000000000', true, 'net') $$, '42501', 'You do not have permission to do this', 'tv: refused for an unknown id');
+select throws_ok($$ select public.dismiss_tv_attempts('bbbbbbbb-0000-0000-0000-000000000000', 'eb000000-0000-0000-0000-000000000001') $$, '42501', 'Only owners and managers of this organization can do this', 'dismiss_tv_attempts: refused for B');
+select throws_ok($$ select * from public.audit_entries('bbbbbbbb-0000-0000-0000-000000000000', 10) $$, '42501', 'Only owners and managers of this organization can do this', 'audit_entries: refused for B');
+select throws_ok($$ select public.dismiss_tv_attempts('99999999-0000-0000-0000-000000000000', 'eb000000-0000-0000-0000-000000000001') $$, '42501', 'Only owners and managers of this organization can do this', 'dismiss_tv_attempts: refused for an unknown id');
+select throws_ok($$ select * from public.audit_entries('99999999-0000-0000-0000-000000000000', 10) $$, '42501', 'Only owners and managers of this organization can do this', 'audit_entries: refused for an unknown id');
+select lives_ok($$ select public.dismiss_tv_attempts('aaaaaaaa-0000-0000-0000-000000000000', 'eb000000-0000-0000-0000-000000000001') $$, 'dismiss_tv_attempts: an attempt of B is not found in A');
 select throws_ok('select sale_count from public.organizations', '42501', null, 'nobody reads the number of sales');
 select throws_ok($$ select private.writable_sale('aaaaaaaa-0000-0000-0000-000000000000', 'a2000000-0000-0000-0000-000000000001') $$, '42501', null, 'internal functions are not callable');
 select throws_ok($$ select * from public.record_webhook_sale('token') $$, '42501', 'permission denied for function record_webhook_sale', 'signed-in users cannot call the webhook function');
@@ -151,6 +164,7 @@ select is((select count(*) from public.seller_permissions where seller_id = 'b10
 select results_eq($$ select label, revoked_at from public.webhook_tokens where organization_id = 'bbbbbbbb-0000-0000-0000-000000000000' $$, $$ values ('Token B', null::timestamptz) $$, 'webhook_tokens: B is unchanged');
 select results_eq($$ select w.weekdays::text, c.name, c.effective_until from public.work_weeks w join public.calendar_dates c using (organization_id) where organization_id = 'bbbbbbbb-0000-0000-0000-000000000000' $$, $$ values ('{1,2,3,4,5}', 'Date B', null::date) $$, 'calendar: B is unchanged');
 select results_eq($$ select show_ranking, show_company, show_amounts, token_hash from public.tv_settings where organization_id = 'bbbbbbbb-0000-0000-0000-000000000000' $$, $$ values (true, true, false, private.hash_token('tv-b')) $$, 'tv_settings: B is unchanged');
+select results_eq('select organization_id, dismissed_until from public.attempt_dismissals', $$ values ('bbbbbbbb-0000-0000-0000-000000000000'::uuid, '2020-01-01'::timestamptz) $$, 'attempt_dismissals: B is unchanged, and A has none');
 select throws_ok($$ insert into public.goal_versions (organization_id, period, seller_id, effective_from, target_amount) values ('aaaaaaaa-0000-0000-0000-000000000000', '2020-01-01', 'b1000000-0000-0000-0000-000000000002', '2020-01-01', 1) $$, '23503', null, 'a version of a goal cannot reference a seller of another organization');
 select throws_ok($$ insert into public.sales (organization_id, number, seller_id, amount, sold_on) values ('aaaaaaaa-0000-0000-0000-000000000000', 9, 'b1000000-0000-0000-0000-000000000002', 1, current_date) $$, '23503', null, 'a sale cannot reference a seller of another organization');
 select throws_ok($$ insert into public.sale_returns (organization_id, sale_id, amount, returned_on) values ('aaaaaaaa-0000-0000-0000-000000000000', 'b2000000-0000-0000-0000-000000000001', 1, current_date) $$, '23503', null, 'a return cannot reference a sale of another organization');
@@ -187,6 +201,9 @@ select throws_ok($$ delete from public.goal_versions $$, '42501', null, 'goal_ve
 select throws_ok($$ insert into public.tv_settings (organization_id) values ('aaaaaaaa-0000-0000-0000-000000000000') $$, '42501', null, 'tv_settings: no direct insert');
 select throws_ok($$ update public.tv_settings set show_amounts = true $$, '42501', null, 'tv_settings: no direct update');
 select throws_ok($$ delete from public.tv_settings $$, '42501', null, 'tv_settings: no direct delete');
+select throws_ok($$ insert into public.attempt_dismissals (organization_id, member_id, dismissed_until) values ('aaaaaaaa-0000-0000-0000-000000000000', 'a1000000-0000-0000-0000-000000000002', now()) $$, '42501', null, 'attempt_dismissals: no direct insert');
+select throws_ok($$ update public.attempt_dismissals set dismissed_until = now() $$, '42501', null, 'attempt_dismissals: no direct update');
+select throws_ok($$ delete from public.attempt_dismissals $$, '42501', null, 'attempt_dismissals: no direct delete');
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000002');
 select throws_ok($$ update public.memberships set role = 'owner' where user_id = 'a0000000-0000-0000-0000-000000000002' $$, '42501', null, 'seller cannot promote themselves');
 select throws_ok($$ insert into public.memberships (organization_id, user_id, role, display_name) values ('aaaaaaaa-0000-0000-0000-000000000000', 'c0000000-0000-0000-0000-000000000001', 'seller', 'Friend') $$, '42501', null, 'seller cannot add members');
@@ -194,6 +211,8 @@ select is_empty('select 1 from public.work_weeks', 'seller cannot read the worki
 select is_empty('select 1 from public.calendar_dates', 'seller cannot read the dates');
 select throws_ok('select id from public.goal_versions', '42501', null, 'seller cannot read the versions of the goals');
 select is_empty('select organization_id from public.tv_settings', 'seller cannot read the TV settings');
+select throws_ok('select member_id from public.attempt_dismissals', '42501', null, 'seller cannot read the dismissals');
+select is_empty('select * from public.tv_attempts()', 'seller gets no attempts');
 
 -- Signed in, but a member of nothing.
 select pg_temp.act_as('c0000000-0000-0000-0000-000000000001');
@@ -210,6 +229,7 @@ select is_empty('select code from public.seller_codes', 'outsider sees no seller
 select is_empty('select 1 from public.work_weeks', 'outsider sees no working days');
 select is_empty('select 1 from public.calendar_dates', 'outsider sees no dates');
 select is_empty('select organization_id from public.tv_settings', 'outsider sees no TV settings');
+select is_empty('select * from public.tv_attempts()', 'outsider gets no attempts');
 
 -- Not signed in.
 reset role;
@@ -229,6 +249,7 @@ select throws_ok('select weekdays from public.work_weeks', '42501', null, 'anon 
 select throws_ok('select id from public.calendar_dates', '42501', null, 'anon cannot read dates');
 select throws_ok('select id from public.goal_versions', '42501', null, 'anon cannot read the versions of the goals');
 select throws_ok('select organization_id from public.tv_settings', '42501', null, 'anon cannot read the TV settings');
+select throws_ok('select member_id from public.attempt_dismissals', '42501', null, 'anon cannot read the dismissals');
 select throws_ok($$ select public.create_organization('Anon Org', 'Anon', 'USD', 'UTC') $$, '42501', null, 'anon cannot create organizations');
 select throws_ok($$ select public.set_goal('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.open_month(), 1) $$, '42501', 'permission denied for function set_goal', 'anon cannot call set_goal');
 select throws_ok($$ select public.remove_goal('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.open_month()) $$, '42501', 'permission denied for function remove_goal', 'anon cannot call remove_goal');
@@ -255,6 +276,9 @@ select throws_ok($$ select public.set_tv_settings('aaaaaaaa-0000-0000-0000-00000
 select throws_ok($$ select public.create_tv_link('aaaaaaaa-0000-0000-0000-000000000000', repeat('c', 64)) $$, '42501', 'permission denied for function create_tv_link', 'anon cannot call create_tv_link');
 select throws_ok($$ select public.end_tv_link('aaaaaaaa-0000-0000-0000-000000000000') $$, '42501', 'permission denied for function end_tv_link', 'anon cannot call end_tv_link');
 select throws_ok($$ select public.tv('aaaaaaaa-0000-0000-0000-000000000000', false, 'net') $$, '42501', 'permission denied for function tv', 'anon cannot call tv');
+select throws_ok($$ select * from public.tv_attempts() $$, '42501', 'permission denied for function tv_attempts', 'anon cannot call tv_attempts');
+select throws_ok($$ select public.dismiss_tv_attempts('aaaaaaaa-0000-0000-0000-000000000000', 'eb000000-0000-0000-0000-000000000001') $$, '42501', 'permission denied for function dismiss_tv_attempts', 'anon cannot call dismiss_tv_attempts');
+select throws_ok($$ select * from public.audit_entries('aaaaaaaa-0000-0000-0000-000000000000', 10) $$, '42501', 'permission denied for function audit_entries', 'anon cannot call audit_entries');
 select is(public.tv_by_link('tv-a'), '{"status": "unknown"}'::jsonb, 'anon can call tv_by_link, which gives nothing without a link');
 select is(public.tv_by_link('tv-b') ->> 'organization', 'Org B', 'and only the organization of the link');
 

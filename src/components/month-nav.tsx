@@ -9,17 +9,22 @@ export function MonthNav({
   lastMonth,
   pageUrl,
   query = {},
+  showAllMonths = false,
 }: {
-  month: string;
+  /** Null for all months. */
+  month: string | null;
   currentMonth: string;
   /** There is no link past this month. */
   lastMonth?: string;
   pageUrl: string;
   /** Other parameters that the links keep. */
   query?: Record<string, string>;
+  /** Adds a link to all months, with the month "all". */
+  showAllMonths?: boolean;
 }) {
-  const previousMonth = shiftMonth(month, -1);
-  const nextMonth = lastMonth !== undefined && month >= lastMonth ? null : shiftMonth(month, 1);
+  const previousMonth = month && shiftMonth(month, -1);
+  const isLast = month === null || (lastMonth !== undefined && month >= lastMonth);
+  const nextMonth = isLast ? null : shiftMonth(month, 1);
   const link = (monthQuery: { month?: string }) => {
     const search = new URLSearchParams({ ...monthQuery, ...query }).toString();
     return search ? `${pageUrl}?${search}` : pageUrl;
@@ -27,7 +32,7 @@ export function MonthNav({
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <h1 className="text-xl font-medium">{formatMonth(month)}</h1>
+      <h1 className="text-xl font-medium">{month ? formatMonth(month) : "All months"}</h1>
       <nav aria-label="Months" className="flex flex-wrap gap-2">
         {previousMonth && (
           <Button asChild variant="outline" size="sm">
@@ -42,6 +47,11 @@ export function MonthNav({
         {nextMonth && (
           <Button asChild variant="outline" size="sm">
             <Link href={link({ month: nextMonth })}>Next month</Link>
+          </Button>
+        )}
+        {showAllMonths && month !== null && (
+          <Button asChild variant="outline" size="sm">
+            <Link href={link({ month: "all" })}>All months</Link>
           </Button>
         )}
       </nav>

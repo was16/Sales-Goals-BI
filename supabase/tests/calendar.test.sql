@@ -8,6 +8,11 @@ create function pg_temp.act_as(user_id uuid) returns void language sql as $$
          set_config('role', 'authenticated', true);
 $$;
 
+-- Who did an entry of the log. Members cannot read actor_id, so it is read as postgres.
+create function pg_temp.author(entry_id uuid) returns uuid language sql security definer as $$
+  select l.actor_id from public.audit_log l where l.id = entry_id;
+$$;
+
 -- Org A uses UTC, and now() does not change during the file.
 create function pg_temp.today() returns date language sql as $$
   select (now() at time zone 'UTC')::date;
@@ -138,17 +143,17 @@ select results_eq(
 -- The log --------------------------------------------------------------------
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000001');
 select results_eq(
-  $$ select actor_id, entity, entity_id, payload from public.audit_log where action = 'organization.work_week_changed' order by payload ->> 'old' $$,
+  $$ select pg_temp.author(id), entity, entity_id, payload from public.audit_log where action = 'organization.work_week_changed' order by payload ->> 'old' $$,
   $$ values
     ('a0000000-0000-0000-0000-000000000001'::uuid, 'organization', 'aaaaaaaa-0000-0000-0000-000000000000'::uuid, '{"old": [1, 2, 3, 4, 5], "new": [1, 6, 7]}'::jsonb),
     ('a0000000-0000-0000-0000-000000000002', 'organization', 'aaaaaaaa-0000-0000-0000-000000000000', '{"old": [1, 6, 7], "new": [2, 3]}') $$,
   'each change of the week is logged with its author and both values');
 select results_eq(
-  $$ select actor_id, payload from public.audit_log where action = 'calendar_date.added' and payload ->> 'name' = 'Stock count' $$,
+  $$ select pg_temp.author(id), payload from public.audit_log where action = 'calendar_date.added' and payload ->> 'name' = 'Stock count' $$,
   $$ values ('a0000000-0000-0000-0000-000000000002'::uuid, jsonb_build_object('day', pg_temp.today(), 'name', 'Stock count', 'kind', 'day_off', 'repeats', false)) $$,
   'so is each new date');
 select results_eq(
-  $$ select actor_id, entity_id, payload from public.audit_log where action = 'calendar_date.removed' order by payload ->> 'name' $$,
+  $$ select pg_temp.author(id), entity_id, payload from public.audit_log where action = 'calendar_date.removed' order by payload ->> 'name' $$,
   $$ values
     ('a0000000-0000-0000-0000-000000000002'::uuid, (select christmas from ids), '{"day": "2020-12-25", "name": "Christmas", "kind": "day_off", "repeats": true}'::jsonb),
     ('a0000000-0000-0000-0000-000000000001', (select extra_day from ids), jsonb_build_object('day', pg_temp.today() + 1, 'name', 'Extra day', 'kind', 'work_day', 'repeats', false)) $$,

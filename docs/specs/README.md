@@ -10,5 +10,5 @@ Index of all stories. Each one has its own folder, `docs/specs/<slug>/`, with th
 | S3b: Sales webhook | Done | 2026-12-27 | [Story](s3b-sales-webhook/story-s3b-sales-webhook.md) · [Spec](s3b-sales-webhook/spec-s3b-sales-webhook.md) |
 | S4a: Dashboard | Done | 2026-12-27 | [Story](s4a-dashboard/story-s4a-dashboard.md) · [Spec](s4a-dashboard/spec-s4a-dashboard.md) |
 | S4b: Working days and daily goal | Done | 2026-12-27 | [Story](s4b-working-days/story-s4b-working-days.md) · [Spec](s4b-working-days/spec-s4b-working-days.md) |
-| S5a: TV mode | Implemented, merge pending | 2026-12-28 | [Story](s5a-tv-mode/story-s5a-tv-mode.md) · [Spec](s5a-tv-mode/spec-s5a-tv-mode.md) |
-| S5b: Notice of blocked attempts and audit page | Planned, after S5a | 2026-12-28 | |
+| S5a: TV mode | Done | 2026-12-28 | [Story](s5a-tv-mode/story-s5a-tv-mode.md) · [Spec](s5a-tv-mode/spec-s5a-tv-mode.md) |
+| S5b: Notice of blocked attempts and audit page | Implemented, merge pending | 2026-12-28 | [Story](s5b-audit/story-s5b-audit.md) · [Spec](s5b-audit/spec-s5b-audit.md) |

@@ -1,11 +1,12 @@
 "use client";
 
 import { startTransition, useActionState, useId, useState } from "react";
-import { TV_ORDERS } from "@/app/tv/controls";
 import { CopyField } from "@/components/copy-field";
+import { EndTvLinkForm } from "@/components/end-tv-link-form";
 import { FieldError, FormMessage, SelectField, SubmitButton } from "@/components/form";
 import { formatDay } from "@/lib/day";
-import { createTvLinkAction, endTvLinkAction, saveTvSettingsAction } from "@/server/tv/actions";
+import { TV_ORDERS } from "@/lib/tv-orders";
+import { createTvLinkAction, saveTvSettingsAction } from "@/server/tv/actions";
 import type { TvOrder } from "@/server/tv/schema";
 
 const CHECKBOXES = [
@@ -95,7 +96,6 @@ export function TvLinkForms({
   createdOn: string | null;
 }) {
   const [created, create] = useActionState(createTvLinkAction, {});
-  const [ended, end] = useActionState(endTvLinkAction, {});
   const hasLink = createdOn !== null;
 
   return (
@@ -114,7 +114,7 @@ export function TvLinkForms({
           </p>
         </div>
       )}
-      <FormMessage>{created.message ?? ended.message}</FormMessage>
+      <FormMessage>{created.message}</FormMessage>
       <div className="flex flex-wrap gap-2">
         <form
           action={create}
@@ -128,20 +128,7 @@ export function TvLinkForms({
             {hasLink ? "Create a new link" : "Create link"}
           </SubmitButton>
         </form>
-        {hasLink && (
-          <form
-            action={end}
-            onSubmit={(event) => {
-              const question = "Turn off the link? It stops working on every TV.";
-              if (!window.confirm(question)) event.preventDefault();
-            }}
-          >
-            <input type="hidden" name="organizationId" value={organizationId} />
-            <SubmitButton variant="outline" aria-label="Turn off the TV link">
-              Turn off
-            </SubmitButton>
-          </form>
-        )}
+        {hasLink && <EndTvLinkForm organizationId={organizationId} />}
       </div>
     </div>
   );

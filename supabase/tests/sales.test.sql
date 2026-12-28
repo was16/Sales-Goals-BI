@@ -8,6 +8,11 @@ create function pg_temp.act_as(user_id uuid) returns void language sql as $$
          set_config('role', 'authenticated', true);
 $$;
 
+-- Who did an entry of the log. Members cannot read actor_id, so it is read as postgres.
+create function pg_temp.author(entry_id uuid) returns uuid language sql security definer as $$
+  select l.actor_id from public.audit_log l where l.id = entry_id;
+$$;
+
 -- Days and months relative to Org A's current ones, so that the tests pass on any date.
 create function pg_temp.day(days_ahead int) returns date language sql security definer as $$
   select private.day_at('America/Sao_Paulo', now()) + days_ahead;
@@ -170,7 +175,7 @@ select throws_ok($$ select public.cancel_return('aaaaaaaa-0000-0000-0000-0000000
 
 -- The audit log --------------------------------------------------------------
 select set_eq(
-  $$ select actor_id, entity, entity_id, payload from public.audit_log where action = 'sale.recorded' $$,
+  $$ select pg_temp.author(id), entity, entity_id, payload from public.audit_log where action = 'sale.recorded' $$,
   $$ values
     ('a0000000-0000-0000-0000-000000000003'::uuid, 'sale', pg_temp.sale(1), jsonb_build_object('number', 1, 'seller_id', 'a1000000-0000-0000-0000-000000000003', 'day', pg_temp.day(0), 'currency', 'BRL', 'amount', 100.50)),
     ('a0000000-0000-0000-0000-000000000003', 'sale', pg_temp.sale(2), jsonb_build_object('number', 2, 'seller_id', 'a1000000-0000-0000-0000-000000000003', 'day', pg_temp.day(0), 'currency', 'BRL', 'amount', 50)),
@@ -178,19 +183,19 @@ select set_eq(
     ('a0000000-0000-0000-0000-000000000001', 'sale', pg_temp.sale(4), jsonb_build_object('number', 4, 'seller_id', 'a1000000-0000-0000-0000-000000000003', 'day', pg_temp.day(0), 'currency', 'BRL', 'amount', 300)) $$,
   'each sale is logged with its author, number, seller, day, currency and amount');
 select set_eq(
-  $$ select actor_id, entity, entity_id, payload from public.audit_log where action = 'sale.canceled' $$,
+  $$ select pg_temp.author(id), entity, entity_id, payload from public.audit_log where action = 'sale.canceled' $$,
   $$ values
     ('a0000000-0000-0000-0000-000000000003'::uuid, 'sale', pg_temp.sale(2), jsonb_build_object('number', 2, 'seller_id', 'a1000000-0000-0000-0000-000000000003', 'day', pg_temp.day(0), 'currency', 'BRL', 'amount', 50)),
     ('a0000000-0000-0000-0000-000000000002', 'sale', pg_temp.sale(4), jsonb_build_object('number', 4, 'seller_id', 'a1000000-0000-0000-0000-000000000003', 'day', pg_temp.day(0), 'currency', 'BRL', 'amount', 300)) $$,
   'so is each cancellation');
 select set_eq(
-  $$ select actor_id, entity, payload from public.audit_log where action = 'return.recorded' $$,
+  $$ select pg_temp.author(id), entity, payload from public.audit_log where action = 'return.recorded' $$,
   $$ values
     ('a0000000-0000-0000-0000-000000000003'::uuid, 'sale_return', jsonb_build_object('sale_number', 1001, 'seller_id', 'a1000000-0000-0000-0000-000000000003', 'day', pg_temp.day(0), 'currency', 'BRL', 'amount', 200.25)),
     ('a0000000-0000-0000-0000-000000000003', 'sale_return', jsonb_build_object('sale_number', 1001, 'seller_id', 'a1000000-0000-0000-0000-000000000003', 'day', pg_temp.day(0), 'currency', 'BRL', 'amount', 299.75)) $$,
   'each return is logged with the number of its sale');
 select set_eq(
-  $$ select actor_id, entity, payload from public.audit_log where action = 'return.canceled' $$,
+  $$ select pg_temp.author(id), entity, payload from public.audit_log where action = 'return.canceled' $$,
   $$ values
     ('a0000000-0000-0000-0000-000000000002'::uuid, 'sale_return', jsonb_build_object('sale_number', 4, 'seller_id', 'a1000000-0000-0000-0000-000000000003', 'day', pg_temp.day(0), 'currency', 'BRL', 'amount', 10)),
     ('a0000000-0000-0000-0000-000000000003', 'sale_return', jsonb_build_object('sale_number', 1001, 'seller_id', 'a1000000-0000-0000-0000-000000000003', 'day', pg_temp.day(0), 'currency', 'BRL', 'amount', 299.75)) $$,

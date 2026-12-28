@@ -18,11 +18,13 @@ This is a portfolio project under active development. All companies, people and 
 - Working days chosen by the owner and the managers: the days of the week, days off (once or every year) and extra working days
 - A daily goal for each working day: what is left of the month, divided by the working days left, so a bad day makes the next goals higher. The dashboard also forecasts where the month ends at the current rate
 - TV mode for the sales room: a full-screen ranking and company progress that updates by itself and celebrates each goal as it is reached. It opens with a secret link, without an account
+- An audit page for owners and managers: who did what and when, with the values before and after, and filters by subject, month and person
+- A notice for owners and managers, on any page, when someone tries to see the amounts that the TV link hides
 - Permissions that decide what each seller can do and see, including each part of the dashboard, with a warning when one page shows what another permission hides
 - Currency (USD, BRL or EUR) and time zone per organization
 - Tenant isolation enforced by the database and covered by automated tests
 
-**Planned:** a page with the audit log, lead distribution.
+**Planned:** lead distribution.
 
 ## Tech stack
 
@@ -84,11 +86,17 @@ There are two ways to open it:
 - **With the secret link.** An owner or a manager creates it in Settings and opens it once on the TV. The link has no account behind it and only shows numbers. What appears is decided in Settings: the ranking, the company progress, the order, and whether amounts of money are shown. There is one link per organization, for any number of TVs. Creating a new one, or turning it off, ends the previous one on every TV.
 - **Signed in, from the dashboard.** Each member sees the parts that their permissions allow, and chooses the order and the amounts for themselves.
 
-Amounts start off. While they are off, the database does not send them to the link, only percentages, so they are not in the page or in its data either. If someone with the link asks for them anyway, the request is refused and recorded in `audit_log`.
+Amounts start off. While they are off, the database does not send them to the link, only percentages, so they are not in the page or in its data either. If someone with the link asks for them anyway, the request is refused and recorded in `audit_log`. Every owner and manager gets a notice, on any page of the app, which stays until they dismiss it. It leads to the audit page, where they can turn the link off.
 
-When a sale, a goal, the calendar or the settings change, the database announces it on a Supabase Realtime channel. The announcement has no data: it only tells the open screens to ask the server for the numbers again. They also ask once a minute, so a lost announcement only causes a delay.
+When a sale, a goal, the calendar or the settings change, the database announces it on a Supabase Realtime channel. The announcement has no data: it only tells the open screens to ask the server for the numbers again. They also ask once a minute, so a lost announcement only causes a delay. The notices of attempts work in the same way, on another channel that only owners and managers receive.
 
-In a hosted Supabase project, Realtime must allow public channels ("Allow public access" in the Realtime settings). Without them TV mode still works, but only updates once a minute.
+In a hosted Supabase project, Realtime must allow public channels ("Allow public access" in the Realtime settings). Without them TV mode and the notices still work, but only update once a minute.
+
+## Audit
+
+Owners and managers have an Audit page with everything that `audit_log` records: sales and returns, goals, permissions, settings, webhook tokens and the TV link, including the attempts to see hidden amounts. Invitations, new members and signing in are not recorded.
+
+Nobody can change or delete an entry, on the page or through the API. The database gives the name of the author and not the id, and someone who is not a member of the organization stays anonymous.
 
 ## Sales webhook
 

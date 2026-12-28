@@ -8,6 +8,11 @@ create function pg_temp.act_as(user_id uuid) returns void language sql as $$
          set_config('role', 'authenticated', true);
 $$;
 
+-- Who did an entry of the log. Members cannot read actor_id, so it is read as postgres.
+create function pg_temp.author(entry_id uuid) returns uuid language sql security definer as $$
+  select l.actor_id from public.audit_log l where l.id = entry_id;
+$$;
+
 -- First day of a month relative to Org A's current one, so that the tests pass on any date.
 create function pg_temp.month(months_ahead int) returns date language sql security definer as $$
   select (private.month_at('America/Sao_Paulo', now()) + make_interval(months => months_ahead))::date;
@@ -48,7 +53,7 @@ select set_eq(
   'all four goals exist');
 
 select set_eq(
-  $$ select actor_id, entity, payload from public.audit_log where action = 'goal.created' $$,
+  $$ select pg_temp.author(id), entity, payload from public.audit_log where action = 'goal.created' $$,
   $$ values
     ('a0000000-0000-0000-0000-000000000001'::uuid, 'goal', jsonb_build_object('period', pg_temp.month(0), 'seller_id', null, 'currency', 'BRL', 'old_amount', null, 'new_amount', 100000)),
     ('a0000000-0000-0000-0000-000000000001', 'goal', jsonb_build_object('period', pg_temp.month(0), 'seller_id', 'a1000000-0000-0000-0000-000000000003', 'currency', 'BRL', 'old_amount', null, 'new_amount', 40000.50)),
@@ -66,7 +71,7 @@ select results_eq(
   $$ select target_amount from public.goals where period = pg_temp.month(0) and seller_id = 'a1000000-0000-0000-0000-000000000003' $$,
   array[45000.00], 'setting a goal again replaces its amount');
 select results_eq(
-  $$ select actor_id, payload from public.audit_log where action = 'goal.updated' $$,
+  $$ select pg_temp.author(id), payload from public.audit_log where action = 'goal.updated' $$,
   $$ values ('a0000000-0000-0000-0000-000000000002'::uuid, jsonb_build_object('period', pg_temp.month(0), 'seller_id', 'a1000000-0000-0000-0000-000000000003', 'currency', 'BRL', 'old_amount', 40000.50, 'new_amount', 45000)) $$,
   'the change is logged once with both amounts');
 select lives_ok($$ select public.set_goal('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.month(0), 45000.00, 'a1000000-0000-0000-0000-000000000003') $$, 'the same amount is accepted');
@@ -77,7 +82,7 @@ select pg_temp.act_as('a0000000-0000-0000-0000-000000000001');
 select lives_ok($$ select public.remove_goal('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.month(1)) $$, 'owner removes the company goal');
 select is_empty($$ select id from public.goals where period = pg_temp.month(1) $$, 'both goals are gone');
 select set_eq(
-  $$ select actor_id, payload from public.audit_log where action = 'goal.removed' $$,
+  $$ select pg_temp.author(id), payload from public.audit_log where action = 'goal.removed' $$,
   $$ values
     ('a0000000-0000-0000-0000-000000000002'::uuid, jsonb_build_object('period', pg_temp.month(1), 'seller_id', 'a1000000-0000-0000-0000-000000000003', 'currency', 'BRL', 'old_amount', 50000.00, 'new_amount', null)),
     ('a0000000-0000-0000-0000-000000000001', jsonb_build_object('period', pg_temp.month(1), 'seller_id', null, 'currency', 'BRL', 'old_amount', 110000.00, 'new_amount', null)) $$,

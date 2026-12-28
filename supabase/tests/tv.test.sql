@@ -7,6 +7,11 @@ create function pg_temp.act_as(user_id uuid) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object('sub', user_id, 'role', 'authenticated')::text, true),
          set_config('role', 'authenticated', true);
 $$;
+
+-- Who did an entry of the log. Members cannot read actor_id, so it is read as postgres.
+create function pg_temp.author(entry_id uuid) returns uuid language sql security definer as $$
+  select l.actor_id from public.audit_log l where l.id = entry_id;
+$$;
 create function pg_temp.act_as_anon() returns void language sql as $$
   select set_config('request.jwt.claims', '{"role":"anon"}', true), set_config('role', 'anon', true);
 $$;
@@ -235,7 +240,7 @@ select throws_ok($$ select pg_temp.save(true, true, null, 'sales') $$, '23502', 
 select throws_ok($$ select pg_temp.save(true, true, true, null) $$, '23502', null, 'refused: no order');
 select results_eq('select show_ranking, show_company, show_amounts, ranking_order::text from public.tv_settings', $$ values (false, true, true, 'sales') $$, 'and nothing changes');
 select results_eq(
-  $$ select actor_id, action, entity, entity_id, payload from public.audit_log order by payload #>> '{new,ranking_order}' $$,
+  $$ select pg_temp.author(id), action, entity, entity_id, payload from public.audit_log order by payload #>> '{new,ranking_order}' $$,
   $$ values
     ('a0000000-0000-0000-0000-000000000001'::uuid, 'tv.settings_changed', 'tv_settings', 'aaaaaaaa-0000-0000-0000-000000000000'::uuid,
       '{"old": {"show_ranking": true, "show_company": true, "show_amounts": false, "ranking_order": "goal"},
@@ -287,7 +292,7 @@ select results_eq('select link_created_at from public.tv_settings', array[null::
 select isnt((pg_temp.settings()).channel, (select channel from channels where name = 'third'), 'and the channel changes');
 select is(pg_temp.status('token-2'), 'unknown', 'an ended link does not work');
 select results_eq(
-  $$ select actor_id, action, entity_id, payload from public.audit_log where action like 'tv.link%' order by action, payload ->> 'replaced' $$,
+  $$ select pg_temp.author(id), action, entity_id, payload from public.audit_log where action like 'tv.link%' order by action, payload ->> 'replaced' $$,
   $$ values
     ('a0000000-0000-0000-0000-000000000002'::uuid, 'tv.link_created', 'aaaaaaaa-0000-0000-0000-000000000000'::uuid, '{"replaced": false}'::jsonb),
     ('a0000000-0000-0000-0000-000000000001', 'tv.link_created', 'aaaaaaaa-0000-0000-0000-000000000000', '{"replaced": true}'),

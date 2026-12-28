@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
+import { AttemptNotices } from "@/components/attempt-notices";
 import { env } from "@/server/env";
 import { viewSchema } from "@/server/tv/schema";
 import { getTv } from "@/server/tv/service";
@@ -14,16 +16,21 @@ export default async function MemberTvPage({ params, searchParams }: PageProps<"
   const query = new URLSearchParams({ order: view.order, ...(view.amounts && { amounts: "1" }) });
 
   return (
-    <TvScreen
-      // Another view starts again, so it celebrates nothing.
-      key={query.toString()}
-      first={{ status: "ok", data }}
-      dataUrl={`/tv/${orgId}/data?${query}`}
-      supabase={{
-        url: env().NEXT_PUBLIC_SUPABASE_URL,
-        key: env().NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
-      }}
-      member={{ organizationId: orgId, view }}
-    />
+    <>
+      <TvScreen
+        // Another view starts again, so it celebrates nothing.
+        key={query.toString()}
+        first={{ status: "ok", data }}
+        dataUrl={`/tv/${orgId}/data?${query}`}
+        supabase={{
+          url: env().NEXT_PUBLIC_SUPABASE_URL,
+          key: env().NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+        }}
+        member={{ organizationId: orgId, view }}
+      />
+      <Suspense>
+        <AttemptNotices isTv />
+      </Suspense>
+    </>
   );
 }
