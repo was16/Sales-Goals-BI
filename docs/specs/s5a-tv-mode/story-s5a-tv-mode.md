@@ -1,6 +1,6 @@
 # Story — TV mode (S5a)
 
-> **Status:** Implemented (2026-12-28), pending the user's test and the merge. Validation: approved in round 2. The agent ran the manual test in Chrome. Rev. 4. Story analysis: GO in round 3, 9/10; rev. 4 applies its three LOW findings. [Spec](spec-s5a-tv-mode.md) approved in round 3, score 4.6
+> **Status:** Done (implemented, tested and merged by the user, 2026-12-28). Validation: approved in round 2. The agent ran the manual test in Chrome. Rev. 4. Story analysis: GO in round 3, 9/10; rev. 4 applies its three LOW findings. [Spec](spec-s5a-tv-mode.md) approved in round 3, score 4.6
 > **Branch:** `feat/s5-tv-mode` (created by the agent at the user's request, from `main` at `c00b2ff`)
 > **Original request:** "pode recriar e iniciar a s5, a identidade visual é o designer q vou rever, ele so vem depois do produto pronto funcional, ai venho com os retoques, vc pode criar a nova branch qnd for iniciar a s5". Brief, `docs/PROJECT_BRIEF.md` §6: "**S5 — TV mode** (after MVP) - Full-screen leaderboard that updates in real time (Supabase Realtime) and highlights when a seller hits the goal."
 > **Working rule:** the agent applies migrations to the local Supabase only; remote databases are the user's job; no commit without an explicit request.
