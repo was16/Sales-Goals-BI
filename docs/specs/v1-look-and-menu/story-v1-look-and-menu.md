@@ -1,6 +1,6 @@
 # Story — Themes, side menu and sign-in (V1)
 
-> **Status:** Implemented (2026-12-31), tested by the user, merge pending. [Validation](validacao-v1-look-and-menu.md): APPROVED in round 1. Analysis: GO in round 2, 10/10. [Spec](spec-v1-look-and-menu.md) approved in round 2, score 4.8.
+> **Status:** Done (merged 2026-12-31, pull request #9). [Validation](validacao-v1-look-and-menu.md): APPROVED in round 1. Analysis: GO in round 2, 10/10. [Spec](spec-v1-look-and-menu.md) approved in round 2, score 4.8.
 > **Branch:** `feat/v1-look-and-menu`
 > **Original request:** "nessa pasta dexei duas pastas para identidade visual, tema escuro e claro, com tons de verde, so seguir as intrucoes [...] coisas que devem ser resolvidas 1. loguin (tela branca chapada com form no meio)". About the prototype: "Login inverte imagem com o form", "Menu - aprovado". About the split in 5 pull requests, of which this is the first ("Temas, menu e login"): "a divisao das pr esta aceita".
 > **Working rule:** the agent applies migrations to the local Supabase only; remote databases are the user's job; no commit without an explicit request.
