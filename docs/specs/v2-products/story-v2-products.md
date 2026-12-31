@@ -1,6 +1,6 @@
 # Story — Products and new sale (V2)
 
-> **Status:** Implemented (2026-12-31), tested by the user, pull request pending. [Validation](validacao-v2-products.md): APPROVED in round 3. Rev. 4: the user tested it and asked for sales without quantities. Rev. 3, analysis: GO in round 2, 10/10. [Spec](spec-v2-products.md) approved in round 2, score 4.8
+> **Status:** Done (merged 2026-12-31, pull request #10). [Validation](validacao-v2-products.md): APPROVED in round 3. Rev. 4: the user tested it and asked for sales without quantities. Rev. 3, analysis: GO in round 2, 10/10. [Spec](spec-v2-products.md) approved in round 2, score 4.8
 > **Branch:** `feat/v2-products` (created on the user's request, from `main` at `0cdf930`)
 > **Original request:** "fiz o merge, pode iniciar-demanda V2 na branch nova". From the review of the prototype: "sales - muito bom, … produto/serviço … qual seu produto/serviço é mais vendido" and "pode ter mais de um produto na venda, exigir no webhook tbm se n qm faz td no webhook n tem dado de produtos vendidos". From the brief, V2: "Owner/manager keeps a list of products and services in Settings, with a name and a price, without stock. A sale has one or more products. Their prices fill in but can change. A seller records only for themselves; owners and managers choose the seller. The webhook also requires the products."
 > **Working rule:** the agent applies migrations to the local Supabase only; remote databases are the user's job; no commit without an explicit request.
