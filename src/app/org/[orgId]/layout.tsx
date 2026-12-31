@@ -23,7 +23,10 @@ export default async function OrganizationLayout({ children, params }: LayoutPro
       </aside>
       <MenuBar {...menu} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <main className="mx-auto grid w-full max-w-4xl gap-6 p-4 lg:p-8">{children}</main>
+        {/* A page asks for more room with the attribute data-wide. */}
+        <main className="mx-auto grid w-full max-w-4xl gap-6 p-4 has-data-wide:max-w-[90rem] lg:p-8 xl:has-data-wide:gap-4 xl:has-data-wide:p-5">
+          {children}
+        </main>
         <Suspense>
           <AttemptNotices />
         </Suspense>

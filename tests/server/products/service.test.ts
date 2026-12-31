@@ -7,8 +7,8 @@ import { requireManager, requirePermission } from "@/server/organizations/servic
 import {
   archiveProduct,
   createProduct,
+  getProductChoices,
   getProducts,
-  getSellableProducts,
   productError,
   updateProduct,
 } from "@/server/products/service";
@@ -70,12 +70,18 @@ describe("getProducts", () => {
   });
 });
 
-describe("getSellableProducts", () => {
-  it("asks only for the active products, by name", async () => {
-    rows = [{ id: "1", name: "Installation", price: 420 }];
-    expect(await getSellableProducts(organizationId)).toEqual(rows);
+describe("getProductChoices", () => {
+  it("has every product by name, and tells which ones are archived", async () => {
+    rows = [
+      { id: "1", name: "Delivery", price: 45, archived_at: "2026-12-01" },
+      { id: "2", name: "Installation", price: 420, archived_at: null },
+    ];
+    expect(await getProductChoices(organizationId)).toEqual([
+      { id: "1", name: "Delivery", price: 45, archived: true },
+      { id: "2", name: "Installation", price: 420, archived: false },
+    ]);
     expect(requirePermission).toHaveBeenCalledWith(organizationId, "record_sales");
-    expect(filters).toContainEqual(["is", "archived_at", null]);
+    expect(filters).toContainEqual(["eq", "organization_id", organizationId]);
     expect(filters).toContainEqual(["order", "name"]);
   });
 });
@@ -105,7 +111,7 @@ describe("writes", () => {
 
 it.each([
   ["getProducts", requireManager, () => getProducts(organizationId)],
-  ["getSellableProducts", requirePermission, () => getSellableProducts(organizationId)],
+  ["getProductChoices", requirePermission, () => getProductChoices(organizationId)],
   ["createProduct", requireManager, () => createProduct(values)],
   ["updateProduct", requireManager, () => updateProduct({ ...values, productId })],
   ["archiveProduct", requireManager, () => archiveProduct({ organizationId, productId, archived: true })],

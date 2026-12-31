@@ -14,6 +14,7 @@ const sale = {
   source: "manual" as const,
   external_id: null,
   memberships: { display_name: "Ana" },
+  sale_items: [] as { name: string }[],
   sale_returns: [] as { amount: number; canceled_at: string | null }[],
 };
 const saleReturn = {
@@ -22,6 +23,7 @@ const saleReturn = {
   amount: 30,
   canceled_at: null as string | null,
   sales: { number: 1042, memberships: { display_name: "Ana" } },
+  sale_return_items: [] as { sale_items: { name: string; position: number } }[],
 };
 
 describe("toSale", () => {
@@ -34,6 +36,8 @@ describe("toSale", () => {
       returned: 0,
       left: 100,
       canceled: false,
+      situation: "active",
+      products: [],
       source: "manual",
       externalId: null,
       canCancel: false,
@@ -48,6 +52,21 @@ describe("toSale", () => {
       externalId: "ORDER-1042",
       canReturn: true,
     });
+  });
+
+  it("has the products in the order of the sale", () => {
+    const sale_items = [{ name: "Plan" }, { name: "Delivery" }];
+    expect(toSale({ ...sale, sale_items }, TODAY, []).products).toEqual(["Plan", "Delivery"]);
+  });
+
+  it.each([
+    ["active", null, []],
+    ["active", null, [{ amount: 100, canceled_at: CANCELED }]],
+    ["partly_returned", null, [{ amount: 99.99, canceled_at: null }]],
+    ["returned", null, [{ amount: 60, canceled_at: null }, { amount: 40, canceled_at: null }]],
+    ["canceled", CANCELED, []],
+  ])("is %s when canceled at %j with the returns %j", (situation, canceled_at, sale_returns) => {
+    expect(toSale({ ...sale, canceled_at, sale_returns }, TODAY, [])).toMatchObject({ situation });
   });
 
   it("adds returns in exact cents", () => {
@@ -110,8 +129,20 @@ describe("toReturn", () => {
       sellerName: "Ana",
       amount: 30,
       canceled: false,
+      products: [],
       canCancel: true,
     });
+  });
+
+  it("has what came back, in the order of the sale", () => {
+    const sale_return_items = [
+      { sale_items: { name: "Delivery", position: 3 } },
+      { sale_items: { name: "Plan", position: 1 } },
+    ];
+    expect(toReturn({ ...saleReturn, sale_return_items }, TODAY, []).products).toEqual([
+      "Plan",
+      "Delivery",
+    ]);
   });
 
   it("can only be canceled on its day, once, and with the permission", () => {

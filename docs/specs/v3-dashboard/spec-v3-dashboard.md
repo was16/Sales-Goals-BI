@@ -1,7 +1,7 @@
 # Spec — Dashboard, list of sales and TV mode (V3)
 
 > **Story:** [story-v3-dashboard.md](story-v3-dashboard.md) (approved by analysis, rev. 3)
-> **Status:** APPROVED (rev. 3, score 4.4, 2026-12-31). Approved in round 2; rev. 3 only settles its LOW findings
+> **Status:** IMPLEMENTED (2026-12-31). APPROVED (rev. 3, score 4.4, 2026-12-31). Approved in round 2; rev. 3 only settles its LOW findings
 > **Branch:** `feat/v3-dashboard`
 > **Complexity:** COMPLEX. 2 migrations, no new table, 1 new permission, 3 screens, 1 new route (the dialog of a sale). No new dependency.
 

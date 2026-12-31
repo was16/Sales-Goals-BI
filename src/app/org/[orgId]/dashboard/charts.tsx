@@ -39,11 +39,15 @@ const X_AXIS = {
 const Y_AXIS = { tick: TICK, tickLine: false, axisLine: false, width: "auto" } as const;
 const MARGIN = { top: 8, right: 8, bottom: 0, left: 0 };
 
-/** Fixed height, so that the page does not move when the chart loads. */
+/** On wide screens, what the card has left. Its content is absolute, so that it does not make the card grow. */
+export const CHART_HEIGHT = "relative h-64 xl:h-auto xl:min-h-40 xl:flex-1";
+
 function ChartFrame({ children }: { children: ReactNode }) {
   return (
-    <div className="h-64 text-xs [&_svg]:rounded-md [&_svg]:outline-none [&_svg:focus-visible]:ring-3 [&_svg:focus-visible]:ring-ring">
-      <ResponsiveContainer>{children}</ResponsiveContainer>
+    <div className={CHART_HEIGHT}>
+      <div className="absolute inset-0 text-xs [&_svg]:rounded-md [&_svg]:outline-none [&_svg:focus-visible]:ring-3 [&_svg:focus-visible]:ring-ring">
+        <ResponsiveContainer>{children}</ResponsiveContainer>
+      </div>
     </div>
   );
 }
@@ -95,19 +99,19 @@ export function DailyChart({ days, currency }: ChartProps) {
   }
 
   return (
-    <div className="grid gap-3">
-      {hasGoal && (
-        <ul className="flex flex-wrap gap-x-4 gap-y-1">
-          <li className="flex items-center gap-2">
-            <BarSample />
-            Net amount
-          </li>
+    <div className="flex flex-1 flex-col gap-2">
+      <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+        <li className="flex items-center gap-2">
+          <BarSample />
+          Net amount: sold − returned
+        </li>
+        {hasGoal && (
           <li className="flex items-center gap-2">
             <LineSample line={GOAL_MARK} />
             Daily goal
           </li>
-        </ul>
-      )}
+        )}
+      </ul>
       <ChartFrame>
         <ComposedChart data={days} margin={MARGIN} title="Sales per day, net amount">
           <CartesianGrid vertical={false} stroke="var(--border)" />
@@ -180,8 +184,8 @@ export function AccumulatedChart({ days, currency }: ChartProps) {
   const hasGoal = days.some(({ pace }) => pace !== null);
 
   return (
-    <div className="grid gap-3">
-      <ul className="flex flex-wrap gap-x-4 gap-y-1">
+    <div className="flex flex-1 flex-col gap-2">
+      <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
         <li className="flex items-center gap-2">
           <LineSample line={ACCUMULATED_LINE} />
           Accumulated

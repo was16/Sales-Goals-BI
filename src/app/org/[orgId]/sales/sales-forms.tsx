@@ -1,10 +1,11 @@
 "use client";
 
-import { useActionState, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { FieldError, FormMessage, SelectField, SubmitButton, TextField } from "@/components/form";
 import { Button } from "@/components/ui/button";
-import type { FormState } from "@/lib/form-state";
+import type { FindSaleState, FormState, RecordSaleState } from "@/lib/form-state";
 import { formatMoney, toCents, type Currency } from "@/lib/money";
 import { lineErrors, typedCents } from "@/lib/sale-lines";
 import { submitWith } from "@/lib/submit-with";
@@ -25,6 +26,9 @@ export function RecordSaleForm({
   sellerName,
   products,
   currency,
+  onPendingChange,
+  onRecorded,
+  onCancel,
 }: {
   organizationId: string;
   /** Null for sellers, who always record for themselves. */
@@ -33,34 +37,43 @@ export function RecordSaleForm({
   sellerName: string;
   products: Product[];
   currency: Currency;
+  /** Called with true while the sale is being sent. */
+  onPendingChange: (pending: boolean) => void;
+  onRecorded: (number: number) => void;
+  onCancel: () => void;
 }) {
-  // Counts the recorded sales, so that the fields start again, empty, after each one.
-  const [recordedCount, setRecordedCount] = useState(0);
-  const [state, action, pending] = useActionState(async (previous: FormState, formData: FormData) => {
-    const result = await recordSaleAction(previous, formData);
-    if (result.success) setRecordedCount((count) => count + 1);
-    return result;
-  }, {});
+  const [state, action, pending] = useActionState(
+    async (previous: RecordSaleState, formData: FormData) => {
+      const result = await recordSaleAction(previous, formData);
+      if (result.number !== undefined) onRecorded(result.number);
+      return result;
+    },
+    {},
+  );
+
+  useEffect(() => {
+    onPendingChange(pending);
+    // Also when the form leaves the screen.
+    return () => onPendingChange(false);
+  }, [pending, onPendingChange]);
 
   return (
     <form onSubmit={submitWith(action)} className="grid gap-4">
       <input type="hidden" name="organizationId" value={organizationId} />
       <FormMessage>{state.message}</FormMessage>
-      {/* Always present, so that screen readers notice when its text changes. */}
-      <p role="status" className="font-medium empty:hidden">
-        {state.success}
-      </p>
       <SaleFields
-        key={recordedCount}
         state={state}
         sellers={sellers}
         sellerName={sellerName}
         products={products}
         currency={currency}
       />
-      <SubmitButton className="justify-self-start" disabled={pending}>
-        Record sale
-      </SubmitButton>
+      <div className="flex flex-wrap gap-2">
+        <SubmitButton disabled={pending}>Record sale</SubmitButton>
+        <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
     </form>
   );
 }
@@ -231,10 +244,17 @@ function LineFields({
 }
 
 export function FindSaleForm({ organizationId }: { organizationId: string }) {
-  const [state, action] = useActionState(findSaleAction, {});
+  const router = useRouter();
+  const [state, action] = useActionState(async (previous: FindSaleState, formData: FormData) => {
+    const result = await findSaleAction(previous, formData);
+    if (result.number !== undefined) {
+      router.push(`/org/${organizationId}/sales/${result.number}`, { scroll: false });
+    }
+    return result;
+  }, {});
 
   return (
-    <form action={action} className="flex items-start gap-2 sm:max-w-sm">
+    <form action={action} className="flex items-start gap-2">
       <input type="hidden" name="organizationId" value={organizationId} />
       <div className="min-w-0 flex-1">
         <TextField
@@ -247,7 +267,7 @@ export function FindSaleForm({ organizationId }: { organizationId: string }) {
         />
       </div>
       <SubmitButton variant="outline" className="mt-5.5">
-        Find
+        Open
       </SubmitButton>
     </form>
   );

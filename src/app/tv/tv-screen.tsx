@@ -123,7 +123,7 @@ function Numbers({
         </div>
       </header>
       <div
-        className={`grid gap-[1em] lg:min-h-0 lg:flex-1 lg:grid-rows-[minmax(0,1fr)] ${hasBoth ? "lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]" : ""}`}
+        className={`grid gap-[1em] lg:min-h-0 lg:flex-1 lg:grid-rows-[minmax(0,1fr)] ${hasBoth ? "lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]" : ""}`}
       >
         {tv.company && <Company numbers={tv.company} tv={tv} />}
         {tv.ranking && <Ranking sellers={tv.ranking} tv={tv} />}

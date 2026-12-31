@@ -15,6 +15,7 @@ import { usePathname } from "next/navigation";
 import { Brand } from "@/components/brand";
 import { SignOutButton } from "@/components/sign-out-button";
 import { ThemeControl } from "@/components/theme";
+import { initials } from "@/lib/initials";
 import { isInSection } from "@/lib/paths";
 import { cn } from "@/lib/utils";
 import type { MenuLink } from "@/server/organizations/menu";
@@ -40,12 +41,6 @@ const ICONS: Record<MenuLink["section"], LucideIcon> = {
 };
 
 const ROLES = { owner: "Owner", manager: "Manager", seller: "Seller" };
-
-/** The first letters of the first and of the last name. */
-function initials(name: string) {
-  const words = name.trim().split(/\s+/);
-  return [words[0], ...words.slice(1).slice(-1)].map((word) => [...word][0]).join("").toUpperCase();
-}
 
 export function Menu({
   organization,

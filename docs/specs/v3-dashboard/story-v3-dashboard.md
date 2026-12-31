@@ -1,6 +1,6 @@
 # Story — Dashboard, list of sales and TV mode (V3)
 
-> **Status:** Ready for user review (rev. 3, 2026-12-31). Analysis: GO in round 2, 10/10. [Spec](spec-v3-dashboard.md) approved in round 2, score 4.4
+> **Status:** Implemented and tested by the user (2026-12-31), rev. 3. [Validation](validacao-v3-dashboard.md): APPROVED in round 1. Analysis: GO in round 2, 10/10. [Spec](spec-v3-dashboard.md) approved in round 2, score 4.4
 > **Branch (proposed):** `feat/v3-dashboard`
 > **Original request:** "dashboard (uma tela com barra de rolagem com dados jogados sem organizacao)"; "Sales (uma tela dificil de definir, podendo ser uma tela onde lista as vendas e o lacanemnto sendo feito por um botao nova veda onde abre o modal para lancamento)". About the prototype: "Dashboard - bem melhor mas acho que da pra ficar melhor"; "sales - muito bom, a nova venda da pra melhorar [...]"; "dar um dado importante, qual seu produto/serviço é mais vendido"; "Goals é uma informacao que deveria estar no dash". After testing V2: "o produto mais vendido vem da quantidade de vendas qu e esse produto esta". Brief, V3: "The dashboard shows the goals of the sellers and the best-selling products. TV mode gets a new layout. Recording a sale happens in a dialog. The page Goals keeps its link until V4, because goals are still set there."
 > **Working rule:** the agent applies migrations to the local Supabase only; remote databases are the user's job; no commit without an explicit request.
@@ -121,18 +121,30 @@ The look comes from the prototype that the user reviewed. It stays outside the r
 
 ## 5. Tasks
 
-- [ ] Migrations: the new value of `seller_permission` in its own file; then the default permissions, the sellers who already exist, `public.dashboard` with the products and the sales returned in full, and `private.tv_numbers` with the field of D12a. The rollback is in the spec. Applied locally by the agent, remotely by the user
-- [ ] `npm run db:types`. The seed does not change: a trigger gives the default permissions
-- [ ] `src/lib/permissions.ts` and what lists permissions
-- [ ] `src/server/dashboard/` and `src/app/org/[orgId]/dashboard/`
-- [ ] `src/server/sales/`, `src/app/org/[orgId]/sales/`, with the dialogs
-- [ ] `src/app/tv/`
-- [ ] `src/components/month-nav.tsx` and the width of the layout
-- [ ] Tests: Vitest, pgTAP and parity
-- [ ] Documentation: `README.md`, `docs/PROJECT_BRIEF.md`
-- [ ] Manual test (spec §5)
+- [x] Migrations: the new value of `seller_permission` in its own file; then the default permissions, the sellers who already exist, `public.dashboard` with the products and the sales returned in full, and `private.tv_numbers` with the field of D12a. The rollback is in the spec. Applied locally by the agent, remotely by the user
+- [x] `npm run db:types`. The seed does not change: a trigger gives the default permissions
+- [x] `src/lib/permissions.ts` and what lists permissions
+- [x] `src/server/dashboard/` and `src/app/org/[orgId]/dashboard/`
+- [x] `src/server/sales/`, `src/app/org/[orgId]/sales/`, with the dialogs
+- [x] `src/app/tv/`
+- [x] `src/components/month-nav.tsx` and the width of the layout
+- [x] Tests: Vitest, pgTAP and parity
+- [x] Documentation: `README.md`, `docs/PROJECT_BRIEF.md`
+- [x] Manual test (spec §5)
 
-**File List:** *(filled in during implementation)*
+**File List:** (all in Git, no file outside it)
+
+- **New, database:** `supabase/migrations/20270103120000_top_products_permission.sql`, `supabase/migrations/20270103120100_top_products.sql`
+- **New, shared:** `src/components/progress-bar.tsx`, `src/components/segmented.tsx`, `src/lib/count.ts`, `src/lib/initials.ts`, `src/lib/podium.ts`
+- **New, dashboard (`src/app/org/[orgId]/dashboard/`):** `chart-card.tsx`, `month-strip.tsx`, `seller-details.tsx`, `team-goals.tsx`, `top-products.tsx`
+- **New, sales (`src/app/org/[orgId]/sales/`):** `layout.tsx`, `list-heading.ts`, `new-sale-dialog.tsx`, `sale-dialog.tsx`, `[number]/sale-content.tsx`, `@modal/default.tsx`, `@modal/page.tsx`, `@modal/(.)[number]/page.tsx`, `@modal/(.)[number]/not-found.tsx`
+- **New, tests:** `tests/lib/podium.test.ts`
+- **Changed, app:** `src/app/org/[orgId]/layout.tsx`, `menu.tsx`, `dashboard/charts.tsx`, `dashboard/page.tsx`, `sales/page.tsx`, `sales/sales-forms.tsx`, `sales/[number]/page.tsx`, `members/[sellerId]/permissions/permissions-form.tsx`; `src/app/tv/company.tsx`, `ranking.tsx`, `tv-screen.tsx`; `src/components/month-nav.tsx`
+- **Changed, server and shared:** `src/lib/form-state.ts`, `src/lib/permissions.ts`, `src/server/dashboard/{schema,view}.ts`, `src/server/products/service.ts`, `src/server/sales/{actions,schema,service,view}.ts`, `src/server/tv/schema.ts`, `src/types/database.ts` (generated)
+- **Changed, SQL tests (`supabase/tests/`):** `dashboard`, `dashboard_seed`, `permissions`, `sales`, `tenant_isolation` and `tv` (`.test.sql`)
+- **Changed, Vitest (`tests/`):** `colors.test.ts`, `db/tv-parity.test.ts`, `lib/permissions.test.ts`, `server/actions.test.ts`, `server/dashboard/{service,view}.test.ts`, `server/products/service.test.ts`, `server/sales/{schema,service,view}.test.ts`, `server/tv/numbers.ts`
+- **Changed, docs:** `README.md`, `docs/PROJECT_BRIEF.md`
+- **Removed:** `src/app/org/[orgId]/dashboard/progress-bar.tsx` (moved to `src/components/`), `src/app/org/[orgId]/dashboard/progress-card.tsx` (now `month-strip.tsx`)
 
 ## 6. Out of scope
 

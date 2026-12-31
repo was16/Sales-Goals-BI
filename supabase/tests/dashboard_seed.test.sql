@@ -2,7 +2,7 @@
 -- database. Only works while the sales, returns and goals are the ones of the seed.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(17);
+select plan(23);
 
 create function pg_temp.act_as_owner(organization_name text) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object('sub', m.user_id, 'role', 'authenticated')::text, true),
@@ -18,18 +18,24 @@ create function pg_temp.dashboard(month date) returns jsonb language sql as $$
   where o.name in ('Aurora Home Stores', 'Harbor Sports');
 $$;
 
--- "In full" of the company is the sum of its sellers, because the function only returns it for them.
 create function pg_temp.numbers(month date) returns table (
   name text, sold numeric, returned numeric, net numeric,
   sale_count bigint, return_count bigint, full_return_count bigint, goal numeric
 ) language sql as $$
   with d as (select pg_temp.dashboard(month) as data)
   select 'Company', c.sold, c.returned, c.sold - c.returned, c.sale_count, c.return_count,
-    (select sum((s ->> 'full_return_count')::bigint)::bigint from jsonb_array_elements(d.data -> 'ranking') s), c.goal
-  from d, jsonb_to_record(d.data -> 'company') as c (sold numeric, returned numeric, sale_count bigint, return_count bigint, goal numeric)
+    c.full_return_count, c.goal
+  from d, jsonb_to_record(d.data -> 'company') as c (sold numeric, returned numeric, sale_count bigint, return_count bigint, full_return_count bigint, goal numeric)
   union all
   select s.name, s.sold, s.returned, s.sold - s.returned, s.sale_count, s.return_count, s.full_return_count, s.goal
   from d, jsonb_to_recordset(d.data -> 'ranking') as s (name text, sold numeric, returned numeric, sale_count bigint, return_count bigint, full_return_count bigint, goal numeric);
+$$;
+
+create function pg_temp.full_returns_of_sellers(month date) returns bigint language sql as $$
+  select sum(n.full_return_count)::bigint from pg_temp.numbers(month) n where n.name <> 'Company';
+$$;
+create function pg_temp.products(month date) returns table (name text, sale_count bigint, amount numeric) language sql as $$
+  select * from jsonb_to_recordset(pg_temp.dashboard(month) -> 'products') as p (name text, sale_count bigint, amount numeric);
 $$;
 
 create function pg_temp.net_of(day date) returns numeric language sql as $$
@@ -143,6 +149,24 @@ select results_eq(
   array[7989.55, 5206.20, 5538.80], 'Aurora, three days');
 select is((select sum((d ->> 'net')::numeric) from jsonb_array_elements(pg_temp.dashboard('2026-12-01') -> 'charts' -> 'days') d),
   148895.15, 'Aurora, the days add up to the net of the company');
+select is(pg_temp.full_returns_of_sellers('2026-12-01'), 13::bigint, 'Aurora, the sales returned in full of the sellers add up to the ones of the company');
+select set_eq($$ select * from pg_temp.products('2026-12-01') $$, $$ values
+  ('Delivery and assembly', 55::bigint, 2438.55),
+  ('Home consultation', 70, 17197.50),
+  ('Installation', 59, 24355.80),
+  ('Decor plan, 1 month', 61, 13156.00),
+  ('Decor plan, 6 months', 49, 57917.30),
+  ('Decor plan, 12 months', 17, 33830.00) $$,
+  'Aurora, products of December 2026');
+select set_eq($$ select * from pg_temp.products('2026-11-01') $$, $$ values
+  ('Delivery and assembly', 60::bigint, 2683.80),
+  ('Home consultation', 67, 16537.50),
+  ('Installation', 62, 25716.60),
+  ('Decor plan, 1 month', 58, 12526.80),
+  ('Decor plan, 6 months', 35, 40888.40),
+  ('Decor plan, 12 months', 13, 25332.70),
+  ('Holiday decoration', 48, 15203.20) $$,
+  'Aurora, products of November 2026, one of them archived since then');
 
 reset role;
 select pg_temp.act_as_owner('Harbor Sports');
@@ -161,10 +185,29 @@ select results_eq(
 select is(pg_temp.net_of('2026-11-17'), -1415.30, 'Harbor, a day with more returns than sales');
 select is((select sum((d ->> 'net')::numeric) from jsonb_array_elements(pg_temp.dashboard('2026-12-01') -> 'charts' -> 'days') d),
   85827.30, 'Harbor, the days add up to the net of the company');
+select is(pg_temp.full_returns_of_sellers('2026-12-01'), 4::bigint, 'Harbor, the sales returned in full of the sellers add up to the ones of the company');
+select set_eq($$ select * from pg_temp.products('2026-12-01') $$, $$ values
+  ('Racket stringing', 29::bigint, 1154.00),
+  ('Bike service', 26, 2451.00),
+  ('Running shoes', 36, 4990.24),
+  ('Tennis racket', 33, 7387.62),
+  ('Training plan, 3 months', 37, 17419.20),
+  ('Yoga mat', 21, 1235.74),
+  ('Road bike', 28, 51189.50) $$,
+  'Harbor, products of December 2026');
+select set_eq($$ select * from pg_temp.products('2026-11-01') $$, $$ values
+  ('Racket stringing', 29::bigint, 1133.60),
+  ('Bike service', 32, 2981.10),
+  ('Running shoes', 40, 5514.88),
+  ('Tennis racket', 21, 4693.28),
+  ('Training plan, 3 months', 43, 20385.60),
+  ('Yoga mat', 18, 1070.41),
+  ('Road bike', 34, 61272.00) $$,
+  'Harbor, products of November 2026');
 
 reset role;
 \else
-select skip('the data is not the one of the seed', 16);
+select skip('the data is not the one of the seed', 22);
 \endif
 select * from finish();
 rollback;

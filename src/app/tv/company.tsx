@@ -1,7 +1,6 @@
 import { Check } from "lucide-react";
-import { ProgressBar } from "@/app/org/[orgId]/dashboard/progress-bar";
-import { countText } from "@/app/org/[orgId]/dashboard/progress-card";
 import { Badge } from "@/components/ui/badge";
+import { countText } from "@/lib/count";
 import { formatMoney, formatPercent, type Currency } from "@/lib/money";
 import type { Tv, TvNumbers } from "@/server/tv/schema";
 
@@ -36,7 +35,7 @@ export function TodayLine({
   const money = amounts && currency && amountText(amounts.day_net, amounts.day_goal, currency);
   if (!day && !money) return null;
   return (
-    <p className="flex flex-wrap items-center gap-x-[0.5em]">
+    <p className="flex flex-wrap items-center [justify-content:inherit] gap-x-[0.5em]">
       {day?.reached ? (
         <Reached>Today&apos;s goal reached</Reached>
       ) : (
@@ -44,6 +43,35 @@ export function TodayLine({
       )}
       {money && <span className="text-muted-foreground">{money}</span>}
     </p>
+  );
+}
+
+/** The part of the goal that is done: full from 100% on, and empty from 0% down. */
+function Ring({ percent }: { percent: number }) {
+  const done = Math.min(Math.max(percent, 0), 100);
+  const circle = { cx: 50, cy: 50, r: 44, fill: "none", strokeWidth: 9 };
+  const text = formatPercent(percent);
+
+  return (
+    <div className="relative mx-auto aspect-square w-full max-w-[16em]">
+      <svg viewBox="0 0 100 100" aria-hidden className="size-full -rotate-90">
+        <circle {...circle} className="stroke-track" />
+        {done > 0 && (
+          <circle
+            {...circle}
+            className="stroke-chart-1"
+            pathLength={100}
+            strokeDasharray={`${done} 100`}
+          />
+        )}
+      </svg>
+      <p
+        // A number like "12,345.67%" has to fit inside too.
+        className={`absolute inset-0 grid place-items-center leading-tight font-semibold ${text.length > 7 ? "text-[1.8em]" : "text-[2.5em]"}`}
+      >
+        {text}
+      </p>
+    </div>
   );
 }
 
@@ -58,14 +86,11 @@ export function Company({
   const money = monthAmounts(numbers, tv.currency);
 
   return (
-    <section className="grid content-center gap-[0.75em] rounded-xl bg-card p-[1em] ring-1 ring-foreground/10 lg:min-h-0">
+    <section className="grid content-center justify-center justify-items-center gap-[0.75em] rounded-xl bg-card p-[1em] ring-1 ring-foreground/10 text-center lg:min-h-0">
       <h2 className="text-[1.25em] font-medium">Company</h2>
       {month ? (
         <>
-          <p className="text-[2.5em] leading-tight font-semibold wrap-anywhere">
-            {formatPercent(month.percent)}
-          </p>
-          <ProgressBar percent={month.percent} />
+          <Ring percent={month.percent} />
           {month.reached && (
             <p>
               <Reached>Goal reached</Reached>

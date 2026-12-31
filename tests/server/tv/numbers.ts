@@ -15,6 +15,7 @@ export const tv: Tv = {
       key: "k1",
       name: "Ana",
       position: 1,
+      above_zero: true,
       sale_count: 3,
       month: { percent: 100, reached: true },
       day: { percent: 99.99, reached: false },

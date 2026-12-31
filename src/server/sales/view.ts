@@ -9,6 +9,8 @@ type SaleRow = {
   source: "manual" | "webhook";
   external_id: string | null;
   memberships: { display_name: string };
+  /** In the order of the sale. */
+  sale_items: { name: string }[];
   sale_returns: { amount: number; canceled_at: string | null }[];
 };
 
@@ -18,6 +20,7 @@ type ReturnRow = {
   amount: number;
   canceled_at: string | null;
   sales: { number: number; memberships: { display_name: string } };
+  sale_return_items: { sale_items: { name: string; position: number } }[];
 };
 
 type LineRow = {
@@ -36,6 +39,14 @@ type ReturnedLinesRow = {
   sale_return_items: { sale_item_id: string }[];
 };
 
+export type Situation = "active" | "partly_returned" | "returned" | "canceled";
+
+function situationOf(canceled: boolean, returnedCents: number, leftCents: number): Situation {
+  if (canceled) return "canceled";
+  if (returnedCents === 0) return "active";
+  return leftCents > 0 ? "partly_returned" : "returned";
+}
+
 // The can* flags only decide which buttons appear: the database enforces the rules.
 
 export function toSale(row: SaleRow, today: string, permissions: readonly Permission[]) {
@@ -53,6 +64,9 @@ export function toSale(row: SaleRow, today: string, permissions: readonly Permis
     returned: returnedCents / 100,
     left: leftCents / 100,
     canceled,
+    situation: situationOf(canceled, returnedCents, leftCents),
+    /** The names of the products. Empty for sales from before the app had them. */
+    products: row.sale_items.map(({ name }) => name),
     source: row.source,
     /** The id of the sale in the system that sent it. Null for sales recorded by hand. */
     externalId: row.external_id,
@@ -76,6 +90,11 @@ export function toReturn(row: ReturnRow, today: string, permissions: readonly Pe
     sellerName: row.sales.memberships.display_name,
     amount: row.amount,
     canceled,
+    /** The names of what came back, in the order of the sale. Empty for returns by amount. */
+    products: row.sale_return_items
+      .map(({ sale_items }) => sale_items)
+      .toSorted((a, b) => a.position - b.position)
+      .map(({ name }) => name),
     canCancel: !canceled && row.returned_on >= today && permissions.includes("return_sales"),
   };
 }

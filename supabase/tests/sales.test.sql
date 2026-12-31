@@ -286,7 +286,7 @@ select is_empty('select permission from public.seller_permissions', 'a seller do
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000003');
 select set_eq(
   'select seller_id, permission::text from public.seller_permissions',
-  $$ values ('a1000000-0000-0000-0000-000000000003'::uuid, 'record_sales'), ('a1000000-0000-0000-0000-000000000003', 'cancel_sales'), ('a1000000-0000-0000-0000-000000000003', 'return_sales'), ('a1000000-0000-0000-0000-000000000003', 'view_goals'), ('a1000000-0000-0000-0000-000000000003', 'view_members'), ('a1000000-0000-0000-0000-000000000003', 'view_own_progress'), ('a1000000-0000-0000-0000-000000000003', 'view_company_progress'), ('a1000000-0000-0000-0000-000000000003', 'view_ranking'), ('a1000000-0000-0000-0000-000000000003', 'view_charts') $$,
+  $$ values ('a1000000-0000-0000-0000-000000000003'::uuid, 'record_sales'), ('a1000000-0000-0000-0000-000000000003', 'cancel_sales'), ('a1000000-0000-0000-0000-000000000003', 'return_sales'), ('a1000000-0000-0000-0000-000000000003', 'view_goals'), ('a1000000-0000-0000-0000-000000000003', 'view_members'), ('a1000000-0000-0000-0000-000000000003', 'view_own_progress'), ('a1000000-0000-0000-0000-000000000003', 'view_company_progress'), ('a1000000-0000-0000-0000-000000000003', 'view_ranking'), ('a1000000-0000-0000-0000-000000000003', 'view_charts'), ('a1000000-0000-0000-0000-000000000003', 'view_top_products') $$,
   'a seller reads their own permissions');
 select is_empty('select id from public.sales where number = 3', 'the number of a colleague''s sale finds nothing');
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000002');

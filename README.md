@@ -15,11 +15,12 @@ This is a portfolio project under active development. All companies, people and 
 - A list of products and services, with a price and a code for each one. The owner and the managers change it, and archive what is no longer sold
 - Sales recorded by hand, with one or more products, whose prices fill in but can change. There are no quantities: a product counts once for each sale that has it. A past sale keeps the names and prices of its day
 - Same-day cancellation, and returns of some or all of the products from the next day on, with a fee when the customer gets less back. A net total per month
+- A list of sales and one of returns for each month, with filters by seller, product and status. A sale opens in a dialog over the list, and its address also works as a page
 - A sales webhook for other systems, with tokens that the owner creates and revokes
-- A dashboard for each month: progress against the goals, a seller ranking in three orders, sales per day, and the accumulated total against an even pace
+- A dashboard for each month that fits one screen: progress against the goals, the goals of the team with a podium in three orders, the best-selling products, sales per day, and the accumulated total against an even pace
 - Working days chosen by the owner and the managers: the days of the week, days off (once or every year) and extra working days
 - A daily goal for each working day: what is left of the month, divided by the working days left, so a bad day makes the next goals higher. The dashboard also forecasts where the month ends at the current rate
-- TV mode for the sales room: a full-screen ranking and company progress that updates by itself and celebrates each goal as it is reached. It opens with a secret link, without an account
+- TV mode for the sales room: a full-screen podium, ranking and company progress that updates by itself and celebrates each goal as it is reached. It opens with a secret link, without an account
 - An audit page for owners and managers: who did what and when, with the values before and after, and filters by subject, month and person
 - A notice for owners and managers, on any page, when someone tries to see the amounts that the TV link hides
 - Permissions that decide what each seller can do and see, including each part of the dashboard, with a warning when one page shows what another permission hides
@@ -28,7 +29,7 @@ This is a portfolio project under active development. All companies, people and 
 - A side menu with only the pages that the person can open, and a list to change between organizations. On narrow screens it opens with a button
 - Tenant isolation enforced by the database and covered by automated tests
 
-**Planned:** the best-selling products on the dashboard, sales in a dialog, settings in tabs, Portuguese and English, and lead distribution.
+**Planned:** settings in tabs, Portuguese and English, and lead distribution.
 
 ## Tech stack
 

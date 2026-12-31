@@ -53,7 +53,7 @@ Do not add other runtime dependencies without asking.
 | `sale_items` | The products of a sale. Sales from before the products have none | `organization_id`, `sale_id`, `position`, `product_id`, `name`, `code` and `list_price` (the ones of that moment), `price`. A product is in a sale only once |
 | `sale_returns` | Whole or partial returns of a sale | `organization_id`, `sale_id`, `amount` (the value of the returned products, which the sale loses), `fee` (the part that the customer did not get back), `returned_at`, `returned_on` (the day it counts on), `canceled_at` |
 | `sale_return_items` | The products that came back in a return | `organization_id`, `return_id`, `sale_item_id` |
-| `seller_permissions` | What each seller can do and see, one row per permission | `organization_id`, `seller_id`, `permission` (`record_sales` / `cancel_sales` / `return_sales` / `view_goals` / `view_members` / `view_own_progress` / `view_company_progress` / `view_ranking` / `view_charts`) |
+| `seller_permissions` | What each seller can do and see, one row per permission | `organization_id`, `seller_id`, `permission` (`record_sales` / `cancel_sales` / `return_sales` / `view_goals` / `view_members` / `view_own_progress` / `view_company_progress` / `view_ranking` / `view_charts` / `view_top_products`) |
 | `webhook_tokens` | Tokens for external systems | `organization_id`, `token_hash`, `label`, `created_at`, `revoked_at` |
 | `seller_codes` | Identifies each seller in the webhook, never changes | `organization_id`, `seller_id`, `code` |
 | `tv_settings` | What the TV of the secret link shows, and the link itself. One row per organization | `organization_id`, `show_ranking`, `show_company`, `show_amounts` (off by default), `ranking_order` (`goal` / `net` / `sales`), `channel` (random name of its Realtime channel), `token_hash` (null without a link), `link_created_at`, `last_refusal_at` (so that repeated attempts are logged once a minute), `attempts_channel` (random name of the Realtime channel that tells owners and managers about attempts) |
@@ -77,7 +77,7 @@ Do not add other runtime dependencies without asking.
 | Register a return, or cancel it on the same day | ✓ | ✓ | own sales, with permission (off by default) |
 | View sales and returns | ✓ | ✓ | own only |
 | View goals, view members | ✓ | ✓ | with permission (on by default) |
-| View the dashboard: company progress, ranking, charts | ✓ | ✓ | each part with its own permission (on by default) |
+| View the dashboard: company progress, ranking (the goals of the team), charts, best-selling products | ✓ | ✓ | each part with its own permission (on by default) |
 | Open TV mode signed in, and choose its order and amounts | ✓ | ✓ | only the parts of the dashboard with permission |
 | Create and turn off the TV link, choose what its TV shows | ✓ | ✓ | — |
 | Get a notice of the attempts to see hidden amounts, view the audit log | ✓ | ✓ | — |
@@ -135,8 +135,10 @@ Do not add other runtime dependencies without asking.
 - A sale has one or more products, each one once and without a quantity, because they are services. A product counts as sold once for each sale that has it. Their prices fill in but can change. A seller records only for themselves; owners and managers choose the seller. The webhook also requires the products.
 
 **V3 — Dashboard, list of sales and TV mode** (after V2)
-- The dashboard shows the goals of the sellers and the best-selling products. TV mode gets a new layout.
-- Recording a sale happens in a dialog. The page Goals keeps its link until V4, because goals are still set there.
+- The dashboard fits one screen and shows the goals of the sellers, with a podium, and the best-selling products: the five first by number of sales or by amount. TV mode gets a new layout.
+- The best-selling products have a permission of their own, enforced by the database. A sale returned in full leaves every number of sales.
+- Sales and returns are lists with filters by seller, product and status, in the address. Recording a sale happens in a dialog, and a sale opens in one over the list. The page Goals keeps its link until V4, because goals are still set there.
+- Acceptance: the numbers of the products match the seed data in a test; a seller without the permission does not get them from the database; TV mode and the dashboard count the same sales in a test.
 
 **V4 — Settings, members, integrations and audit** (after V3)
 - Settings in tabs. Company has its details, the region, and the working days and days off.

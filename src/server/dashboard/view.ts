@@ -6,7 +6,8 @@ import type { dashboardSchema, directionSchema, orderSchema } from "./schema";
 type DashboardData = z.infer<typeof dashboardSchema>;
 type Progress = NonNullable<DashboardData["company"]>;
 type Seller = NonNullable<DashboardData["ranking"]>[number];
-type Totals = Omit<Seller, "name" | "full_return_count">;
+type Totals = Omit<Seller, "name">;
+type Product = NonNullable<DashboardData["products"]>[number];
 type Charts = NonNullable<DashboardData["charts"]>;
 export type Order = z.infer<typeof orderSchema>;
 export type Direction = z.infer<typeof directionSchema>;
@@ -14,6 +15,8 @@ export type Today = NonNullable<ReturnType<typeof describeToday>>;
 /** The numbers of a card. Without `today` in a past month. */
 export type Summary = ReturnType<typeof summarize> & { today: Today | null };
 export type Day = ReturnType<typeof listDays>[number];
+export type RankedSeller = ReturnType<typeof rankSellers>[number];
+export type TopProducts = ReturnType<typeof topProducts>;
 
 const toMonth = (day: string) => day.slice(0, "YYYY-MM".length);
 
@@ -35,8 +38,10 @@ export function summarize(totals: Totals) {
     sold: totals.sold,
     returned: totals.returned,
     net: netCents / 100,
-    saleCount: totals.sale_count,
+    /** Without the sales returned in full. Those can be from earlier months, so it stops at zero. */
+    saleCount: Math.max(0, totals.sale_count - totals.full_return_count),
     returnCount: totals.return_count,
+    fullReturnCount: totals.full_return_count,
     goal: totals.goal,
     percent: percentOf(netCents, goalCents),
     /** Negative when the net is below the goal; null without a goal. */
@@ -66,7 +71,10 @@ function compareFractions(a: Fraction, b: Fraction) {
   return difference > 0 ? 1 : difference < 0 ? -1 : 0;
 }
 
-/** The position does not depend on the direction: 1 is always the highest value. */
+/**
+ * The position does not depend on the direction: 1 is always the highest value.
+ * `aboveZero` is about the result in the order.
+ */
 export function rankSellers(sellers: Seller[], order: Order, direction: Direction) {
   const ranked = sellers.map((seller) => ({ seller, value: rankValue(seller, order) }));
 
@@ -83,6 +91,7 @@ export function rankSellers(sellers: Seller[], order: Order, direction: Directio
       position:
         value &&
         1 + ranked.filter((other) => other.value && compareFractions(other.value, value) > 0).length,
+      aboveZero: value !== null && value.top > 0,
       ...summarize(seller),
     }));
 }
@@ -228,6 +237,11 @@ export function describeToday(totals: Progress, calendar: Calendar, month: strin
     isWorkingDay,
     /** Today included. */
     workingDaysLeft: daysLeft,
+    /** The share of the working days that passed, today included. Null without working days. */
+    daysPassedPercent: percentOf(
+      daysPassed + Number(isWorkingDay),
+      daysPassed + daysLeft > 0 ? daysPassed + daysLeft : null,
+    ),
     /** Of today. */
     net: (nowCents - beforeCents) / 100,
     status,
@@ -240,6 +254,37 @@ export function describeToday(totals: Progress, calendar: Calendar, month: strin
       forecastCents === null
         ? null
         : { amount: forecastCents / 100, percent: percentOf(forecastCents, goalCents) },
+  };
+}
+
+const TOP_COUNT = 5;
+
+/** The first products by one number and, when it is equal, by the other one and by name. */
+function topBy(products: Product[], valueOf: (product: Product) => number, otherOf: typeof valueOf) {
+  const top = products
+    .filter((product) => valueOf(product) > 0)
+    .toSorted(
+      (a, b) =>
+        valueOf(b) - valueOf(a) || otherOf(b) - otherOf(a) || a.name.localeCompare(b.name, "en"),
+    )
+    .slice(0, TOP_COUNT);
+
+  return top.map((product) => ({
+    name: product.name,
+    saleCount: Math.max(0, product.sale_count),
+    amount: product.amount,
+    /** The percentage of the first one, for the bar. */
+    share: percentOf(valueOf(product), valueOf(top[0])) ?? 0,
+  }));
+}
+
+/** The best-selling products in both orders, so that the page does not ask again to change it. */
+export function topProducts(products: Product[]) {
+  const countOf = (product: Product) => product.sale_count;
+  const centsOf = (product: Product) => toCents(product.amount);
+  return {
+    byCount: topBy(products, countOf, centsOf),
+    byAmount: topBy(products, centsOf, countOf),
   };
 }
 
@@ -259,5 +304,6 @@ export function buildDashboard(data: DashboardData, order: Order, direction: Dir
     company: progress(data.company),
     ranking: data.ranking && rankSellers(data.ranking, order, direction),
     days: data.charts && calendar && listDays(data.charts, calendar, month, today),
+    products: data.products && topProducts(data.products),
   };
 }

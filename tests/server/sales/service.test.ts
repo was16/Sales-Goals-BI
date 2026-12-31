@@ -10,7 +10,7 @@ vi.mock("@/server/products/service");
 
 import { ALL_PERMISSIONS } from "@/lib/permissions";
 import { listSellers, requireOrganization } from "@/server/organizations/service";
-import { getSellableProducts } from "@/server/products/service";
+import { getProductChoices } from "@/server/products/service";
 import {
   cancelReturn,
   cancelSale,
@@ -24,7 +24,10 @@ import { createClient } from "@/server/supabase/server";
 
 const organizationId = "3f0f5a0e-6f1b-4c1e-9d38-0a4f7f2f8a11";
 const id = "7b0e4c52-51b5-4f0a-8f3c-2d8f3b6f4a10";
-const firstPage = { month: undefined, page: undefined, returnsPage: undefined };
+const otherId = "9d1c2b3a-4e5f-4a6b-8c7d-0e1f2a3b4c5d";
+/** The default list. */
+const firstPage = {};
+const returnsTab = { tab: "returns" };
 
 const items = [{ productId: id, price: 10.5 }];
 
@@ -44,21 +47,32 @@ const returnRow = (number: number) => ({
   amount: 30,
   canceled_at: null,
   sales: { number, memberships: { display_name: "Ana" } },
+  sale_return_items: [] as object[],
 });
 
 let tables: Record<string, unknown>;
+let counts: Record<string, number>;
+/** Rows from which PostgREST refuses a page, as it does past the end. */
+let ends: Record<string, number>;
 let filters: [table: string, method: string, ...args: unknown[]][];
 const rpc = vi.fn();
 
 /** A query that records its filters and resolves to the rows of the table. */
 function query(table: string) {
+  let isPastEnd = false;
   const builder: unknown = new Proxy(
     {},
     {
       get: (_, method: string) =>
         method === "then"
-          ? (resolve: (result: unknown) => void) => resolve({ data: tables[table], error: null })
+          ? (resolve: (result: unknown) => void) =>
+              resolve(
+                isPastEnd
+                  ? { data: null, count: null, error: { code: "PGRST103" } }
+                  : { data: tables[table], count: counts[table] ?? null, error: null },
+              )
           : (...args: unknown[]) => {
+              if (method === "range") isPastEnd = (args[0] as number) >= (ends[table] ?? Infinity);
               filters.push([table, method, ...args]);
               return builder;
             },
@@ -82,8 +96,13 @@ beforeEach(() => {
   vi.clearAllMocks();
   signInAs("manager");
   vi.mocked(listSellers).mockResolvedValue([{ id, display_name: "Ana" }]);
-  vi.mocked(getSellableProducts).mockResolvedValue([{ id, name: "Installation", price: 420 }]);
+  vi.mocked(getProductChoices).mockResolvedValue([
+    { id, name: "Installation", price: 420, archived: false },
+    { id: otherId, name: "Old plan", price: 90, archived: true },
+  ]);
   tables = { sales: [], sale_returns: [] };
+  counts = {};
+  ends = {};
   filters = [];
   rpc.mockImplementation(async (name: string) => ({
     data: { current_day: "2026-12-26", sales_total: 70.5, record_sale: 1042 }[name] ?? null,
@@ -112,30 +131,110 @@ describe("getSales", () => {
     });
     expect(filters).toContainEqual(["sales", "gte", "sold_on", "2026-11-01"]);
     expect(filters).toContainEqual(["sales", "lt", "sold_on", "2026-12-01"]);
+
+    await getSales(organizationId, { ...returnsTab, month: "2026-11" });
     expect(filters).toContainEqual(["sale_returns", "gte", "returned_on", "2026-11-01"]);
     expect(filters).toContainEqual(["sale_returns", "lt", "returned_on", "2026-12-01"]);
   });
 
-  it("shows 50 rows of 51, and that there is another page", async () => {
-    tables.sales = Array.from({ length: 51 }, (_, i) => saleRow(100 - i));
-    tables.sale_returns = Array.from({ length: 50 }, (_, i) => returnRow(100 - i));
-    const { sales, returns } = await getSales(organizationId, firstPage);
-    expect(sales.items).toHaveLength(50);
-    expect(sales.items[49].number).toBe(51);
-    expect(sales).toMatchObject({ page: 1, hasNext: true });
-    expect(returns.items).toHaveLength(50);
-    expect(returns).toMatchObject({ page: 1, hasNext: false });
+  it("reads only the list of the open tab", async () => {
+    tables = { sales: [saleRow(7)], sale_returns: [returnRow(8)] };
+    counts = { sales: 398, sale_returns: 21 };
+
+    const open = await getSales(organizationId, firstPage);
+    expect(open.sales).toMatchObject({ items: [{ number: 7 }], page: 1, count: 398, pageSize: 20 });
+    expect(open.returns).toBeNull();
+    expect(new Set(filters.map(([table]) => table))).toEqual(new Set(["sales"]));
+
+    filters = [];
+    const other = await getSales(organizationId, returnsTab);
+    expect(other.returns).toMatchObject({ items: [{ saleNumber: 8 }], page: 1, count: 21 });
+    expect(other.sales).toBeNull();
+    expect(new Set(filters.map(([table]) => table))).toEqual(new Set(["sale_returns"]));
   });
 
-  it("asks for each page on its own", async () => {
-    const { sales, returns } = await getSales(organizationId, {
-      month: undefined,
-      page: "3",
-      returnsPage: "2",
+  it.each([
+    [firstPage, "sales"],
+    [returnsTab, "sale_returns"],
+  ])("asks for 20 rows of the page, with their number, with %j", async (query, table) => {
+    await getSales(organizationId, { ...query, page: "3" });
+    expect(filters).toContainEqual([table, "range", 40, 59]);
+    expect(filters).toContainEqual([table, "eq", "organization_id", organizationId]);
+    expect(filters).toContainEqual([table, "select", expect.any(String), { count: "exact" }]);
+  });
+
+  it.each([
+    [firstPage, "sales"],
+    [returnsTab, "sale_returns"],
+  ] as const)("reads the first page instead of one past the end, with %j", async (query, table) => {
+    tables = { sales: [saleRow(7)], sale_returns: [returnRow(8)] };
+    counts[table] = 1;
+    ends[table] = 1;
+    const answer = await getSales(organizationId, { ...query, page: "2" });
+    expect(answer.sales ?? answer.returns).toMatchObject({ page: 1, count: 1 });
+    expect((answer.sales ?? answer.returns)?.items).toHaveLength(1);
+    expect(filters.filter(([, method]) => method === "range")).toEqual([
+      [table, "range", 20, 39],
+      [table, "range", 0, 19],
+    ]);
+  });
+
+  it("throws other errors of a list", async () => {
+    ends.sales = 0;
+    await expect(getSales(organizationId, firstPage)).rejects.toMatchObject({ code: "PGRST103" });
+  });
+
+  it("filters the sales by seller, product and status together", async () => {
+    const query = { seller: id, product: otherId, status: "canceled" };
+    expect((await getSales(organizationId, query)).filters).toEqual(query);
+    expect(filters).toContainEqual(["sales", "eq", "seller_id", id]);
+    expect(filters).toContainEqual(["sales", "eq", "filter.product_id", otherId]);
+    expect(filters).toContainEqual(["sales", "not", "canceled_at", "is", null]);
+    expect(filters).toContainEqual([
+      "sales",
+      "select",
+      expect.stringContaining("filter:sale_items!inner(product_id)"),
+      expect.anything(),
+    ]);
+  });
+
+  it("filters the returns by the seller of the sale, by what came back and by status", async () => {
+    await getSales(organizationId, { ...returnsTab, seller: id, product: otherId, status: "active" });
+    expect(filters).toContainEqual(["sale_returns", "eq", "sales.seller_id", id]);
+    expect(filters).toContainEqual(["sale_returns", "eq", "filter.sale_items.product_id", otherId]);
+    expect(filters).toContainEqual(["sale_returns", "is", "canceled_at", null]);
+    expect(filters).toContainEqual([
+      "sale_returns",
+      "select",
+      expect.stringContaining("filter:sale_return_items!inner(sale_items!inner(product_id))"),
+      expect.anything(),
+    ]);
+  });
+
+  it("asks for no filter without one", async () => {
+    await getSales(organizationId, { seller: "all", product: "all", status: "all" });
+    const fields = filters.filter(([, method]) => method === "eq").map(([, , field]) => field);
+    expect(fields).toEqual(["organization_id"]);
+    expect(filters.filter(([, method]) => method === "is" || method === "not")).toEqual([]);
+  });
+
+  it("ignores the filters that the person does not have", async () => {
+    signInAs("seller", ["return_sales"]);
+    const query = { seller: id, product: otherId, status: "active" };
+    expect((await getSales(organizationId, query)).filters).toEqual({
+      seller: undefined,
+      product: undefined,
+      status: "active",
     });
-    expect([sales.page, returns.page]).toEqual([3, 2]);
-    expect(filters).toContainEqual(["sales", "range", 100, 150]);
-    expect(filters).toContainEqual(["sale_returns", "range", 50, 100]);
+    expect(filters.map(([, , field]) => field)).not.toContain("seller_id");
+    expect(filters.map(([, , field]) => field)).not.toContain("filter.product_id");
+
+    signInAs("seller", ["record_sales"]);
+    expect((await getSales(organizationId, query)).filters).toEqual({
+      seller: undefined,
+      product: otherId,
+      status: "active",
+    });
   });
 
   it.each(["owner", "manager"] as const)("lists the sellers for the %s", async (role) => {
@@ -149,14 +248,33 @@ describe("getSales", () => {
     expect(listSellers).not.toHaveBeenCalled();
   });
 
-  it("has the products only for people who can record sales", async () => {
-    expect((await getSales(organizationId, firstPage)).products).toEqual([
-      { id, name: "Installation", price: 420 },
+  it("offers the active products, and filters by all of them", async () => {
+    expect(await getSales(organizationId, firstPage)).toMatchObject({
+      products: [{ id, name: "Installation", price: 420 }],
+      filterProducts: [
+        { id, name: "Installation" },
+        { id: otherId, name: "Old plan" },
+      ],
+    });
+  });
+
+  it("has nothing to offer with only archived products", async () => {
+    vi.mocked(getProductChoices).mockResolvedValue([
+      { id: otherId, name: "Old plan", price: 90, archived: true },
     ]);
-    vi.mocked(getSellableProducts).mockClear();
+    expect(await getSales(organizationId, firstPage)).toMatchObject({
+      products: [],
+      filterProducts: [{ id: otherId, name: "Old plan" }],
+    });
+  });
+
+  it("has the products only for people who can record sales", async () => {
     signInAs("seller", ["return_sales"]);
-    expect((await getSales(organizationId, firstPage)).products).toBeNull();
-    expect(getSellableProducts).not.toHaveBeenCalled();
+    expect(await getSales(organizationId, firstPage)).toMatchObject({
+      products: null,
+      filterProducts: null,
+    });
+    expect(getProductChoices).not.toHaveBeenCalled();
   });
 });
 
@@ -171,7 +289,9 @@ describe("getSale", () => {
       {
         ...returnRow(1042),
         fee: 5,
-        sale_return_items: [{ sale_item_id: "i1" }],
+        sale_return_items: [
+          { sale_item_id: "i1", sale_items: { name: "Installation", position: 1 } },
+        ],
       },
     ];
     tables.sales = row;

@@ -9,3 +9,9 @@ export type FormState = {
   /** Submitted values, so that React's form reset does not lose them. Never includes passwords. */
   values?: Record<string, string>;
 };
+
+/** With the number of the recorded sale. */
+export type RecordSaleState = FormState & { number?: number };
+
+/** With the number of the sale that was found. */
+export type FindSaleState = FormState & { number?: number };

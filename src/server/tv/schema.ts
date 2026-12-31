@@ -86,6 +86,8 @@ export const tvSchema = z.object({
         name: z.string(),
         /** Null for a seller without a goal, in the order by goal. */
         position: z.number().nullable(),
+        /** If the result in the chosen order is, which decides who is on the podium. */
+        above_zero: z.boolean(),
       }),
     )
     .nullable(),
