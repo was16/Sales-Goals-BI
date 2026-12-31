@@ -13,7 +13,7 @@ const toDay = (instant: string) => new Date(instant).toISOString().slice(0, "YYY
 export async function getIntegrations(organizationId: string) {
   const { currency } = await requireOwner(organizationId);
   const supabase = await createClient();
-  const [tokens, sellers] = await Promise.all([
+  const [tokens, sellers, products] = await Promise.all([
     supabase
       .from("webhook_tokens")
       .select("id, label, created_at, revoked_at")
@@ -25,12 +25,22 @@ export async function getIntegrations(organizationId: string) {
       .eq("organization_id", organizationId)
       .eq("role", "seller")
       .order("display_name"),
+    supabase
+      .from("products")
+      .select("code, price")
+      .eq("organization_id", organizationId)
+      .is("archived_at", null)
+      .order("name")
+      .limit(1),
   ]);
   if (tokens.error) throw tokens.error;
   if (sellers.error) throw sellers.error;
+  if (products.error) throw products.error;
 
   return {
     currency,
+    /** The first active product, for the example. */
+    product: products.data[0] ?? null,
     webhookUrl: new URL("/api/webhooks/sales", env().SITE_URL).toString(),
     tokens: tokens.data
       .map(({ id, label, created_at, revoked_at }) => ({

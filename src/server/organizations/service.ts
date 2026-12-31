@@ -109,20 +109,23 @@ export async function createOrganization(
 export async function getSettings(organizationId: string) {
   const { currency } = await requireManager(organizationId);
   const supabase = await createClient();
-  const [timeZone, goals, sales] = await Promise.all([
+  const [timeZone, goals, sales, products] = await Promise.all([
     supabase.rpc("get_time_zone", { organization_id: organizationId }),
     supabase.from("goals").select("id").eq("organization_id", organizationId).limit(1),
     supabase.from("sales").select("id").eq("organization_id", organizationId).limit(1),
+    supabase.from("products").select("id").eq("organization_id", organizationId).limit(1),
   ]);
   if (timeZone.error) throw timeZone.error;
   if (goals.error) throw goals.error;
   if (sales.error) throw sales.error;
+  if (products.error) throw products.error;
 
   return {
     currency,
     timeZone: timeZone.data,
     // Only for display: set_currency enforces the rule.
     currencyLocked: goals.data.length > 0 || sales.data.length > 0,
+    hasProducts: products.data.length > 0,
   };
 }
 

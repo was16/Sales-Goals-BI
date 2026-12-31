@@ -1,7 +1,7 @@
 -- Sales sent by other systems, the tokens that authorize them, and seller codes.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(123);
+select plan(150);
 
 create function pg_temp.act_as(user_id uuid) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object('sub', user_id, 'role', 'authenticated')::text, true),
@@ -34,12 +34,19 @@ create function pg_temp.sale(sale_external_id text) returns uuid language sql se
   select id from public.sales
   where organization_id = 'aaaaaaaa-0000-0000-0000-000000000000' and external_id = sale_external_id;
 $$;
--- Every sale, the number of audit entries and the counter of each organization.
+-- Every sale, the number of lines and of audit entries, and the counter of each organization.
 create function pg_temp.state() returns text language sql security definer as $$
   select concat_ws(' | ',
     (select string_agg(s::text, ' ' order by s.organization_id, s.number) from public.sales s),
+    (select count(*) from public.sale_items),
     (select count(*) from public.audit_log),
     (select string_agg(o.sale_count::text, ' ' order by o.id) from public.organizations o));
+$$;
+
+-- One item of a sale.
+create function pg_temp.items(price numeric, product_code text default 'CONSULT')
+returns jsonb language sql as $$
+  select jsonb_build_array(jsonb_build_object('product_code', product_code, 'price', price));
 $$;
 
 -- Org A's valid call, with one argument changed at a time.
@@ -47,10 +54,10 @@ create function pg_temp.send(
   token text default 'token-a',
   external_id text default 'NEW',
   seller_code text default pg_temp.code('a1000000-0000-0000-0000-000000000003'),
-  amount numeric default 10,
-  currency text default 'BRL'
+  currency text default 'BRL',
+  items jsonb default pg_temp.items(10)
 ) returns table (number int, sold_on date, created boolean) language sql as $$
-  select * from public.record_webhook_sale(token, external_id, seller_code, amount, currency);
+  select * from public.record_webhook_sale(token, external_id, seller_code, currency, items);
 $$;
 -- The call fails with the code and a fixed message, and leaves nothing behind.
 create function pg_temp.refused(call text, code text, message text, description text)
@@ -81,6 +88,11 @@ insert into public.memberships (id, organization_id, user_id, role, display_name
   ('a1000000-0000-0000-0000-000000000004', 'aaaaaaaa-0000-0000-0000-000000000000', 'a0000000-0000-0000-0000-000000000004', 'seller', 'Bia'),
   ('b1000000-0000-0000-0000-000000000001', 'bbbbbbbb-0000-0000-0000-000000000000', 'b0000000-0000-0000-0000-000000000001', 'owner', 'Owner B'),
   ('b1000000-0000-0000-0000-000000000002', 'bbbbbbbb-0000-0000-0000-000000000000', 'b0000000-0000-0000-0000-000000000002', 'seller', 'Seller B');
+insert into public.products (id, organization_id, name, code, price, archived_at) values
+  ('a6000000-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000000', 'Consultation', 'CONSULT', 100, null),
+  ('a6000000-0000-0000-0000-000000000002', 'aaaaaaaa-0000-0000-0000-000000000000', 'Plan, 6 months', 'PLAN-6M', 1190, null),
+  ('a6000000-0000-0000-0000-000000000003', 'aaaaaaaa-0000-0000-0000-000000000000', 'Old course', 'OLD', 80, now()),
+  ('b6000000-0000-0000-0000-000000000001', 'bbbbbbbb-0000-0000-0000-000000000000', 'Product B', 'ONLY-B', 7, null);
 
 -- Seller codes ---------------------------------------------------------------
 select results_eq(
@@ -150,7 +162,7 @@ select is_empty('select code from public.seller_codes', 'nor list the seller cod
 -- The first sale alone locks the currency ------------------------------------
 select pg_temp.act_as_anon();
 select results_eq(
-  $$ select * from public.record_webhook_sale('token-a', 'ORDER-1', pg_temp.code('a1000000-0000-0000-0000-000000000003'), 100.50, 'BRL') $$,
+  $$ select * from public.record_webhook_sale('token-a', 'ORDER-1', pg_temp.code('a1000000-0000-0000-0000-000000000003'), 'BRL', pg_temp.items(100.50)) $$,
   $$ values (1, pg_temp.today(), true) $$,
   'a valid call answers with the number and the day of the new sale');
 reset role;
@@ -162,12 +174,13 @@ select results_eq(
   $$ select organization_id, actor_id, entity, entity_id, payload from public.audit_log where action = 'sale.recorded' $$,
   $$ values ('aaaaaaaa-0000-0000-0000-000000000000'::uuid, null::uuid, 'sale', pg_temp.sale('ORDER-1'), jsonb_build_object(
     'number', 1, 'seller_id', 'a1000000-0000-0000-0000-000000000003', 'day', pg_temp.today(), 'currency', 'BRL', 'amount', 100.50,
+    'items', '[{"name": "Consultation", "price": 100.50, "list_price": 100}]'::jsonb,
     'external_id', 'ORDER-1', 'token_id', pg_temp.token_id('Store system'))) $$,
   'its entry has the token instead of a user');
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000001');
 select throws_ok($$ select public.set_currency('aaaaaaaa-0000-0000-0000-000000000000', 'USD') $$, 'SG006', null, 'a webhook sale locks the currency');
 select is(public.sales_total('aaaaaaaa-0000-0000-0000-000000000000', date_trunc('month', pg_temp.today())::date), 100.50, 'and counts in the total');
-select is(public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', 20, 'a1000000-0000-0000-0000-000000000004'), 2, 'sales by hand continue the same numbers');
+select is(public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', '[{"product_id": "a6000000-0000-0000-0000-000000000001", "price": 20}]', 'a1000000-0000-0000-0000-000000000004'), 2, 'sales by hand continue the same numbers');
 select results_eq(
   'select source::text, external_id from public.sales where number = 2',
   $$ values ('manual', null) $$, 'and have no external id');
@@ -179,7 +192,7 @@ select pg_temp.act_as_anon();
 select pg_temp.refused($$ 'unknown' $$, 'SG014', 'Unknown or revoked token', 'an unknown token');
 select pg_temp.refused($$ 'token-old' $$, 'SG014', 'Unknown or revoked token', 'a revoked token');
 select pg_temp.refused($$ null $$, 'SG014', 'Unknown or revoked token', 'a null token');
-select pg_temp.refused($$ 'token-old', null, 'x', -1, 'GBP' $$, 'SG014', 'Unknown or revoked token', 'a revoked token with invalid values');
+select pg_temp.refused($$ 'token-old', null, 'x', 'GBP', '{}' $$, 'SG014', 'Unknown or revoked token', 'a revoked token with invalid values');
 select throws_ok($$ select * from public.record_webhook_sale('token-old') $$, 'SG014', 'Unknown or revoked token', 'only a revoked token');
 select throws_ok($$ select * from public.record_webhook_sale('token-a') $$, 'SG019', 'Invalid external id', 'only an active token stops at the external id');
 
@@ -203,31 +216,61 @@ select pg_temp.refused($$ currency => null $$, 'SG015', 'Not the currency of the
 select pg_temp.refused($$ seller_code => 'sel_000000000000' $$, 'SG016', 'Unknown seller code', 'an unknown seller code');
 select pg_temp.refused($$ seller_code => null $$, 'SG016', 'Unknown seller code', 'a null seller code');
 select pg_temp.refused($$ seller_code => pg_temp.code('b1000000-0000-0000-0000-000000000002') $$, 'SG016', 'Unknown seller code', 'the code of a seller of another organization');
-select pg_temp.refused($$ amount => null $$, 'SG005', 'Invalid amount', 'a null amount');
-select pg_temp.refused($$ amount => 'NaN' $$, 'SG005', 'Invalid amount', 'NaN');
-select pg_temp.refused($$ amount => 0 $$, 'SG005', 'Invalid amount', 'zero');
-select pg_temp.refused($$ amount => -1 $$, 'SG005', 'Invalid amount', 'a negative amount');
-select pg_temp.refused($$ amount => 10.005 $$, 'SG005', 'Invalid amount', 'a third decimal');
-select pg_temp.refused($$ amount => 10000000000 $$, 'SG005', 'Invalid amount', 'an amount over the limit');
+select pg_temp.refused($$ items => null $$, 'SG027', 'Send a list of 1 to 50 lines', 'null items');
+select pg_temp.refused($$ items => '{}' $$, 'SG027', 'Send a list of 1 to 50 lines', 'items that are not a list');
+select pg_temp.refused($$ items => '[]' $$, 'SG027', 'Send a list of 1 to 50 lines', 'no items');
+select pg_temp.refused($$ items => pg_temp.items(0) $$, 'SG028', 'Invalid value in a line', 'a price of zero');
+select pg_temp.refused($$ items => pg_temp.items(10.005) $$, 'SG028', 'Invalid value in a line', 'a price with a third decimal');
+select pg_temp.refused($$ items => pg_temp.items(10, null) $$, 'SG028', 'Invalid value in a line', 'a null product code');
+select pg_temp.refused($$ items => pg_temp.items(10, 'ONLY-B') $$, 'SG029', 'Unknown product', 'the product of another organization');
+select pg_temp.refused($$ items => pg_temp.items(10, 'old') $$, 'SG030', 'Archived product', 'an archived product');
+select pg_temp.refused($$ items => pg_temp.items(9999999999.99) || pg_temp.items(0.01, 'PLAN-6M') $$, 'SG031', 'The total is above the limit', 'a total over the limit');
+select pg_temp.refused($$ items => pg_temp.items(10) || pg_temp.items(20) $$, 'SG041', 'Repeated product', 'the same product twice');
+select pg_temp.refused($$ items => pg_temp.items(10, 'PLAN-6M') || pg_temp.items(20, 'plan-6m') $$, 'SG041', 'Repeated product', 'the same product twice, in other letters');
 
 -- Repeated and conflicting deliveries ----------------------------------------
 select set_config('test.state', pg_temp.state(), true);
-select results_eq($$ select * from pg_temp.send(external_id => 'ORDER-1', amount => 100.5) $$, $$ values (1, pg_temp.today(), false) $$, 'an identical delivery answers with the original sale');
+select results_eq($$ select * from pg_temp.send(external_id => 'ORDER-1', items => pg_temp.items(100.5)) $$, $$ values (1, pg_temp.today(), false) $$, 'an identical delivery answers with the original sale');
 select is(pg_temp.state(), current_setting('test.state'), 'and records nothing');
-select pg_temp.refused($$ external_id => 'ORDER-1', amount => 100.51 $$, 'SG017', 'The external id belongs to a different sale', 'the same external id with another amount');
-select pg_temp.refused($$ external_id => 'ORDER-1', amount => 100.5, seller_code => pg_temp.code('a1000000-0000-0000-0000-000000000004') $$, 'SG017', 'The external id belongs to a different sale', 'the same external id with another seller');
+select pg_temp.refused($$ external_id => 'ORDER-1', items => pg_temp.items(100.51) $$, 'SG017', 'The external id belongs to a different sale', 'the same external id with another amount');
+select pg_temp.refused($$ external_id => 'ORDER-1', items => pg_temp.items(100.5), seller_code => pg_temp.code('a1000000-0000-0000-0000-000000000004') $$, 'SG017', 'The external id belongs to a different sale', 'the same external id with another seller');
 select results_eq($$ select number, created from pg_temp.send(external_id => 'order-1') $$, $$ values (3, true) $$, 'upper and lower case are different ids');
 select results_eq($$ select number, created from pg_temp.send(external_id => repeat(U&'\+01F6D2', 100)) $$, $$ values (4, true) $$, 'an external id can have 100 characters, whatever their size');
 select results_eq(
-  $$ select number, created from public.record_webhook_sale('token-b', 'ORDER-1', pg_temp.code('b1000000-0000-0000-0000-000000000002'), 7, 'USD') $$,
+  $$ select number, created from public.record_webhook_sale('token-b', 'ORDER-1', pg_temp.code('b1000000-0000-0000-0000-000000000002'), 'USD', pg_temp.items(7, 'ONLY-B')) $$,
   $$ values (1, true) $$, 'another organization can use the same external id, with its own numbers');
+
+-- Several items, with a code in lower case.
+select results_eq($$ select number, created from pg_temp.send(external_id => 'PLAN', items => pg_temp.items(1000, 'plan-6m') || pg_temp.items(50.25)) $$, $$ values (5, true) $$, 'a sale can have several items');
+reset role;
+select results_eq(
+  $$ select s.amount, i.position::int, i.name, i.code, i.list_price, i.price from public.sale_items i join public.sales s on s.id = i.sale_id where s.external_id = 'PLAN' order by i.position $$,
+  $$ values (1050.25, 1, 'Plan, 6 months', 'PLAN-6M', 1190.00, 1000.00), (1050.25, 2, 'Consultation', 'CONSULT', 100.00, 50.25) $$,
+  'which keep the code of the list');
+update public.products set name = 'Half a year', code = 'HALF-YEAR', archived_at = now() where id = 'a6000000-0000-0000-0000-000000000002';
+insert into public.sales (organization_id, number, seller_id, amount, sold_on, source, external_id) values
+  ('aaaaaaaa-0000-0000-0000-000000000000', 1000, 'a1000000-0000-0000-0000-000000000003', 30, pg_temp.today(), 'webhook', 'NO-LINES');
+select pg_temp.act_as_anon();
+select set_config('test.state', pg_temp.state(), true);
+select results_eq($$ select number, created from pg_temp.send(external_id => 'PLAN', items => pg_temp.items(50.25) || pg_temp.items(1000, 'PLAN-6M')) $$, $$ values (5, false) $$, 'it is the same in another order, after the product is renamed and archived');
+select results_eq($$ select number, created from pg_temp.send(external_id => 'NO-LINES', items => pg_temp.items(10) || pg_temp.items(20, 'PLAN-6M')) $$, $$ values (1000, false) $$, 'a sale from before the products is the same when the total is');
+select is(pg_temp.state(), current_setting('test.state'), 'and both record nothing');
+select pg_temp.refused('external_id => ''PLAN'', items => ' || v.items, 'SG017', 'The external id belongs to a different sale', 'the same external id with ' || v.name)
+from (values
+  ($$ pg_temp.items(1000.01, 'PLAN-6M') || pg_temp.items(50.25) $$, 'another price'),
+  ($$ pg_temp.items(1000, 'HALF-YEAR') || pg_temp.items(50.25) $$, 'another code'),
+  ($$ pg_temp.items(1000, 'PLAN-6M') $$, 'one item less'),
+  ($$ pg_temp.items(1000, 'PLAN-6M') || pg_temp.items(50.25) || pg_temp.items(80, 'OLD') $$, 'one item more'),
+  ($$ pg_temp.items(1000, 'PLAN-6M') || pg_temp.items(1000, 'PLAN-6M') $$, 'one item twice')
+) as v (items, name);
+select pg_temp.refused($$ external_id => 'NO-LINES', items => pg_temp.items(20) $$, 'SG017', 'The external id belongs to a different sale', 'a sale from before the products with another total');
 
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000002');
 select lives_ok($$ select public.cancel_sale('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.sale('ORDER-1')) $$, 'a manager cancels a webhook sale');
 select lives_ok($$ select public.set_seller_permissions('aaaaaaaa-0000-0000-0000-000000000000', 'a1000000-0000-0000-0000-000000000003', '{view_goals}') $$, 'and removes the permission of the seller');
 select pg_temp.act_as_anon();
 select set_config('test.state', pg_temp.state(), true);
-select results_eq($$ select * from pg_temp.send(external_id => 'ORDER-1', amount => 100.5) $$, $$ values (1, pg_temp.today(), false) $$, 'an identical delivery stays harmless after both');
+select results_eq($$ select * from pg_temp.send(external_id => 'ORDER-1', items => pg_temp.items(100.5)) $$, $$ values (1, pg_temp.today(), false) $$, 'an identical delivery stays harmless after both');
 select is(pg_temp.state(), current_setting('test.state'), 'and records nothing');
 select pg_temp.refused($$ external_id => 'ORDER-1' $$, 'SG017', 'The external id belongs to a different sale', 'a different delivery with that id, without the permission');
 select pg_temp.refused($$ external_id => 'ORDER-2' $$, 'SG018', 'The seller cannot record sales', 'a new delivery without the permission');
@@ -235,7 +278,7 @@ select pg_temp.refused($$ external_id => 'ORDER-2' $$, 'SG018', 'The seller cann
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000001');
 select lives_ok($$ select public.revoke_webhook_token('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.token_id('Store system')) $$, 'the owner revokes the token');
 select pg_temp.act_as_anon();
-select throws_ok($$ select * from pg_temp.send(external_id => 'ORDER-1', amount => 100.5) $$, 'SG014', 'Unknown or revoked token', 'not even an identical delivery works after that');
+select throws_ok($$ select * from pg_temp.send(external_id => 'ORDER-1', items => pg_temp.items(100.5)) $$, 'SG014', 'Unknown or revoked token', 'not even an identical delivery works after that');
 
 -- Constraints and the audit log ----------------------------------------------
 reset role;
@@ -257,7 +300,7 @@ create trigger refuse_audit before insert on public.audit_log
   for each row execute function private.refuse_audit();
 select set_config('test.state', pg_temp.state(), true);
 select pg_temp.act_as_anon();
-select throws_ok($$ select * from public.record_webhook_sale('token-b', 'ORDER-2', pg_temp.code('b1000000-0000-0000-0000-000000000002'), 7, 'USD') $$, 'P0001', null, 'a webhook sale is not recorded without its entry');
+select throws_ok($$ select * from public.record_webhook_sale('token-b', 'ORDER-2', pg_temp.code('b1000000-0000-0000-0000-000000000002'), 'USD', pg_temp.items(7, 'ONLY-B')) $$, 'P0001', null, 'a webhook sale is not recorded without its entry');
 select is(pg_temp.state(), current_setting('test.state'), 'and no number is used');
 select pg_temp.act_as('b0000000-0000-0000-0000-000000000001');
 select throws_ok($$ select public.create_webhook_token('bbbbbbbb-0000-0000-0000-000000000000', 'Other', repeat('2', 64)) $$, 'P0001', null, 'a token is not created without its entry');

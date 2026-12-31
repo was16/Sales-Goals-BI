@@ -23,7 +23,7 @@ export async function recordSaleAction(_: FormState, formData: FormData): Promis
   if (form.state) return form.state;
 
   const result = await recordSale(form.data);
-  if (result.error !== undefined) return { message: result.error, values: form.values };
+  if (result.error) return { ...result.error, values: form.values };
 
   revalidateSales();
   // The sale is not in the list when another month or page is open.
@@ -35,7 +35,7 @@ export async function cancelSaleAction(_: FormState, formData: FormData): Promis
   if (form.state) return form.state;
 
   const { error } = await cancelSale(form.data);
-  if (error) return { message: error, values: form.values };
+  if (error) return { ...error, values: form.values };
 
   revalidateSales();
   return {};
@@ -46,7 +46,7 @@ export async function returnSaleAction(_: FormState, formData: FormData): Promis
   if (form.state) return form.state;
 
   const { error } = await returnSale(form.data);
-  if (error) return { message: error, values: form.values };
+  if (error) return { ...error, values: form.values };
 
   revalidateSales();
   return {};
@@ -57,7 +57,7 @@ export async function cancelReturnAction(_: FormState, formData: FormData): Prom
   if (form.state) return form.state;
 
   const { error } = await cancelReturn(form.data);
-  if (error) return { message: error, values: form.values };
+  if (error) return { ...error, values: form.values };
 
   revalidateSales();
   return {};

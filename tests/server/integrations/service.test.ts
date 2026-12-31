@@ -24,11 +24,14 @@ const rpc = vi.fn();
 let role: "owner" | "manager" | "seller";
 let sellers: unknown[];
 let tokens: unknown[];
+let products: unknown[];
 let reads: string[];
+/** The calls of the query of products. */
+let productCalls: [method: string, ...args: unknown[]][];
 
 /** Resolves to the rows of the table. The first query of every call reads the role of the user. */
 function query(table: string) {
-  let rows = table === "webhook_tokens" ? tokens : [];
+  let rows = { webhook_tokens: tokens, products }[table] ?? [];
   const builder: unknown = new Proxy(
     {},
     {
@@ -36,8 +39,10 @@ function query(table: string) {
         if (method === "then") {
           return (resolve: (result: unknown) => void) => resolve({ data: rows, error: null });
         }
-        return (columns: string) => {
+        return (...args: unknown[]) => {
+          if (table === "products") productCalls.push([method, ...args]);
           if (method === "select") {
+            const columns = String(args[0]);
             reads.push(columns);
             if (table === "memberships") {
               const organizations = { id: organizationId, name: "Aurora", currency: "BRL" };
@@ -58,7 +63,9 @@ beforeEach(() => {
   role = "owner";
   sellers = [];
   tokens = [];
+  products = [];
   reads = [];
+  productCalls = [];
   rpc.mockResolvedValue({ data: null, error: null });
   vi.mocked(requireUser).mockResolvedValue({ id: "u1" } as Awaited<ReturnType<typeof requireUser>>);
   vi.mocked(createClient).mockResolvedValue({ rpc, from: query } as unknown as Awaited<
@@ -114,6 +121,7 @@ describe("getIntegrations", () => {
     ];
     expect(await getIntegrations(organizationId)).toEqual({
       currency: "BRL",
+      product: null,
       webhookUrl: "https://sales.example/api/webhooks/sales",
       tokens: [],
       sellers: [
@@ -121,6 +129,16 @@ describe("getIntegrations", () => {
         { id: "Bia", name: "Bia", code: "sel_b", canRecord: false },
       ],
     });
+  });
+});
+
+describe("the product of the example", () => {
+  it("is the first active one by name", async () => {
+    products = [{ code: "CONSULT", price: 250 }];
+    expect((await getIntegrations(organizationId)).product).toEqual({ code: "CONSULT", price: 250 });
+    expect(productCalls).toContainEqual(["is", "archived_at", null]);
+    expect(productCalls).toContainEqual(["order", "name"]);
+    expect(productCalls).toContainEqual(["limit", 1]);
   });
 });
 

@@ -6,6 +6,7 @@ vi.mock("@/server/auth/service");
 vi.mock("@/server/organizations/service");
 vi.mock("@/server/invitations/service");
 vi.mock("@/server/goals/service");
+vi.mock("@/server/products/service");
 vi.mock("@/server/sales/service");
 vi.mock("@/server/permissions/service");
 vi.mock("@/server/integrations/service");
@@ -27,6 +28,8 @@ import * as organizationActions from "@/server/organizations/actions";
 import * as organizations from "@/server/organizations/service";
 import * as permissionActions from "@/server/permissions/actions";
 import * as permissions from "@/server/permissions/service";
+import * as productActions from "@/server/products/actions";
+import * as products from "@/server/products/service";
 import * as salesActions from "@/server/sales/actions";
 import * as sales from "@/server/sales/service";
 
@@ -106,9 +109,9 @@ describe("server actions stop invalid input before the service", () => {
   });
 
   it.each([
-    ["recordSaleAction", ["organizationId", "amount", "sellerId"], sales.recordSale],
+    ["recordSaleAction", ["organizationId", "items", "sellerId"], sales.recordSale],
     ["cancelSaleAction", ["organizationId", "saleId"], sales.cancelSale],
-    ["returnSaleAction", ["organizationId", "saleId", "amount"], sales.returnSale],
+    ["returnSaleAction", ["organizationId", "saleId", "amount", "items"], sales.returnSale],
     ["cancelReturnAction", ["organizationId", "returnId"], sales.cancelReturn],
     ["findSaleAction", ["organizationId", "number"], sales.getSale],
   ] as const)("%s", async (action, fields, service) => {
@@ -118,10 +121,27 @@ describe("server actions stop invalid input before the service", () => {
       saleId: "1",
       returnId: "1",
       amount: "1,000",
+      items: "[]",
       number: "x",
     };
     const state = await salesActions[action]({}, form(input));
     expect(Object.keys(state.errors ?? {})).toEqual(fields);
+    expect(service).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["createProductAction", ["organizationId", "name", "price", "code"], products.createProduct],
+    [
+      "updateProductAction",
+      ["organizationId", "productId", "name", "price", "code"],
+      products.updateProduct,
+    ],
+    ["archiveProductAction", ["organizationId", "productId", "archived"], products.archiveProduct],
+  ] as const)("%s", async (action, fields, service) => {
+    const input = { organizationId: "1", productId: "1", name: " ", price: "1,5", code: "A B", archived: "x" };
+    const state = await productActions[action]({}, form(input));
+    expect(Object.keys(state.errors ?? {})).toEqual(fields);
+    expect(state.values).toEqual(input);
     expect(service).not.toHaveBeenCalled();
   });
 
@@ -186,17 +206,26 @@ describe("landing pages", () => {
 describe("sales actions", () => {
   it("say which sale was recorded", async () => {
     vi.mocked(sales.recordSale).mockResolvedValue({ number: 1042 });
-    const state = await salesActions.recordSaleAction({}, form({ organizationId, amount: "10" }));
+    const items = JSON.stringify([{ productId: id, price: "10" }]);
+    const state = await salesActions.recordSaleAction({}, form({ organizationId, items }));
     expect(state).toEqual({ success: "Sale #1042 recorded." });
     expect(revalidatePath).toHaveBeenCalledWith("/org/[orgId]/sales", "layout");
   });
 
   it("keep the values when the service refuses", async () => {
-    vi.mocked(sales.returnSale).mockResolvedValue({ error: "Too much." });
+    vi.mocked(sales.returnSale).mockResolvedValue({ error: { message: "Too much." } });
     const values = { organizationId, saleId: id, amount: "10" };
     const state = await salesActions.returnSaleAction({}, form(values));
     expect(state).toEqual({ message: "Too much.", values });
     expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("show an error of the database on its line", async () => {
+    const errors = { "items[0].productId": ["This product was archived."] };
+    vi.mocked(sales.recordSale).mockResolvedValue({ error: { errors } });
+    const items = JSON.stringify([{ productId: id, price: "10" }]);
+    const state = await salesActions.recordSaleAction({}, form({ organizationId, items }));
+    expect(state).toEqual({ errors, values: { organizationId, items } });
   });
 
   it("open a sale by its number", async () => {
@@ -211,6 +240,39 @@ describe("sales actions", () => {
     const state = await salesActions.findSaleAction({}, form({ organizationId, number: "1042" }));
     expect(state.errors).toEqual({ number: ["This sale was not found."] });
     expect(redirect).not.toHaveBeenCalled();
+  });
+});
+
+describe("product actions", () => {
+  const product = { organizationId, name: " Installation ", price: "420", code: "INSTALL" };
+  const archived = { organizationId, productId: id, archived: "true" };
+  const cases = [
+    ["createProductAction", product, products.createProduct, "Installation created."],
+    ["updateProductAction", { ...product, productId: id }, products.updateProduct, "Installation saved."],
+    ["archiveProductAction", archived, products.archiveProduct, "Product archived."],
+    [
+      "archiveProductAction",
+      { ...archived, archived: "false" },
+      products.archiveProduct,
+      "Product restored.",
+    ],
+  ] as const;
+
+  it.each(cases)("%s says what it did", async (action, input, service, success) => {
+    vi.mocked<(input: never) => Promise<object | null>>(service).mockResolvedValue(null);
+    expect(await productActions[action]({}, form(input))).toEqual({ success });
+    expect(service).toHaveBeenCalledOnce();
+    expect(vi.mocked(revalidatePath).mock.calls).toEqual([
+      [`/org/${organizationId}/settings/products`],
+      [`/org/${organizationId}/sales`],
+    ]);
+  });
+
+  it.each(cases)("%s keeps the values when the service refuses", async (action, input, service) => {
+    const errors = { name: ["Taken."] };
+    vi.mocked<(input: never) => Promise<object | null>>(service).mockResolvedValue({ errors });
+    expect(await productActions[action]({}, form(input))).toEqual({ errors, values: input });
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 });
 

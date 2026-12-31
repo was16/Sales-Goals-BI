@@ -1,8 +1,11 @@
 import { z } from "zod";
-import { amountSchema } from "@/server/amount";
+import { amountSchema, POSITIVE_MESSAGE, refundSchema } from "@/server/amount";
 import { organizationIdSchema } from "@/server/organizations/schema";
 
 const NUMBER_MESSAGE = "Enter a sale number like 1042.";
+export const LINES_MESSAGE = "Add from 1 to 50 products.";
+export const REPEATED_MESSAGE = "This product is already in the sale.";
+export const RETURN_LINES_MESSAGE = "Choose at least one product.";
 
 export const saleNumberSchema = z
   .string(NUMBER_MESSAGE)
@@ -18,9 +21,35 @@ export const pageSchema = z
   .pipe(z.number().min(1))
   .catch(1);
 
+/** From 1 to 50 lines, which a form sends as JSON in one field, with the values as typed. */
+function linesSchema<Line extends z.ZodType>(line: Line, message: string) {
+  return z
+    .string(message)
+    .transform((text, context): unknown => {
+      try {
+        return JSON.parse(text);
+      } catch {
+        context.addIssue({ code: "custom", message });
+        return z.NEVER;
+      }
+    })
+    .pipe(z.array(line, message).min(1, message).max(50, message));
+}
+
 export const recordSaleSchema = z.object({
   organizationId: organizationIdSchema,
-  amount: amountSchema,
+  items: linesSchema(
+    z.object({ productId: z.uuid("Choose a product."), price: amountSchema }),
+    LINES_MESSAGE,
+  ).superRefine((lines, context) => {
+    const ids = lines.map(({ productId }) => productId.toLowerCase());
+    ids.forEach((id, index) => {
+      // An empty choice already has its own message.
+      if (id !== "" && ids.indexOf(id) < index) {
+        context.addIssue({ code: "custom", path: [index, "productId"], message: REPEATED_MESSAGE });
+      }
+    });
+  }),
   // Sellers do not send it, because they always record for themselves.
   sellerId: z.uuid("Choose a seller.").optional(),
 });
@@ -30,7 +59,17 @@ export const cancelSaleSchema = z.object({
   saleId: z.uuid(),
 });
 
-export const returnSaleSchema = cancelSaleSchema.extend({ amount: amountSchema });
+export const returnSaleSchema = cancelSaleSchema
+  .extend({
+    /** The money given back. */
+    amount: refundSchema,
+    /** Only for sales with products. The others are returned by amount. */
+    items: linesSchema(z.object({ saleItemId: z.uuid() }), RETURN_LINES_MESSAGE).optional(),
+  })
+  .refine(({ amount, items }) => items !== undefined || amount !== 0, {
+    path: ["amount"],
+    error: POSITIVE_MESSAGE,
+  });
 
 export const cancelReturnSchema = z.object({
   organizationId: organizationIdSchema,

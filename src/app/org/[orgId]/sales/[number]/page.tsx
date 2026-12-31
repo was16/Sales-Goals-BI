@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDay } from "@/lib/day";
 import { formatMoney } from "@/lib/money";
 import { requireOrganization } from "@/server/organizations/service";
@@ -55,6 +56,46 @@ export default async function SalePage({ params }: PageProps<"/org/[orgId]/sales
         </CardContent>
       </Card>
 
+      <Card>
+        <CardHeader>
+          <CardTitle>
+            <h2>Products</h2>
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {sale.lines.length === 0 ? (
+            <p className="text-muted-foreground">
+              This sale was recorded before the app had products.
+            </p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Product</TableHead>
+                  <TableHead className="text-right">Price</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {sale.lines.map(({ id, name, code, price, listPrice }) => (
+                  <TableRow key={id}>
+                    <TableCell className="whitespace-normal wrap-anywhere">
+                      <p className="font-medium">{name}</p>
+                      <p className="text-muted-foreground">{code}</p>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <p>{money(price)}</p>
+                      {price !== listPrice && (
+                        <p className="text-muted-foreground">List price: {money(listPrice)}</p>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+
       {sale.canReturn && (
         <Card>
           <CardHeader>
@@ -62,11 +103,20 @@ export default async function SalePage({ params }: PageProps<"/org/[orgId]/sales
               <h2>Register a return</h2>
             </CardTitle>
             <CardDescription>
-              For the whole amount left or for part of it. It counts today.
+              {sale.lines.length === 0
+                ? "For the whole amount left or for part of it."
+                : "For all the products left or for some of them."}{" "}
+              It counts today.
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <ReturnSaleForm organizationId={orgId} saleId={sale.id} left={sale.left} />
+            <ReturnSaleForm
+              organizationId={orgId}
+              saleId={sale.id}
+              left={sale.left}
+              lines={sale.lines}
+              currency={currency}
+            />
           </CardContent>
         </Card>
       )}
@@ -80,12 +130,24 @@ export default async function SalePage({ params }: PageProps<"/org/[orgId]/sales
           </CardHeader>
           <CardContent>
             <ul className="divide-y">
-              {sale.returns.map(({ id, day, amount, canceled, canCancel }) => (
+              {sale.returns.map(({ id, day, amount, canceled, canCancel, items, fee, refunded }) => (
                 <li
                   key={id}
                   className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
                 >
-                  <span>{formatDay(day)}</span>
+                  <div className="grid min-w-0 gap-1">
+                    <span>{formatDay(day)}</span>
+                    {items.map((name, index) => (
+                      <span key={index} className="text-muted-foreground wrap-anywhere">
+                        {name}
+                      </span>
+                    ))}
+                    {fee > 0 && (
+                      <span className="text-muted-foreground">
+                        {money(refunded)} refunded, {money(fee)} fee
+                      </span>
+                    )}
+                  </div>
                   <span className="flex flex-wrap items-center gap-2">
                     {canceled && <Badge variant="secondary">Canceled</Badge>}
                     {canceled ? <s>{money(amount)}</s> : money(amount)}

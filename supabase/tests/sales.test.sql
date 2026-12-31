@@ -1,7 +1,7 @@
 -- Recording and canceling sales and returns, who can do it, and the monthly total.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(96);
+select plan(144);
 
 create function pg_temp.act_as(user_id uuid) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object('sub', user_id, 'role', 'authenticated')::text, true),
@@ -34,6 +34,29 @@ create function pg_temp.total(months_ahead int) returns numeric language sql as 
   select public.sales_total('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.month(months_ahead));
 $$;
 
+-- One line of a sale.
+create function pg_temp.items(price numeric, product_id uuid default 'a6000000-0000-0000-0000-000000000001')
+returns jsonb language sql as $$
+  select jsonb_build_array(jsonb_build_object('product_id', product_id, 'price', price));
+$$;
+-- The same line in the log.
+create function pg_temp.logged(price numeric) returns jsonb language sql as $$
+  select jsonb_build_array(jsonb_build_object('name', 'Consultation', 'price', price, 'list_price', 100));
+$$;
+-- The code of the error of a call, with its detail and its hint.
+create function pg_temp.refusal(call text) returns text language plpgsql as $$
+declare
+  detail text;
+  hint text;
+begin
+  execute call;
+  return 'accepted';
+exception when others then
+  get stacked diagnostics detail = pg_exception_detail, hint = pg_exception_hint;
+  return concat_ws(' ', sqlstate, nullif(detail, ''), nullif(hint, ''));
+end;
+$$;
+
 insert into auth.users (id, email, email_confirmed_at) values
   ('a0000000-0000-0000-0000-000000000001', 'owner@a.example', now()),
   ('a0000000-0000-0000-0000-000000000002', 'manager@a.example', now()),
@@ -51,6 +74,16 @@ insert into public.memberships (id, organization_id, user_id, role, display_name
   ('a1000000-0000-0000-0000-000000000004', 'aaaaaaaa-0000-0000-0000-000000000000', 'a0000000-0000-0000-0000-000000000004', 'seller', 'Bia'),
   ('b1000000-0000-0000-0000-000000000001', 'bbbbbbbb-0000-0000-0000-000000000000', 'b0000000-0000-0000-0000-000000000001', 'owner', 'Owner B'),
   ('b1000000-0000-0000-0000-000000000002', 'bbbbbbbb-0000-0000-0000-000000000000', 'b0000000-0000-0000-0000-000000000002', 'seller', 'Seller B');
+insert into public.products (id, organization_id, name, code, price, archived_at) values
+  ('a6000000-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000000', 'Consultation', 'CONSULT', 100, null),
+  ('a6000000-0000-0000-0000-000000000002', 'aaaaaaaa-0000-0000-0000-000000000000', 'Installation', 'INSTALL', 250.10, null),
+  ('a6000000-0000-0000-0000-000000000003', 'aaaaaaaa-0000-0000-0000-000000000000', 'Old course', 'OLD', 80, now()),
+  ('a6000000-0000-0000-0000-000000000004', 'aaaaaaaa-0000-0000-0000-000000000000', 'Delivery', 'DELIVERY', 250, null),
+  ('b6000000-0000-0000-0000-000000000001', 'bbbbbbbb-0000-0000-0000-000000000000', 'Product B', 'CONSULT', 10, null);
+-- For a sale with 50 lines.
+insert into public.products (id, organization_id, name, code, price)
+select ('a6000000-0000-0000-0000-000000000' || n)::uuid, 'aaaaaaaa-0000-0000-0000-000000000000', 'Service ' || n, 'SERVICE-' || n, 1
+from generate_series(101, 150) n;
 -- Ana can do everything with her sales. Bia keeps the defaults, so she can only record.
 insert into public.seller_permissions (organization_id, seller_id, permission) values
   ('aaaaaaaa-0000-0000-0000-000000000000', 'a1000000-0000-0000-0000-000000000003', 'cancel_sales'),
@@ -65,41 +98,55 @@ select is(private.day_at('America/Sao_Paulo', '2027-01-01 03:00:00+00'), '2027-0
 -- Recording ------------------------------------------------------------------
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000003');
 select is(public.current_day('aaaaaaaa-0000-0000-0000-000000000000'), pg_temp.day(0), 'a seller gets the current day');
-select is(public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', 100.50), 1, 'the first sale of an organization has number 1');
+select is(public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.items(100.50)), 1, 'the first sale of an organization has number 1');
 select results_eq(
   $$ select seller_id, amount, sold_on, occurred_at, canceled_at from public.sales $$,
   $$ values ('a1000000-0000-0000-0000-000000000003'::uuid, 100.50, pg_temp.day(0), now(), null::timestamptz) $$,
   'a seller records in their own name, today');
-select is(public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', 50, 'a1000000-0000-0000-0000-000000000003'), 2, 'the next one has number 2, and a seller can name themselves');
-select throws_ok($$ select public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', 50, 'a1000000-0000-0000-0000-000000000004') $$, '42501', null, 'a seller cannot record for a colleague');
+select is(public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.items(50), 'a1000000-0000-0000-0000-000000000003'), 2, 'the next one has number 2, and a seller can name themselves');
+select throws_ok($$ select public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.items(50), 'a1000000-0000-0000-0000-000000000004') $$, '42501', null, 'a seller cannot record for a colleague');
 select pg_temp.act_as('b0000000-0000-0000-0000-000000000002');
-select is(public.record_sale('bbbbbbbb-0000-0000-0000-000000000000', 10), 1, 'another organization has its own numbers');
+select is(public.record_sale('bbbbbbbb-0000-0000-0000-000000000000', pg_temp.items(10, 'b6000000-0000-0000-0000-000000000001')), 1, 'another organization has its own numbers');
 
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000002');
-select is(public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', 200, 'a1000000-0000-0000-0000-000000000004'), 3, 'a manager records for a seller');
+select is(public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.items(200), 'a1000000-0000-0000-0000-000000000004'), 3, 'a manager records for a seller');
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000001');
-select is(public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', 300, 'a1000000-0000-0000-0000-000000000003'), 4, 'and so does an owner');
+select is(public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.items(300), 'a1000000-0000-0000-0000-000000000003'), 4, 'and so does an owner');
 select results_eq(
   $$ select number, seller_id, amount from public.sales where number > 2 order by number $$,
   $$ values (3, 'a1000000-0000-0000-0000-000000000004'::uuid, 200.00), (4, 'a1000000-0000-0000-0000-000000000003', 300.00) $$,
   'both sales count for the chosen seller');
-select throws_ok($$ select public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', 1, 'a1000000-0000-0000-0000-000000000001') $$, 'SG004', null, 'an owner cannot be credited');
-select throws_ok($$ select public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', 1, 'a1000000-0000-0000-0000-000000000002') $$, 'SG004', null, 'a manager cannot be credited');
-select throws_ok($$ select public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', 1) $$, 'SG004', null, 'an owner must choose a seller');
-select throws_ok($$ select public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', 1, 'b1000000-0000-0000-0000-000000000002') $$, 'SG004', null, 'a seller of another organization cannot be credited');
+select throws_ok($$ select public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.items(1), 'a1000000-0000-0000-0000-000000000001') $$, 'SG004', null, 'an owner cannot be credited');
+select throws_ok($$ select public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.items(1), 'a1000000-0000-0000-0000-000000000002') $$, 'SG004', null, 'a manager cannot be credited');
+select throws_ok($$ select public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.items(1)) $$, 'SG004', null, 'an owner must choose a seller');
+select throws_ok($$ select public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.items(1), 'b1000000-0000-0000-0000-000000000002') $$, 'SG004', null, 'a seller of another organization cannot be credited');
 
--- Amounts --------------------------------------------------------------------
+-- Lines and amounts ----------------------------------------------------------
 reset role;
 -- A sale of last month, which can be returned.
 insert into public.sales (organization_id, number, seller_id, amount, sold_on) values
   ('aaaaaaaa-0000-0000-0000-000000000000', 1001, 'a1000000-0000-0000-0000-000000000003', 500, pg_temp.month(-1));
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000003');
-select throws_ok($$ select public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', null) $$, 'SG005', null, 'sale: a missing amount is refused');
-select throws_ok($$ select public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', 'NaN') $$, 'SG005', null, 'sale: NaN is refused');
-select throws_ok($$ select public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', 0) $$, 'SG005', null, 'sale: zero is refused');
-select throws_ok($$ select public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', -1) $$, 'SG005', null, 'sale: a negative amount is refused');
-select throws_ok($$ select public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', 10.005) $$, 'SG005', null, 'sale: a third decimal is refused, not rounded');
-select throws_ok($$ select public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', 10000000000) $$, 'SG005', null, 'sale: an amount over the limit is refused');
+select is(pg_temp.refusal(format('select public.record_sale(%L, %L)', 'aaaaaaaa-0000-0000-0000-000000000000', v.items)), v.refusal, 'sale: ' || v.name)
+from (values
+  (null, 'SG027', 'no list'),
+  ('{}', 'SG027', 'an object'),
+  ('[]', 'SG027', 'no lines'),
+  ((select jsonb_agg(pg_temp.items(1) -> 0)::text from generate_series(1, 51)), 'SG027', '51 lines'),
+  ('[1]', 'SG028 0 product_id', 'a line that is not an object'),
+  ('[{"product_id":"a6000000-0000-0000-0000-000000000001","price":1}, {"product_id":7,"price":1}]', 'SG028 1 product_id', 'a number as product'),
+  ('[{"product_id":"a6000000-0000-0000-0000-000000000001"}]', 'SG028 0 price', 'no price'),
+  ('[{"product_id":"a6000000-0000-0000-0000-000000000001","price":"1"}]', 'SG028 0 price', 'a text as price'),
+  ('[{"product_id":"a6000000-0000-0000-0000-000000000001","price":0}]', 'SG028 0 price', 'a price of zero'),
+  ('[{"product_id":"a6000000-0000-0000-0000-000000000001","price":10.005}]', 'SG028 0 price', 'a price with a third decimal, which is not rounded'),
+  ('[{"product_id":"a6000000-0000-0000-0000-000000000001","price":1}, {"product_id":"a6000000-0000-0000-0000-000000000001","price":10000000000}]', 'SG028 1 price', 'a price over the limit'),
+  ('[{"product_id":"b6000000-0000-0000-0000-000000000001","price":1}, {"product_id":"a6000000-0000-0000-0000-000000000001","price":1}, {"product_id":"x","price":1}]', 'SG029 0,2', 'an unknown product and one of another organization'),
+  ('[{"product_id":"a6000000-0000-0000-0000-000000000001","price":1}, {"product_id":"a6000000-0000-0000-0000-000000000003","price":1}]', 'SG030 1', 'an archived product'),
+  ('[{"product_id":"a6000000-0000-0000-0000-000000000003","price":1}, {"product_id":"x","price":1}]', 'SG029 1', 'an archived and an unknown product'),
+  ('[{"product_id":"a6000000-0000-0000-0000-000000000001","price":9999999999.99}, {"product_id":"a6000000-0000-0000-0000-000000000002","price":0.01}]', 'SG031', 'a total over the limit'),
+  ('[{"product_id":"a6000000-0000-0000-0000-000000000001","price":1}, {"product_id":"a6000000-0000-0000-0000-000000000001","price":2}, {"product_id":"a6000000-0000-0000-0000-000000000001","price":1}]', 'SG041 1,2', 'the same product three times'),
+  ('[{"product_id":"a6000000-0000-0000-0000-000000000001","price":1}, {"product_id":"a6000000-0000-0000-0000-000000000002","price":1}, {"product_id":"A6000000-0000-0000-0000-000000000001","price":1}]', 'SG041 2', 'the same product, with its id in capital letters')
+) as v (items, refusal, name);
 select throws_ok($$ select public.return_sale('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.sale(1001), null) $$, 'SG005', null, 'return: a missing amount is refused');
 select throws_ok($$ select public.return_sale('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.sale(1001), 'NaN') $$, 'SG005', null, 'return: NaN is refused');
 select throws_ok($$ select public.return_sale('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.sale(1001), 0) $$, 'SG005', null, 'return: zero is refused');
@@ -177,11 +224,11 @@ select throws_ok($$ select public.cancel_return('aaaaaaaa-0000-0000-0000-0000000
 select set_eq(
   $$ select pg_temp.author(id), entity, entity_id, payload from public.audit_log where action = 'sale.recorded' $$,
   $$ values
-    ('a0000000-0000-0000-0000-000000000003'::uuid, 'sale', pg_temp.sale(1), jsonb_build_object('number', 1, 'seller_id', 'a1000000-0000-0000-0000-000000000003', 'day', pg_temp.day(0), 'currency', 'BRL', 'amount', 100.50)),
-    ('a0000000-0000-0000-0000-000000000003', 'sale', pg_temp.sale(2), jsonb_build_object('number', 2, 'seller_id', 'a1000000-0000-0000-0000-000000000003', 'day', pg_temp.day(0), 'currency', 'BRL', 'amount', 50)),
-    ('a0000000-0000-0000-0000-000000000002', 'sale', pg_temp.sale(3), jsonb_build_object('number', 3, 'seller_id', 'a1000000-0000-0000-0000-000000000004', 'day', pg_temp.day(0), 'currency', 'BRL', 'amount', 200)),
-    ('a0000000-0000-0000-0000-000000000001', 'sale', pg_temp.sale(4), jsonb_build_object('number', 4, 'seller_id', 'a1000000-0000-0000-0000-000000000003', 'day', pg_temp.day(0), 'currency', 'BRL', 'amount', 300)) $$,
-  'each sale is logged with its author, number, seller, day, currency and amount');
+    ('a0000000-0000-0000-0000-000000000003'::uuid, 'sale', pg_temp.sale(1), jsonb_build_object('number', 1, 'seller_id', 'a1000000-0000-0000-0000-000000000003', 'day', pg_temp.day(0), 'currency', 'BRL', 'amount', 100.50, 'items', pg_temp.logged(100.50))),
+    ('a0000000-0000-0000-0000-000000000003', 'sale', pg_temp.sale(2), jsonb_build_object('number', 2, 'seller_id', 'a1000000-0000-0000-0000-000000000003', 'day', pg_temp.day(0), 'currency', 'BRL', 'amount', 50, 'items', pg_temp.logged(50))),
+    ('a0000000-0000-0000-0000-000000000002', 'sale', pg_temp.sale(3), jsonb_build_object('number', 3, 'seller_id', 'a1000000-0000-0000-0000-000000000004', 'day', pg_temp.day(0), 'currency', 'BRL', 'amount', 200, 'items', pg_temp.logged(200))),
+    ('a0000000-0000-0000-0000-000000000001', 'sale', pg_temp.sale(4), jsonb_build_object('number', 4, 'seller_id', 'a1000000-0000-0000-0000-000000000003', 'day', pg_temp.day(0), 'currency', 'BRL', 'amount', 300, 'items', pg_temp.logged(300))) $$,
+  'each sale is logged with its author, number, seller, day, currency, amount and products');
 select set_eq(
   $$ select pg_temp.author(id), entity, entity_id, payload from public.audit_log where action = 'sale.canceled' $$,
   $$ values
@@ -229,7 +276,7 @@ select throws_ok($$ select public.cancel_return('aaaaaaaa-0000-0000-0000-0000000
 reset role;
 delete from public.seller_permissions where seller_id = 'a1000000-0000-0000-0000-000000000004';
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000004');
-select throws_ok($$ select public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', 1) $$, '42501', null, 'without permission, a seller cannot record');
+select throws_ok($$ select public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.items(1)) $$, '42501', null, 'without permission, a seller cannot record');
 
 -- Reading --------------------------------------------------------------------
 select set_eq('select number from public.sales', array[3, 1005], 'a seller always reads their own sales, and no others');
@@ -288,7 +335,7 @@ create temporary table sales_before as select * from public.sales;
 create temporary table returns_before as select * from public.sale_returns;
 
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000001');
-select throws_ok($$ select public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', 1, 'a1000000-0000-0000-0000-000000000003') $$, 'P0001', null, 'a sale is not recorded without its entry');
+select throws_ok($$ select public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.items(1), 'a1000000-0000-0000-0000-000000000003') $$, 'P0001', null, 'a sale is not recorded without its entry');
 select throws_ok($$ select public.cancel_sale('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.sale(1)) $$, 'P0001', null, 'a sale is not canceled without its entry');
 select throws_ok($$ select public.return_sale('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.sale(1002), 1) $$, 'P0001', null, 'a return is not registered without its entry');
 select throws_ok($$ select public.cancel_return('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.return_of(1005)) $$, 'P0001', null, 'a return is not canceled without its entry');
@@ -296,6 +343,109 @@ reset role;
 select set_eq('select * from public.sales', 'select * from sales_before', 'the sales are unchanged');
 select set_eq('select * from public.sale_returns', 'select * from returns_before', 'the returns are unchanged');
 select is((select sale_count from public.organizations where id = 'aaaaaaaa-0000-0000-0000-000000000000'), 4, 'and no number was used');
+drop trigger refuse_audit on public.audit_log;
+
+-- Products -------------------------------------------------------------------
+create function pg_temp.product_sale(sale_number int, lines jsonb) returns void language plpgsql as $$
+declare
+  number int := public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', lines, 'a1000000-0000-0000-0000-000000000003');
+begin
+  if number <> sale_number then
+    raise exception 'The sale has number %', number;
+  end if;
+end;
+$$;
+-- Returns start on the day after the sale.
+create function pg_temp.move_to_yesterday(sale_number int) returns void language sql security definer as $$
+  update public.sales set sold_on = pg_temp.day(-1) where id = pg_temp.sale(sale_number);
+$$;
+-- Some lines of a sale, by position.
+create function pg_temp.lines(sale_number int, variadic positions int[]) returns jsonb language sql security definer as $$
+  select jsonb_agg(jsonb_build_object('sale_item_id', i.id) order by i.position)
+  from public.sale_items i where i.sale_id = pg_temp.sale(sale_number) and i.position = any (positions);
+$$;
+create function pg_temp.return_lines(sale_number int, amount numeric, items jsonb) returns text language sql as $$
+  select pg_temp.refusal(format('select public.return_sale(%L, %L, %L, %L)', 'aaaaaaaa-0000-0000-0000-000000000000', pg_temp.sale(sale_number), amount, items));
+$$;
+-- The net amount of the month and the returns in full of Ana, on the dashboard.
+create function pg_temp.numbers() returns numeric[] language sql as $$
+  select array[
+    (d -> 'company' ->> 'sold')::numeric - (d -> 'company' ->> 'returned')::numeric,
+    (select (s ->> 'full_return_count')::numeric from jsonb_array_elements(d -> 'ranking') s where s ->> 'name' = 'Ana')
+  ]
+  from public.dashboard('aaaaaaaa-0000-0000-0000-000000000000') d;
+$$;
+
+-- The numbers in test.numbers, plus these.
+create function pg_temp.changed(net numeric, full_returns numeric) returns numeric[] language sql as $$
+  select array[n[1] + net, n[2] + full_returns] from (select current_setting('test.numbers')::numeric[] as n) v;
+$$;
+
+select pg_temp.act_as('a0000000-0000-0000-0000-000000000001');
+select lives_ok($$ select pg_temp.product_sale(5, pg_temp.items(59.97) || pg_temp.items(250.10, 'a6000000-0000-0000-0000-000000000002')) $$, 'a sale can have several products');
+select is((select amount from public.sales where number = 5), 310.07, 'its amount is the sum of its lines');
+select lives_ok($$ select public.update_product('aaaaaaaa-0000-0000-0000-000000000000', 'a6000000-0000-0000-0000-000000000001', 'Home consultation', 120, 'HOME') $$, 'a product changes');
+select lives_ok($$ select public.set_product_archived('aaaaaaaa-0000-0000-0000-000000000000', 'a6000000-0000-0000-0000-000000000002', true) $$, 'and the other one is archived');
+select results_eq(
+  $$ select position::int, product_id, name, code, list_price, price from public.sale_items where sale_id = pg_temp.sale(5) order by position $$,
+  $$ values
+    (1, 'a6000000-0000-0000-0000-000000000001'::uuid, 'Consultation', 'CONSULT', 100.00, 59.97),
+    (2, 'a6000000-0000-0000-0000-000000000002', 'Installation', 'INSTALL', 250.10, 250.10) $$,
+  'the lines keep the name, the code and the price of the list of when they were sold');
+select lives_ok($$ select pg_temp.product_sale(6, pg_temp.items(250) || pg_temp.items(250, 'a6000000-0000-0000-0000-000000000004')) $$, 'a sale of two products of 250.00');
+select lives_ok($$ select pg_temp.product_sale(7, (select jsonb_agg(pg_temp.items(0.01, ('a6000000-0000-0000-0000-000000000' || n)::uuid) -> 0) from generate_series(101, 150) n)) $$, '50 lines are accepted');
+select is(pg_temp.return_lines(6, 500, pg_temp.lines(6, 1, 2)), 'SG012', 'products cannot be returned on the day of the sale');
+select pg_temp.move_to_yesterday(n) from unnest(array[5, 6]) n;
+
+-- The customer paid 500.00 and got 450.00 back.
+select set_config('test.numbers', pg_temp.numbers()::text, true);
+select is(pg_temp.return_lines(6, 450, pg_temp.lines(6, 1, 2)), 'accepted', 'all the products come back, with a lower refund');
+select results_eq(
+  $$ select amount, fee, returned_on from public.sale_returns where sale_id = pg_temp.sale(6) $$,
+  $$ values (500.00, 50.00, pg_temp.day(0)) $$, 'the return has the value of the products, and the rest is a fee');
+select results_eq(
+  $$ select l.payload from public.audit_log l join public.sale_returns r on r.id = l.entity_id where l.action = 'return.recorded' and r.sale_id = pg_temp.sale(6) $$,
+  $$ values (jsonb_build_object('sale_number', 6, 'seller_id', 'a1000000-0000-0000-0000-000000000003', 'day', pg_temp.day(0), 'currency', 'BRL', 'amount', 500, 'fee', 50,
+    'items', '[{"name": "Home consultation", "price": 250, "list_price": 120}, {"name": "Delivery", "price": 250, "list_price": 250}]'::jsonb)) $$,
+  'the log has the products and the fee');
+select is(pg_temp.numbers(), pg_temp.changed(-500, 1), 'the sale loses its whole value, and is a return in full');
+select is(pg_temp.return_lines(6, 0, pg_temp.lines(6, 1, 2)), 'SG033 0,1', 'no products are left');
+select lives_ok($$ select public.cancel_return('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.return_of(6)) $$, 'the return is canceled');
+select is(pg_temp.numbers(), pg_temp.changed(0, 0), 'and stops counting');
+select is(pg_temp.return_lines(6, 250, pg_temp.lines(6, 1)), 'accepted', 'then the products can be returned again, one by one');
+select is(pg_temp.numbers(), pg_temp.changed(-250, 0), 'one product is not a return in full');
+select is(pg_temp.return_lines(6, 0, pg_temp.lines(6, 1, 2)), 'SG033 0', 'the same product cannot come back twice');
+select is(pg_temp.return_lines(6, 0, pg_temp.lines(6, 2)), 'accepted', 'the other one, without giving money back');
+select is(pg_temp.numbers(), pg_temp.changed(-500, 1), 'both together are a return in full');
+
+-- Refused returns.
+select is(pg_temp.return_lines(v.sale_number, v.amount, v.items), v.refusal, 'return: ' || v.name)
+from (values
+  (5, 0, null, 'SG032', 'a sale with products needs them'),
+  (1002, 10, pg_temp.lines(5, 1), 'SG032', 'a sale without products cannot have them'),
+  (5, 0, '{}', 'SG027', 'products that are not a list'),
+  (5, 0, '[]', 'SG027', 'no products'),
+  (5, 0, '[{"sale_item_id": 1}]', 'SG028 0 sale_item_id', 'a number as line'),
+  (5, 0, pg_temp.lines(5, 1) || pg_temp.lines(6, 1), 'SG028 1 sale_item_id', 'a line of another sale'),
+  (5, 0, pg_temp.lines(5, 1, 2) || pg_temp.lines(5, 1), 'SG028 2 sale_item_id', 'a repeated line'),
+  (5, null, pg_temp.lines(5, 1), 'SG005', 'no refund'),
+  (5, 'NaN', pg_temp.lines(5, 1), 'SG005', 'NaN as refund'),
+  (5, -1, pg_temp.lines(5, 1), 'SG005', 'a negative refund'),
+  (5, 1.005, pg_temp.lines(5, 1), 'SG005', 'a refund with a third decimal'),
+  (5, 59.98, pg_temp.lines(5, 1), 'SG034', 'a refund one cent above the value of the products')
+) as v (sale_number, amount, items, refusal, name);
+select is_empty($$ select 1 from public.sale_returns where sale_id = pg_temp.sale(5) $$, 'and none of them leaves anything behind');
+select is(pg_temp.return_lines(5, 310.07, pg_temp.lines(5, 1, 2)), 'accepted', 'a product archived after the sale does not stop the return');
+select results_eq(
+  $$ select r.amount, r.fee, i.position::int from public.sale_returns r
+     join public.sale_return_items u on u.return_id = r.id join public.sale_items i on i.id = u.sale_item_id
+     where r.sale_id = pg_temp.sale(5) order by 3 $$,
+  $$ values (310.07, 0.00, 1), (310.07, 0.00, 2) $$, 'and without a fee, the refund is the value of the products');
+select is(pg_temp.return_lines(1002, 10, null), 'accepted', 'a sale without products is returned by amount');
+select results_eq(
+  $$ select r.amount, r.fee, count(u.*) from public.sale_returns r left join public.sale_return_items u on u.return_id = r.id where r.sale_id = pg_temp.sale(1002) group by r.id $$,
+  $$ values (10.00, 0.00, 0::bigint) $$, 'without a fee and without products');
+reset role;
 
 select * from finish();
 rollback;

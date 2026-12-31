@@ -20,6 +20,22 @@ type ReturnRow = {
   sales: { number: number; memberships: { display_name: string } };
 };
 
+type LineRow = {
+  id: string;
+  name: string;
+  code: string;
+  list_price: number;
+  price: number;
+};
+
+type ReturnedLinesRow = {
+  amount: number;
+  /** The part of the amount that was not given back. */
+  fee: number;
+  canceled_at: string | null;
+  sale_return_items: { sale_item_id: string }[];
+};
+
 // The can* flags only decide which buttons appear: the database enforces the rules.
 
 export function toSale(row: SaleRow, today: string, permissions: readonly Permission[]) {
@@ -61,5 +77,35 @@ export function toReturn(row: ReturnRow, today: string, permissions: readonly Pe
     amount: row.amount,
     canceled,
     canCancel: !canceled && row.returned_on >= today && permissions.includes("return_sales"),
+  };
+}
+
+/** The products of a sale, and which ones came back. */
+export function toLines(items: readonly LineRow[], returns: readonly ReturnedLinesRow[]) {
+  const returned = new Set(
+    returns
+      .filter(({ canceled_at }) => canceled_at === null)
+      .flatMap(({ sale_return_items }) => sale_return_items.map(({ sale_item_id }) => sale_item_id)),
+  );
+
+  return items.map(({ id, name, code, list_price, price }) => ({
+    id,
+    name,
+    code,
+    price,
+    /** The price of the list when it was sold. */
+    listPrice: list_price,
+    returned: returned.has(id),
+  }));
+}
+
+/** What came back in a return, in the order of the sale, and how the money was split. */
+export function toReturnedLines(row: ReturnedLinesRow, items: readonly LineRow[]) {
+  const returned = new Set(row.sale_return_items.map(({ sale_item_id }) => sale_item_id));
+  return {
+    fee: row.fee,
+    refunded: (toCents(row.amount) - toCents(row.fee)) / 100,
+    /** The names of the products. Empty for returns by amount. */
+    items: items.filter(({ id }) => returned.has(id)).map(({ name }) => name),
   };
 }

@@ -22,6 +22,7 @@ const entry = (row: Partial<EntryRow>) =>
 // The payloads are the ones that the functions of the migrations write.
 const sale = { number: 12, seller_id, day: "2026-12-05", currency: "BRL", amount: 1499.9 };
 const saleReturn = { sale_number: 12, seller_id, day: "2026-12-06", currency: "BRL", amount: 200 };
+const product = { name: "Installation", code: "INSTALL", price: 420 };
 const goal = { period: "2026-12-01", seller_id, currency: "USD", old_amount: null, new_amount: null };
 const date = { day: "2026-12-25", name: "Christmas", kind: "day_off", repeats: true };
 const tv = { show_ranking: true, show_company: true, show_amounts: false, ranking_order: "goal" };
@@ -33,9 +34,51 @@ const cases: [action: string, payload: object, text: string, changes?: string[]]
     { ...sale, external_id: "ORDER-1042", token_id },
     "Recorded sale #12 of Ana: R$1,499.90. Number in the other system: ORDER-1042.",
   ],
+  [
+    "sale.recorded",
+    {
+      ...sale,
+      items: [
+        { name: "Decor plan, 6 months", price: 1190, list_price: 1190 },
+        { name: "Installation", price: 309.9, list_price: 420 },
+      ],
+      external_id: "ORDER-1042",
+      token_id,
+    },
+    "Recorded sale #12 of Ana: R$1,499.90. Products: Decor plan, 6 months; Installation. Number in the other system: ORDER-1042.",
+  ],
   ["sale.canceled", sale, "Canceled sale #12 of Ana, from Dec 5, 2026: R$1,499.90."],
   ["return.recorded", saleReturn, "Recorded a return of sale #12 of Ana: R$200.00."],
+  [
+    "return.recorded",
+    { ...saleReturn, items: [{ name: "Home consultation", price: 200 }], fee: 50 },
+    "Recorded a return of sale #12 of Ana: R$200.00. Products: Home consultation. Fee: R$50.00.",
+  ],
+  [
+    "return.recorded",
+    { ...saleReturn, items: [{ name: "Home consultation", price: 200 }], fee: 0 },
+    "Recorded a return of sale #12 of Ana: R$200.00. Products: Home consultation.",
+  ],
   ["return.canceled", saleReturn, "Canceled a return of sale #12 of Ana, from Dec 6, 2026: R$200.00."],
+  [
+    "product.created",
+    { ...product, currency: "BRL" },
+    "Created the product Installation, code INSTALL: R$420.00.",
+  ],
+  [
+    "product.updated",
+    { currency: "BRL", old: product, new: { name: "Setup", code: "SETUP", price: 450.5 } },
+    "Changed the product Installation.",
+    ["Name: Installation → Setup", "Code: INSTALL → SETUP", "Price: R$420.00 → R$450.50"],
+  ],
+  [
+    "product.updated",
+    { currency: "BRL", old: product, new: { ...product, price: 450 } },
+    "Changed the product Installation.",
+    ["Price: R$420.00 → R$450.00"],
+  ],
+  ["product.archived", { name: "Installation", code: "INSTALL" }, "Archived the product Installation."],
+  ["product.restored", { name: "Installation", code: "INSTALL" }, "Restored the product Installation."],
   [
     "goal.created",
     { ...goal, new_amount: 40000.5 },

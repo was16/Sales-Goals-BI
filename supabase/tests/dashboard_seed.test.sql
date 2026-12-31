@@ -2,7 +2,7 @@
 -- database. Only works while the sales, returns and goals are the ones of the seed.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(15);
+select plan(17);
 
 create function pg_temp.act_as_owner(organization_name text) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object('sub', m.user_id, 'role', 'authenticated')::text, true),
@@ -48,8 +48,8 @@ select results_eq(
      where o.name in ('Aurora Home Stores', 'Harbor Sports')
      order by o.name $$,
   $$ values
-    ('Aurora Home Stores', 386::bigint, 345674.75, 17::bigint, 20::bigint, 14684.84, 0::bigint, 144::bigint, 9663500.00),
-    ('Harbor Sports', 248, 213807.50, 8, 15, 8816.98, 0, 96, 5876000.00) $$,
+    ('Aurora Home Stores', 398::bigint, 340173.48, 22::bigint, 22::bigint, 11674.29, 0::bigint, 144::bigint, 9663500.00),
+    ('Harbor Sports', 246, 208912.00, 11, 16, 8001.83, 0, 96, 5876000.00) $$,
   'the data is the one of the seed. If not: Run `npx supabase db reset` first');
 -- With other data, that is the only failure.
 select num_failed() = 0 as is_seed \gset
@@ -70,6 +70,35 @@ select is_empty(
      ) v on v.organization_id = o.id
      where v.day > private.day_at(o.time_zone, now()) or v.time > now() $$,
   'nothing is in the future');
+
+-- The products --------------------------------------------------------------
+-- Only the sales of the first three days have none.
+select is_empty(
+  $$ select s.id
+     from public.sales s
+     join public.organizations o on o.id = s.organization_id
+     left join (select sale_id, sum(price) as amount from public.sale_items group by sale_id) i on i.sale_id = s.id
+     where o.name in ('Aurora Home Stores', 'Harbor Sports')
+       and case
+         when s.sold_on < (select min(f.sold_on) + 3 from public.sales f where f.organization_id = s.organization_id) then i.amount is not null
+         else i.amount is distinct from s.amount
+       end $$,
+  'the amount of each sale is the sum of its lines');
+select is_empty(
+  $$ select r.id
+     from public.sale_returns r
+     join public.organizations o on o.id = r.organization_id
+     left join (
+       select u.return_id, sum(i.price) as amount
+       from public.sale_return_items u join public.sale_items i on i.id = u.sale_item_id
+       group by u.return_id
+     ) v on v.return_id = r.id
+     where o.name in ('Aurora Home Stores', 'Harbor Sports')
+       and case
+         when exists (select 1 from public.sale_items i where i.sale_id = r.sale_id) then v.amount is distinct from r.amount
+         else v.amount is not null
+       end $$,
+  'and the one of each return is the value of its products');
 
 -- The calendars -------------------------------------------------------------
 select results_eq(
@@ -99,43 +128,43 @@ update public.sale_returns r set returned_on = r.returned_on - m.days from moved
 -- The expected numbers -------------------------------------------------------
 select pg_temp.act_as_owner('Aurora Home Stores');
 select set_eq($$ select * from pg_temp.numbers('2026-12-01') $$, $$ values
-  ('Company', 138273.00, 6611.53, 131661.47, 159::bigint, 11::bigint, 5::bigint, 175000.00),
-  ('Dorthy Dibbert', 35441.96, 1990.20, 33451.76, 39, 4, 2, 49000),
-  ('Hulda Nicolas', 26674.14, 52.95, 26621.19, 31, 1, 0, 29500),
-  ('Maxie Ferry', 26927.88, 2497.19, 24430.69, 32, 3, 1, 28000),
-  ('Alena Boehm', 23785.33, 120.07, 23665.26, 26, 1, 0, 46500),
-  ('Ophelia West', 25443.69, 1951.12, 23492.57, 31, 2, 2, 20000) $$,
+  ('Company', 156641.25, 7746.10, 148895.15, 177::bigint, 15::bigint, 13::bigint, 175000.00),
+  ('Dorthy Dibbert', 30240.75, 250.00, 29990.75, 43, 1, 1, 49000),
+  ('Hulda Nicolas', 32539.05, 2208.60, 30330.45, 42, 4, 3, 29500),
+  ('Alena Boehm', 33139.95, 2885.00, 30254.95, 32, 6, 6, 46500),
+  ('Maxie Ferry', 27402.35, 2125.00, 25277.35, 29, 2, 2, 28000),
+  ('Ophelia West', 33319.15, 277.50, 33041.65, 31, 2, 1, 20000) $$,
   'Aurora, December 2026');
 select results_eq(
   $$ select sold, returned, sale_count, return_count, goal from pg_temp.numbers('2026-11-01') where name = 'Company' $$,
-  $$ values (193654.35, 8073.31, 210::bigint, 9::bigint, 240000.00) $$, 'Aurora, November 2026');
+  $$ values (161937.00, 3928.19, 199::bigint, 7::bigint, 240000.00) $$, 'Aurora, November 2026');
 select results_eq(
-  $$ select pg_temp.net_of(d) from unnest(array['2026-12-01', '2026-12-05', '2026-12-24']::date[]) d $$,
-  array[368.16, 10933.82, 1557.85], 'Aurora, three days');
+  $$ select pg_temp.net_of(d) from unnest(array['2026-12-05', '2026-12-12', '2026-12-24']::date[]) d $$,
+  array[7989.55, 5206.20, 5538.80], 'Aurora, three days');
 select is((select sum((d ->> 'net')::numeric) from jsonb_array_elements(pg_temp.dashboard('2026-12-01') -> 'charts' -> 'days') d),
-  131661.47, 'Aurora, the days add up to the net of the company');
+  148895.15, 'Aurora, the days add up to the net of the company');
 
 reset role;
 select pg_temp.act_as_owner('Harbor Sports');
 select set_eq($$ select * from pg_temp.numbers('2026-12-01') $$, $$ values
-  ('Company', 91810.18, 2617.27, 89192.91, 107::bigint, 4::bigint, 2::bigint, 100000.00),
-  ('Evalyn Schultz', 34397.34, 857.10, 33540.24, 36, 1, 0, 40500),
-  ('Gerson Hermiston', 32979.15, 1135.56, 31843.59, 43, 1, 1, 26000),
-  ('Opal Klocko', 24433.69, 624.61, 23809.08, 28, 2, 1, 32000) $$,
+  ('Company', 90029.51, 4202.21, 85827.30, 105::bigint, 7::bigint, 4::bigint, 100000.00),
+  ('Evalyn Schultz', 29860.30, 1945.00, 27915.30, 37, 2, 1, 40500),
+  ('Opal Klocko', 30539.47, 1638.40, 28901.07, 39, 1, 1, 32000),
+  ('Gerson Hermiston', 29629.74, 618.81, 29010.93, 29, 4, 2, 26000) $$,
   'Harbor, December 2026');
 select results_eq(
   $$ select sold, returned, sale_count, return_count, goal from pg_temp.numbers('2026-11-01') where name = 'Company' $$,
-  $$ values (114328.15, 6199.71, 133::bigint, 11::bigint, 145000.00) $$, 'Harbor, November 2026');
+  $$ values (113724.49, 3799.62, 130::bigint, 9::bigint, 145000.00) $$, 'Harbor, November 2026');
 select results_eq(
   $$ select pg_temp.net_of(d) from unnest(array['2026-12-11', '2026-12-12', '2026-12-24']::date[]) d $$,
-  array[134.63, 9668.69, 3216.81], 'Harbor, three days');
-select is(pg_temp.net_of('2026-11-24'), -376.27, 'Harbor, a day with more returns than sales');
+  array[6819.10, 5223.02, 5814.41], 'Harbor, three days');
+select is(pg_temp.net_of('2026-11-17'), -1415.30, 'Harbor, a day with more returns than sales');
 select is((select sum((d ->> 'net')::numeric) from jsonb_array_elements(pg_temp.dashboard('2026-12-01') -> 'charts' -> 'days') d),
-  89192.91, 'Harbor, the days add up to the net of the company');
+  85827.30, 'Harbor, the days add up to the net of the company');
 
 reset role;
 \else
-select skip('the data is not the one of the seed', 14);
+select skip('the data is not the one of the seed', 16);
 \endif
 select * from finish();
 rollback;

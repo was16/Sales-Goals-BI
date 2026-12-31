@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { getCalendar } from "@/server/calendar/service";
 import { getSettings } from "@/server/organizations/service";
@@ -13,7 +14,7 @@ export const metadata: Metadata = { title: "Settings" };
 export default async function SettingsPage({ params }: PageProps<"/org/[orgId]/settings">) {
   const { orgId } = await params;
   const [
-    { currency, timeZone, currencyLocked },
+    { currency, timeZone, currencyLocked, hasProducts },
     { weekdays, dates },
     { linkCreatedOn, ...tvSettings },
   ] = await Promise.all([getSettings(orgId), getCalendar(orgId), getTvSettings(orgId)]);
@@ -41,9 +42,23 @@ export default async function SettingsPage({ params }: PageProps<"/org/[orgId]/s
               </p>
             </div>
           ) : (
-            <CurrencyForm organizationId={orgId} currency={currency} />
+            <CurrencyForm organizationId={orgId} currency={currency} hasProducts={hasProducts} />
           )}
           <TimeZoneForm organizationId={orgId} timeZone={timeZone} timeZones={timeZones} />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>
+            <h2>Products and services</h2>
+          </CardTitle>
+          <CardDescription>What the team sells, with a price and a code for each one.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Link href={`/org/${orgId}/settings/products`} className="underline underline-offset-4">
+            Open the list of products
+          </Link>
         </CardContent>
       </Card>
 

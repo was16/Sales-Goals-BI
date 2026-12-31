@@ -6,9 +6,11 @@ vi.mock("@/server/organizations/service", async (importOriginal) => ({
   requireOrganization: vi.fn(),
   listSellers: vi.fn(),
 }));
+vi.mock("@/server/products/service");
 
 import { ALL_PERMISSIONS } from "@/lib/permissions";
 import { listSellers, requireOrganization } from "@/server/organizations/service";
+import { getSellableProducts } from "@/server/products/service";
 import {
   cancelReturn,
   cancelSale,
@@ -24,6 +26,8 @@ const organizationId = "3f0f5a0e-6f1b-4c1e-9d38-0a4f7f2f8a11";
 const id = "7b0e4c52-51b5-4f0a-8f3c-2d8f3b6f4a10";
 const firstPage = { month: undefined, page: undefined, returnsPage: undefined };
 
+const items = [{ productId: id, price: 10.5 }];
+
 const saleRow = (number: number) => ({
   id,
   number,
@@ -31,7 +35,8 @@ const saleRow = (number: number) => ({
   amount: 100,
   canceled_at: null,
   memberships: { display_name: "Ana" },
-  sale_returns: [] as { id: string; returned_on: string; amount: number; canceled_at: null }[],
+  sale_items: [] as object[],
+  sale_returns: [] as object[],
 });
 const returnRow = (number: number) => ({
   id: `r${number}`,
@@ -62,14 +67,14 @@ function query(table: string) {
   return builder;
 }
 
-function signInAs(role: "owner" | "manager" | "seller") {
+function signInAs(role: "owner" | "manager" | "seller", permissions = ALL_PERMISSIONS) {
   vi.mocked(requireOrganization).mockResolvedValue({
     id: organizationId,
     name: "Aurora",
     currency: "BRL",
     displayName: "Ana Souza",
     role,
-    permissions: ALL_PERMISSIONS,
+    permissions,
   });
 }
 
@@ -77,6 +82,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   signInAs("manager");
   vi.mocked(listSellers).mockResolvedValue([{ id, display_name: "Ana" }]);
+  vi.mocked(getSellableProducts).mockResolvedValue([{ id, name: "Installation", price: 420 }]);
   tables = { sales: [], sale_returns: [] };
   filters = [];
   rpc.mockImplementation(async (name: string) => ({
@@ -142,13 +148,32 @@ describe("getSales", () => {
     expect((await getSales(organizationId, firstPage)).sellers).toBeNull();
     expect(listSellers).not.toHaveBeenCalled();
   });
+
+  it("has the products only for people who can record sales", async () => {
+    expect((await getSales(organizationId, firstPage)).products).toEqual([
+      { id, name: "Installation", price: 420 },
+    ]);
+    vi.mocked(getSellableProducts).mockClear();
+    signInAs("seller", ["return_sales"]);
+    expect((await getSales(organizationId, firstPage)).products).toBeNull();
+    expect(getSellableProducts).not.toHaveBeenCalled();
+  });
 });
 
 describe("getSale", () => {
-  it("returns the sale with its returns", async () => {
-    const { id: returnId, returned_on, amount, canceled_at } = returnRow(1042);
+  it("returns the sale with its products and returns", async () => {
     const row = saleRow(1042);
-    row.sale_returns = [{ id: returnId, returned_on, amount, canceled_at }];
+    row.sale_items = [
+      { id: "i1", name: "Installation", code: "INSTALL", list_price: 40, price: 30 },
+      { id: "i2", name: "Delivery", code: "DELIVERY", list_price: 70, price: 70 },
+    ];
+    row.sale_returns = [
+      {
+        ...returnRow(1042),
+        fee: 5,
+        sale_return_items: [{ sale_item_id: "i1" }],
+      },
+    ];
     tables.sales = row;
     expect(await getSale(organizationId, "1042")).toMatchObject({
       id,
@@ -156,8 +181,23 @@ describe("getSale", () => {
       returned: 30,
       left: 70,
       canReturn: true,
-      returns: [{ id: "r1042", saleNumber: 1042, sellerName: "Ana", canCancel: true }],
+      lines: [
+        { id: "i1", name: "Installation", price: 30, returned: true },
+        { id: "i2", name: "Delivery", price: 70, returned: false },
+      ],
+      returns: [
+        {
+          id: "r1042",
+          saleNumber: 1042,
+          sellerName: "Ana",
+          canCancel: true,
+          fee: 5,
+          refunded: 25,
+          items: ["Installation"],
+        },
+      ],
     });
+    expect(filters).toContainEqual(["sales", "order", "position", { referencedTable: "sale_items" }]);
     expect(filters).toContainEqual(["sales", "eq", "number", 1042]);
   });
 
@@ -174,10 +214,10 @@ describe("getSale", () => {
 
 describe("writes", () => {
   it("returns the number of the recorded sale", async () => {
-    expect(await recordSale({ organizationId, amount: 10, sellerId: id })).toEqual({ number: 1042 });
+    expect(await recordSale({ organizationId, items, sellerId: id })).toEqual({ number: 1042 });
     expect(rpc).toHaveBeenCalledWith("record_sale", {
       organization_id: organizationId,
-      amount: 10,
+      items: [{ product_id: id, price: 10.5 }],
       seller_id: id,
     });
   });
@@ -194,10 +234,31 @@ describe("writes", () => {
     ]);
   });
 
+  it("returns products, with the money given back", async () => {
+    const lines = [{ saleItemId: id }];
+    expect(await returnSale({ organizationId, saleId: id, amount: 0, items: lines })).toEqual({});
+    expect(rpc).toHaveBeenCalledWith("return_sale", {
+      organization_id: organizationId,
+      sale_id: id,
+      amount: 0,
+      items: [{ sale_item_id: id }],
+    });
+  });
+
+  it("asks to choose products, and not to add them, in a return", async () => {
+    rpc.mockResolvedValue({ data: null, error: { code: "SG027" } });
+    expect(await returnSale({ organizationId, saleId: id, amount: 0, items: [] })).toEqual({
+      error: { errors: { items: ["Choose at least one product."] } },
+    });
+    expect(await recordSale({ organizationId, items: [] })).toEqual({
+      error: { errors: { items: ["Add from 1 to 50 products."] } },
+    });
+  });
+
   it("translates the errors of the database", async () => {
     rpc.mockResolvedValue({ data: null, error: { code: "42501" } });
-    const refused = { error: "You no longer have permission to do this." };
-    expect(await recordSale({ organizationId, amount: 10 })).toEqual(refused);
+    const refused = { error: { message: "You no longer have permission to do this." } };
+    expect(await recordSale({ organizationId, items })).toEqual(refused);
     expect(await cancelSale({ organizationId, saleId: id })).toEqual(refused);
     expect(await returnSale({ organizationId, saleId: id, amount: 5 })).toEqual(refused);
     expect(await cancelReturn({ organizationId, returnId: id })).toEqual(refused);
@@ -207,7 +268,7 @@ describe("writes", () => {
 it.each([
   ["getSales", () => getSales(organizationId, firstPage)],
   ["getSale", () => getSale(organizationId, 1)],
-  ["recordSale", () => recordSale({ organizationId, amount: 10 })],
+  ["recordSale", () => recordSale({ organizationId, items })],
   ["cancelSale", () => cancelSale({ organizationId, saleId: id })],
   ["returnSale", () => returnSale({ organizationId, saleId: id, amount: 5 })],
   ["cancelReturn", () => cancelReturn({ organizationId, returnId: id })],
@@ -228,8 +289,42 @@ describe("salesError", () => {
     ["SG011", "This sale has a return, so it cannot be canceled."],
     ["SG012", "Returns start on the day after the sale. Until then, cancel the sale instead."],
     ["SG013", "The return is higher than the amount left."],
+    ["SG031", "The total goes up to 9999999999.99."],
+    ["SG032", "This page is out of date. Reload it and try again."],
   ])("translates %s", (code, message) => {
-    expect(salesError({ code })).toBe(message);
+    expect(salesError({ code })).toEqual({ message });
+  });
+
+  it.each([
+    [{ code: "SG027" }, { items: ["Add from 1 to 50 products."] }],
+    [
+      { code: "SG028", details: "1", hint: "product_id" },
+      { "items[1].productId": ["Check this value."] },
+    ],
+    [
+      { code: "SG028", details: "0", hint: "sale_item_id" },
+      { "items[0].saleItemId": ["Check this value."] },
+    ],
+    [{ code: "SG028", details: "0", hint: "price" }, { "items[0].price": ["Check this value."] }],
+    [
+      { code: "SG029", details: "0,2" },
+      {
+        "items[0].productId": ["This product was not found."],
+        "items[2].productId": ["This product was not found."],
+      },
+    ],
+    [{ code: "SG030", details: "1" }, { "items[1].productId": ["This product was archived."] }],
+    [{ code: "SG033", details: "1" }, { "items[1].saleItemId": ["This was already returned."] }],
+    [{ code: "SG034" }, { amount: ["The refund is higher than the value of these products."] }],
+    [
+      { code: "SG041", details: "1,2" },
+      {
+        "items[1].productId": ["This product is already in the sale."],
+        "items[2].productId": ["This product is already in the sale."],
+      },
+    ],
+  ])("puts %j on its field", (error, errors) => {
+    expect(salesError(error)).toEqual({ errors });
   });
 
   it("rethrows errors it does not know", () => {

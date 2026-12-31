@@ -8,6 +8,10 @@ import { faker } from "@faker-js/faker";
 
 const DEMO_PASSWORD = "demo-password";
 const CREATED_AT = "2026-01-05T12:00:00Z";
+
+/** An archived one was only sold until ARCHIVED_ON. */
+type Product = { name: string; code: string; price: number; weight: number; archived?: true };
+
 const ORGANIZATIONS = [
   {
     name: "Aurora Home Stores",
@@ -15,6 +19,16 @@ const ORGANIZATIONS = [
     sellers: 5,
     currency: "BRL",
     timeZone: "America/Sao_Paulo",
+    // A higher weight sells more often. Cheap products do, so that the average sale fits the goals.
+    products: [
+      { name: "Delivery and assembly", code: "DELIVERY", price: 45, weight: 4 },
+      { name: "Home consultation", code: "CONSULT", price: 250, weight: 5 },
+      { name: "Installation", code: "INSTALL", price: 420, weight: 4 },
+      { name: "Decor plan, 1 month", code: "PLAN-1M", price: 220, weight: 4 },
+      { name: "Decor plan, 6 months", code: "PLAN-6M", price: 1190, weight: 2.5 },
+      { name: "Decor plan, 12 months", code: "PLAN-12M", price: 1990, weight: 0.9 },
+      { name: "Holiday decoration", code: "HOLIDAY", price: 320, weight: 3, archived: true },
+    ],
   },
   {
     name: "Harbor Sports",
@@ -22,8 +36,24 @@ const ORGANIZATIONS = [
     sellers: 3,
     currency: "USD",
     timeZone: "America/New_York",
+    products: [
+      { name: "Racket stringing", code: "STRINGING", price: 40, weight: 4 },
+      { name: "Bike service", code: "BIKE-SERVICE", price: 95, weight: 4 },
+      { name: "Running shoes", code: "SHOES-RUN", price: 139.9, weight: 5 },
+      { name: "Tennis racket", code: "RACKET", price: 229.5, weight: 4 },
+      { name: "Training plan, 3 months", code: "TRAINING-3M", price: 480, weight: 5 },
+      { name: "Yoga mat", code: "YOGA-MAT", price: 59.9, weight: 3 },
+      { name: "Road bike", code: "BIKE-ROAD", price: 1850, weight: 4 },
+    ],
   },
-];
+] satisfies {
+  name: string;
+  domain: string;
+  sellers: number;
+  currency: string;
+  timeZone: string;
+  products: Product[];
+}[];
 // Two full years, so that the demo has goals in the current month until the end of 2027.
 const GOAL_MONTHS = [2026, 2027].flatMap((year) =>
   Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, "0")}-01`),
@@ -32,6 +62,9 @@ const GOAL_MONTHS = [2026, 2027].flatMap((year) =>
 // Fixed dates, like everything else here.
 const SALES_FROM = "2026-11-01";
 const SALES_UNTIL = "2026-12-24";
+// The sales until this day have no products, like the ones from before the app had them.
+const WITHOUT_PRODUCTS_UNTIL = "2026-11-03";
+const ARCHIVED_ON = "2026-12-01";
 
 faker.seed(2026);
 
@@ -44,12 +77,17 @@ const organizations: string[] = [];
 const memberships: string[] = [];
 const goals: string[] = [];
 const sales: string[] = [];
+const saleItems: string[] = [];
 const returns: string[] = [];
+const returnItems: string[] = [];
+const products: string[] = [];
 const extraPermissions: string[] = [];
 const calendarDates: string[] = [];
 const sellersByOrganization = new Map<string, string[]>();
+const productsByOrganization = new Map<string, (Product & { id: string })[]>();
 
-for (const { name, domain, sellers, currency, timeZone } of ORGANIZATIONS) {
+for (const organization of ORGANIZATIONS) {
+  const { name, domain, sellers, currency, timeZone } = organization;
   const organizationId = faker.string.uuid();
   const sellerIds: string[] = [];
   sellersByOrganization.set(organizationId, sellerIds);
@@ -133,6 +171,28 @@ for (const [organizationId, sellerIds] of sellersByOrganization) {
   }
 }
 
+// Generated after the goals, so that nothing above changes.
+[...sellersByOrganization.keys()].forEach((organizationId, index) => {
+  const list = ORGANIZATIONS[index].products.map((product: Product) => ({
+    ...product,
+    id: faker.string.uuid(),
+  }));
+  productsByOrganization.set(organizationId, list);
+  for (const { id, name, code, price, archived } of list) {
+    products.push(
+      row(
+        quote(id),
+        quote(organizationId),
+        quote(name),
+        quote(code),
+        price.toFixed(2),
+        quote(CREATED_AT),
+        archived ? quote(`${ARCHIVED_ON}T12:00:00Z`) : "null",
+      ),
+    );
+  }
+});
+
 /** The day `by` days later, both as "YYYY-MM-DD". */
 function addDays(day: string, by: number) {
   const date = new Date(`${day}T00:00:00Z`);
@@ -146,6 +206,34 @@ function timeOn(day: string) {
   const seconds = faker.number.int({ min: 0, max: 6 * 60 * 60 - 1 });
   return new Date(start + seconds * 1000).toISOString();
 }
+
+type Line = { id: string; product: Product & { id: string }; priceCents: number };
+
+/** What a sale of the day had: 1 to 3 different products. */
+function createLines(organizationId: string, day: string): Line[] {
+  let choices = (productsByOrganization.get(organizationId) ?? []).filter(
+    ({ archived }) => !archived || day < ARCHIVED_ON,
+  );
+  return Array.from({ length: faker.number.int({ min: 1, max: 3 }) }, () => {
+    const product = faker.helpers.weightedArrayElement(
+      choices.map((value) => ({ value, weight: value.weight })),
+    );
+    choices = choices.filter((other) => other !== product);
+    // About one line in eight is sold below the price of the list.
+    const discount = faker.datatype.boolean(1 / 8) ? faker.number.int({ min: 5, max: 20 }) : 0;
+    return {
+      id: faker.string.uuid(),
+      product,
+      priceCents: Math.round(product.price * (100 - discount)),
+    };
+  });
+}
+
+const valueOf = (lines: Line[]) => lines.reduce((sum, { priceCents }) => sum + priceCents, 0);
+
+// The only return whose refund was lower than its value.
+const FEE_CENTS = 5_000;
+let hasFee = false;
 
 // Generated last, so that nothing above changes.
 for (const [organizationId, sellerIds] of sellersByOrganization) {
@@ -162,7 +250,9 @@ for (const [organizationId, sellerIds] of sellersByOrganization) {
 
   organizationSales.forEach(({ sellerId, day, occurredAt }, index) => {
     const saleId = faker.string.uuid();
-    const cents = faker.number.int({ min: 5_000, max: 180_000 });
+    const lines = day > WITHOUT_PRODUCTS_UNTIL ? createLines(organizationId, day) : [];
+    const cents =
+      lines.length > 0 ? valueOf(lines) : faker.number.int({ min: 5_000, max: 180_000 });
     const canceled = faker.datatype.boolean(0.04);
     // At most one hour later, so still on the same day.
     const canceledAt = new Date(
@@ -180,21 +270,54 @@ for (const [organizationId, sellerIds] of sellersByOrganization) {
         canceled ? quote(canceledAt) : "null",
       ),
     );
+    lines.forEach(({ id, product, priceCents }, position) =>
+      saleItems.push(
+        row(
+          quote(id),
+          quote(organizationId),
+          quote(saleId),
+          String(position + 1),
+          quote(product.id),
+          quote(product.name),
+          quote(product.code),
+          product.price.toFixed(2),
+          (priceCents / 100).toFixed(2),
+        ),
+      ),
+    );
 
     const daysLeft = (Date.parse(SALES_UNTIL) - Date.parse(day)) / (24 * 60 * 60 * 1000);
     if (canceled || daysLeft === 0 || !faker.datatype.boolean(0.05)) return;
     const returnDay = addDays(day, faker.number.int({ min: 1, max: Math.min(10, daysLeft) }));
-    const returnedCents = faker.datatype.boolean() ? cents : faker.number.int({ min: 1_000, max: cents });
+    const inFull = faker.datatype.boolean();
+    // In part: one of the products.
+    const returned = inFull ? lines : faker.helpers.arrayElements(lines, 1);
+    const returnedCents =
+      lines.length > 0
+        ? valueOf(returned)
+        : inFull
+          ? cents
+          : faker.number.int({ min: 1_000, max: cents });
+    // The first one that is worth it, of the first organization and of its last month.
+    const withFee =
+      !hasFee && returned.length > 0 && returnDay >= ARCHIVED_ON && returnedCents > 4 * FEE_CENTS;
+    if (withFee) hasFee = true;
+
+    const returnId = faker.string.uuid();
     returns.push(
       row(
-        quote(faker.string.uuid()),
+        quote(returnId),
         quote(organizationId),
         quote(saleId),
         (returnedCents / 100).toFixed(2),
+        ((withFee ? FEE_CENTS : 0) / 100).toFixed(2),
         quote(timeOn(returnDay)),
         quote(returnDay),
       ),
     );
+    for (const { id } of returned) {
+      returnItems.push(row(quote(organizationId), quote(returnId), quote(id)));
+    }
   });
 
   // The first seller can also cancel and return. A trigger grants the default permissions.
@@ -257,15 +380,26 @@ const sql = [
     goals,
   ),
   insert(
+    "public.products",
+    "id, organization_id, name, code, price, created_at, archived_at",
+    products,
+  ),
+  insert(
     "public.sales",
     "id, organization_id, number, seller_id, amount, occurred_at, sold_on, canceled_at",
     sales,
   ),
   insert(
+    "public.sale_items",
+    "id, organization_id, sale_id, position, product_id, name, code, list_price, price",
+    saleItems,
+  ),
+  insert(
     "public.sale_returns",
-    "id, organization_id, sale_id, amount, returned_at, returned_on",
+    "id, organization_id, sale_id, amount, fee, returned_at, returned_on",
     returns,
   ),
+  insert("public.sale_return_items", "organization_id, return_id, sale_item_id", returnItems),
   insert(
     "public.seller_permissions",
     "organization_id, seller_id, permission",
@@ -291,6 +425,12 @@ set returned_on = r.returned_on + d.days,
   returned_at = least(r.returned_at + make_interval(days => d.days), now())
 ${DAYS_TO_TODAY}
 where d.id = r.organization_id;
+`,
+  `-- The archived products move too, so that they are never sold after that.
+update public.products p
+set archived_at = least(p.archived_at + make_interval(days => d.days), now())
+${DAYS_TO_TODAY}
+where d.id = p.organization_id and p.archived_at is not null;
 `,
   // A trigger gives Monday to Friday to every organization.
   "-- Aurora also works on Saturdays, but not on two holidays.\n" +

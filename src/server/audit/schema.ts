@@ -5,6 +5,7 @@ import { currencySchema } from "@/server/organizations/schema";
 /** The only list of the actions of each subject. */
 export const ACTIONS_BY_SUBJECT = {
   sales: ["sale.recorded", "sale.canceled", "return.recorded", "return.canceled"],
+  products: ["product.created", "product.updated", "product.archived", "product.restored"],
   goals: ["goal.created", "goal.updated", "goal.removed"],
   permissions: ["permissions.changed"],
   settings: [
@@ -33,6 +34,9 @@ const amountSchema = z.number();
 const daySchema = z.iso.date();
 const change = <Value extends z.ZodType>(value: Value) => z.object({ old: value, new: value });
 
+/** What was sold, or what came back. Entries from before the app had products do not have it. */
+const itemsSchema = z.array(z.object({ name: z.string() })).optional();
+
 const saleSchema = z.object({
   number: z.number(),
   seller_id: z.string(),
@@ -42,6 +46,8 @@ const saleSchema = z.object({
 });
 
 const returnSchema = saleSchema.omit({ number: true }).extend({ sale_number: z.number() });
+
+const productSchema = z.object({ name: z.string(), code: z.string(), price: amountSchema });
 
 const goalSchema = z.object({
   period: daySchema,
@@ -68,10 +74,17 @@ const tvSettingsSchema = z.object({
 
 export const PAYLOADS = {
   // Only the webhook sends an external_id.
-  "sale.recorded": saleSchema.extend({ external_id: z.string().optional() }),
+  "sale.recorded": saleSchema.extend({
+    external_id: z.string().optional(),
+    items: itemsSchema,
+  }),
   "sale.canceled": saleSchema,
-  "return.recorded": returnSchema,
+  "return.recorded": returnSchema.extend({ items: itemsSchema, fee: amountSchema.optional() }),
   "return.canceled": returnSchema,
+  "product.created": productSchema.extend({ currency: currencySchema }),
+  "product.updated": change(productSchema).extend({ currency: currencySchema }),
+  "product.archived": productSchema.omit({ price: true }),
+  "product.restored": productSchema.omit({ price: true }),
   "goal.created": goalSchema.extend({ old_amount: z.null(), new_amount: amountSchema }),
   "goal.updated": goalSchema.extend({ old_amount: amountSchema, new_amount: amountSchema }),
   "goal.removed": goalSchema.extend({ old_amount: amountSchema, new_amount: z.null() }),

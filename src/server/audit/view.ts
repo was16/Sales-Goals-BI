@@ -51,6 +51,10 @@ const onOff = (isOn: boolean) => (isOn ? "On" : "Off");
 const goalText = (amount: number | null, currency: Currency) =>
   amount === null ? NONE : formatMoney(amount, currency);
 
+/** For example, " Products: Installation; Home consultation." */
+const itemsText = (items: Payloads["sale.recorded"]["items"]) =>
+  items ? ` Products: ${items.map(({ name }) => name).join("; ")}.` : "";
+
 function describeGoal(
   verb: string,
   goal: Payloads["goal.created" | "goal.updated" | "goal.removed"],
@@ -82,20 +86,41 @@ function describeDate(
 const DESCRIPTIONS: {
   [Name in Action]: (payload: Payloads[Name], seller: string) => Description;
 } = {
-  "sale.recorded": ({ number, amount, currency, external_id }, seller) => {
-    const text = `Recorded sale #${number} of ${seller}: ${formatMoney(amount, currency)}.`;
+  "sale.recorded": ({ number, amount, currency, external_id, items }, seller) => {
+    const text = `Recorded sale #${number} of ${seller}: ${formatMoney(amount, currency)}.${itemsText(items)}`;
     if (external_id === undefined) return { text };
     return { text: `${text} Number in the other system: ${external_id}.` };
   },
   "sale.canceled": ({ number, day, amount, currency }, seller) => ({
     text: `Canceled sale #${number} of ${seller}, from ${formatDay(day)}: ${formatMoney(amount, currency)}.`,
   }),
-  "return.recorded": ({ sale_number, amount, currency }, seller) => ({
-    text: `Recorded a return of sale #${sale_number} of ${seller}: ${formatMoney(amount, currency)}.`,
-  }),
+  "return.recorded": ({ sale_number, amount, currency, items, fee }, seller) => {
+    const text = `Recorded a return of sale #${sale_number} of ${seller}: ${formatMoney(amount, currency)}.${itemsText(items)}`;
+    return { text: fee ? `${text} Fee: ${formatMoney(fee, currency)}.` : text };
+  },
   "return.canceled": ({ sale_number, day, amount, currency }, seller) => ({
     text: `Canceled a return of sale #${sale_number} of ${seller}, from ${formatDay(day)}: ${formatMoney(amount, currency)}.`,
   }),
+  "product.created": ({ name, code, price, currency }) => ({
+    text: `Created the product ${name}, code ${code}: ${formatMoney(price, currency)}.`,
+  }),
+  "product.updated": (payload) => {
+    const { old, new: after, currency } = payload;
+    return {
+      text: `Changed the product ${old.name}.`,
+      changes: [
+        { label: "Name", before: old.name, after: after.name },
+        { label: "Code", before: old.code, after: after.code },
+        {
+          label: "Price",
+          before: formatMoney(old.price, currency),
+          after: formatMoney(after.price, currency),
+        },
+      ].filter((change) => change.before !== change.after),
+    };
+  },
+  "product.archived": ({ name }) => ({ text: `Archived the product ${name}.` }),
+  "product.restored": ({ name }) => ({ text: `Restored the product ${name}.` }),
   "goal.created": (goal, seller) => describeGoal("Set", goal, seller),
   "goal.updated": (goal, seller) => describeGoal("Changed", goal, seller),
   "goal.removed": (goal, seller) => describeGoal("Removed", goal, seller),

@@ -1,7 +1,7 @@
 -- TV mode: its numbers, settings and link, the attempts to get hidden amounts, and the announcements.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(176);
+select plan(177);
 
 create function pg_temp.act_as(user_id uuid) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object('sub', user_id, 'role', 'authenticated')::text, true),
@@ -330,7 +330,9 @@ from (values
 -- What the link gives --------------------------------------------------------
 reset role;
 delete from public.goals;
+delete from public.sale_return_items;
 delete from public.sale_returns;
+delete from public.sale_items;
 delete from public.sales;
 insert into public.goals (organization_id, period, seller_id, target_amount)
 select 'aaaaaaaa-0000-0000-0000-000000000000', date_trunc('month', pg_temp.today())::date, seller_id, amount
@@ -462,6 +464,8 @@ $$;
 update public.organizations set sale_count = 10 where id = 'aaaaaaaa-0000-0000-0000-000000000000';
 insert into public.sales (organization_id, number, seller_id, amount, sold_on) values
   ('aaaaaaaa-0000-0000-0000-000000000000', 10, 'a1000000-0000-0000-0000-000000000003', 100, pg_temp.today() - 1);
+insert into public.products (id, organization_id, name, code, price) values
+  ('a6000000-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000000', 'Consultation', 'CONSULT', 100);
 insert into public.webhook_tokens (organization_id, label, token_hash) values
   ('aaaaaaaa-0000-0000-0000-000000000000', 'Store', pg_temp.hash('webhook'));
 insert into public.seller_permissions (organization_id, seller_id, permission) values
@@ -469,9 +473,9 @@ insert into public.seller_permissions (organization_id, seller_id, permission) v
 
 select is(pg_temp.announced_by(replace(v.call, ':A', $$'aaaaaaaa-0000-0000-0000-000000000000'$$)), array['Org A'], 'announced once, only to A: ' || v.name)
 from (values
-  (1, 'a sale', $$ select public.record_sale(:A, 10, 'a1000000-0000-0000-0000-000000000004') $$),
+  (1, 'a sale', $$ select public.record_sale(:A, '[{"product_id": "a6000000-0000-0000-0000-000000000001", "price": 10}]', 'a1000000-0000-0000-0000-000000000004') $$),
   (2, 'a canceled sale', $$ select public.cancel_sale(:A, pg_temp.id_of(11)) $$),
-  (3, 'a sale from the webhook', $$ select public.record_webhook_sale('webhook', 'X-1', (select code from public.seller_codes where seller_id = 'a1000000-0000-0000-0000-000000000003'), 10, 'BRL') $$),
+  (3, 'a sale from the webhook', $$ select public.record_webhook_sale('webhook', 'X-1', (select code from public.seller_codes where seller_id = 'a1000000-0000-0000-0000-000000000003'), 'BRL', '[{"product_code": "CONSULT", "price": 10}]') $$),
   (4, 'a return', $$ select public.return_sale(:A, pg_temp.id_of(10), 40) $$),
   (5, 'a canceled return', $$ select public.cancel_return(:A, (select id from public.sale_returns where sale_id = pg_temp.id_of(10))) $$),
   (6, 'a goal', $$ select public.set_goal(:A, date_trunc('month', pg_temp.today())::date, 50) $$),
@@ -507,17 +511,27 @@ create or replace function private.send_to_tv(channel uuid) returns void languag
 security definer set search_path = '' as $$ begin raise exception 'Realtime is down'; end; $$;
 set local client_min_messages = error;
 select set_config('app.tv_announced', '', true);
-select lives_ok($$ select public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', 77, 'a1000000-0000-0000-0000-000000000004') $$, 'without announcements, a sale is accepted');
+select lives_ok($$ select public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', '[{"product_id": "a6000000-0000-0000-0000-000000000001", "price": 77}]', 'a1000000-0000-0000-0000-000000000004') $$, 'without announcements, a sale is accepted');
 select results_eq($$ select count(*) from public.sales where amount = 77 $$, array[1::bigint], 'and recorded');
 select lives_ok($$ select public.set_time_zone('aaaaaaaa-0000-0000-0000-000000000000', 'Asia/Tokyo') $$, 'and so is a change of time zone');
 select results_eq($$ select time_zone from public.organizations where id = 'aaaaaaaa-0000-0000-0000-000000000000' $$, array['Asia/Tokyo'], 'which is saved');
 
 -- Deleting an organization deletes its settings, and changes rows of the other tables.
 insert into public.organizations (id, name, currency, time_zone) values ('eeeeeeee-0000-0000-0000-000000000000', 'Org E', 'USD', 'UTC');
-insert into public.memberships (organization_id, user_id, role, display_name) values ('eeeeeeee-0000-0000-0000-000000000000', 'c0000000-0000-0000-0000-000000000001', 'seller', 'Eva');
+insert into public.memberships (id, organization_id, user_id, role, display_name) values ('e1000000-0000-0000-0000-000000000001', 'eeeeeeee-0000-0000-0000-000000000000', 'c0000000-0000-0000-0000-000000000001', 'seller', 'Eva');
 insert into public.goals (organization_id, period, target_amount) values ('eeeeeeee-0000-0000-0000-000000000000', '2026-12-01', 1);
-select lives_ok($$ delete from public.organizations where name = 'Org E' $$, 'an organization can be deleted');
-select is_empty($$ select 1 from public.tv_settings where organization_id = 'eeeeeeee-0000-0000-0000-000000000000' $$, 'with its settings');
+insert into public.products (id, organization_id, name, code, price) values ('e6000000-0000-0000-0000-000000000001', 'eeeeeeee-0000-0000-0000-000000000000', 'Product E', 'E', 5);
+insert into public.sales (id, organization_id, number, seller_id, amount, sold_on) values ('e2000000-0000-0000-0000-000000000001', 'eeeeeeee-0000-0000-0000-000000000000', 1, 'e1000000-0000-0000-0000-000000000001', 10, '2026-12-01');
+insert into public.sale_items (id, organization_id, sale_id, position, product_id, name, code, list_price, price) values ('e7000000-0000-0000-0000-000000000001', 'eeeeeeee-0000-0000-0000-000000000000', 'e2000000-0000-0000-0000-000000000001', 1, 'e6000000-0000-0000-0000-000000000001', 'Product E', 'E', 5, 10);
+insert into public.sale_returns (id, organization_id, sale_id, amount, fee, returned_on) values ('e3000000-0000-0000-0000-000000000001', 'eeeeeeee-0000-0000-0000-000000000000', 'e2000000-0000-0000-0000-000000000001', 10, 1, '2026-12-02');
+insert into public.sale_return_items (organization_id, return_id, sale_item_id) values ('eeeeeeee-0000-0000-0000-000000000000', 'e3000000-0000-0000-0000-000000000001', 'e7000000-0000-0000-0000-000000000001');
+select lives_ok($$ delete from public.organizations where name = 'Org E' $$, 'an organization can be deleted, also with products, sales and returns');
+select is_empty(
+  $$ select organization_id from public.products where organization_id = 'eeeeeeee-0000-0000-0000-000000000000'
+     union all select organization_id from public.sale_items where organization_id = 'eeeeeeee-0000-0000-0000-000000000000'
+     union all select organization_id from public.sale_return_items where organization_id = 'eeeeeeee-0000-0000-0000-000000000000' $$,
+  'with its products and the lines of its sales and returns');
+select is_empty($$ select 1 from public.tv_settings where organization_id = 'eeeeeeee-0000-0000-0000-000000000000' $$, 'and with its settings');
 
 select * from finish();
 rollback;

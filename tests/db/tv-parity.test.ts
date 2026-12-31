@@ -92,6 +92,7 @@ describe("TV mode and the dashboard", () => {
       ...Array.from({ length: 60 }, (_, index) => `random ${index + 1}`),
       "reached today",
       "reopened today",
+      "returned products",
     ]);
   });
 

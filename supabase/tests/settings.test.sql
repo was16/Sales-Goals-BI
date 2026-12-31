@@ -77,10 +77,12 @@ select pg_temp.act_as('a0000000-0000-0000-0000-000000000002');
 select lives_ok($$ select public.set_currency('aaaaaaaa-0000-0000-0000-000000000000', 'USD') $$, 'the currency is unlocked without goals');
 reset role;
 select is_empty($$ select 1 from public.goal_versions where organization_id = 'aaaaaaaa-0000-0000-0000-000000000000' $$, 'and changing it deletes the history, which is in the old one');
+insert into public.products (id, organization_id, name, code, price) values
+  ('a6000000-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000000', 'Consultation', 'CONSULT', 100);
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000002');
 
 -- With sales -----------------------------------------------------------------
-select is(public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', 10, 'a1000000-0000-0000-0000-000000000003'), 1, 'the first sale is recorded');
+select is(public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', '[{"product_id": "a6000000-0000-0000-0000-000000000001", "price": 10}]', 'a1000000-0000-0000-0000-000000000003'), 1, 'the first sale is recorded');
 select throws_ok($$ select public.set_currency('aaaaaaaa-0000-0000-0000-000000000000', 'BRL') $$, 'SG006', null, 'the currency is locked once there is a sale');
 select lives_ok($$ select public.cancel_sale('aaaaaaaa-0000-0000-0000-000000000000', (select id from public.sales)) $$, 'the sale is canceled');
 select throws_ok($$ select public.set_currency('aaaaaaaa-0000-0000-0000-000000000000', 'BRL') $$, 'SG006', null, 'and the currency stays locked');

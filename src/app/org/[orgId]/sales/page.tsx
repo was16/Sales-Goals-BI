@@ -7,7 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDay } from "@/lib/day";
 import { formatMoney } from "@/lib/money";
-import { requireOrganization } from "@/server/organizations/service";
+import { canManage, requireOrganization } from "@/server/organizations/service";
 import { getSales } from "@/server/sales/service";
 import { FindSaleForm, RecordSaleForm } from "./sales-forms";
 
@@ -15,9 +15,9 @@ export const metadata: Metadata = { title: "Sales" };
 
 export default async function SalesPage({ params, searchParams }: PageProps<"/org/[orgId]/sales">) {
   const { orgId } = await params;
-  const { currency, permissions } = await requireOrganization(orgId);
+  const { currency, role, displayName } = await requireOrganization(orgId);
   const query = await searchParams;
-  const { month, currentMonth, total, sales, returns, sellers } = await getSales(orgId, {
+  const { month, currentMonth, total, sales, returns, sellers, products } = await getSales(orgId, {
     month: query.month,
     page: query.page,
     returnsPage: query.returnsPage,
@@ -55,7 +55,7 @@ export default async function SalesPage({ params, searchParams }: PageProps<"/or
         </p>
       </div>
 
-      {permissions.includes("record_sales") && (
+      {products && (
         <Card>
           <CardHeader>
             <CardTitle>
@@ -64,10 +64,30 @@ export default async function SalesPage({ params, searchParams }: PageProps<"/or
             <CardDescription>The sale is always recorded with today&apos;s date.</CardDescription>
           </CardHeader>
           <CardContent>
-            {sellers?.length === 0 ? (
+            {products.length === 0 ? (
+              <p className="text-muted-foreground">
+                There are no products to sell yet.{" "}
+                {canManage(role) ? (
+                  <Link
+                    href={`/org/${orgId}/settings/products`}
+                    className="underline underline-offset-4"
+                  >
+                    Open the list of products
+                  </Link>
+                ) : (
+                  "Ask an owner or a manager to add them."
+                )}
+              </p>
+            ) : sellers?.length === 0 ? (
               <p className="text-muted-foreground">No sellers have joined yet.</p>
             ) : (
-              <RecordSaleForm organizationId={orgId} sellers={sellers} />
+              <RecordSaleForm
+                organizationId={orgId}
+                sellers={sellers}
+                sellerName={displayName}
+                products={products}
+                currency={currency}
+              />
             )}
           </CardContent>
         </Card>
