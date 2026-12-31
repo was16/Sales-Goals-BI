@@ -11,4 +11,5 @@ Index of all stories. Each one has its own folder, `docs/specs/<slug>/`, with th
 | S4a: Dashboard | Done | 2026-12-27 | [Story](s4a-dashboard/story-s4a-dashboard.md) · [Spec](s4a-dashboard/spec-s4a-dashboard.md) |
 | S4b: Working days and daily goal | Done | 2026-12-27 | [Story](s4b-working-days/story-s4b-working-days.md) · [Spec](s4b-working-days/spec-s4b-working-days.md) |
 | S5a: TV mode | Done | 2026-12-28 | [Story](s5a-tv-mode/story-s5a-tv-mode.md) · [Spec](s5a-tv-mode/spec-s5a-tv-mode.md) |
-| S5b: Notice of blocked attempts and audit page | Implemented, merge pending | 2026-12-28 | [Story](s5b-audit/story-s5b-audit.md) · [Spec](s5b-audit/spec-s5b-audit.md) |
+| S5b: Notice of blocked attempts and audit page | Done | 2026-12-28 | [Story](s5b-audit/story-s5b-audit.md) · [Spec](s5b-audit/spec-s5b-audit.md) |
+| V1: Themes, side menu and sign-in | Ready for user review | 2026-12-31 | [Story](v1-look-and-menu/story-v1-look-and-menu.md) · [Spec](v1-look-and-menu/spec-v1-look-and-menu.md) |

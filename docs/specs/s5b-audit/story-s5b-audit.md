@@ -1,6 +1,6 @@
 # Story — Notice of blocked attempts and audit page (S5b)
 
-> **Status:** Implemented (2026-12-28), pending the user's test and the merge. [Spec](spec-s5b-audit.md) approved in round 2, score 4.6.
+> **Status:** Done (merged 2026-12-28, pull request #7). [Spec](spec-s5b-audit.md) approved in round 2, score 4.6.
 > **Branch:** `feat/s5b-audit` (published by the user, from `main` at `40bf581`)
 > **Original request:** "fiz o merge, pode iniciar-demanda S5b na branch nova". Decided by the user while planning S5a: "se alguem tentar deve bloquear a avisar q teve a tentativa" and "notificacao pop-up para owoner e manager, que leva para auditoria, assim idependente de onde eles estiverem, ele vao receber o aviso, podendo ver oque ouve e depois revogar o link".
 > **Working rule:** the agent applies migrations to the local Supabase only; remote databases are the user's job; no commit without an explicit request.
