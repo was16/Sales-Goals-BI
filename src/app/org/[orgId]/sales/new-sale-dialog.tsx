@@ -1,0 +1,115 @@
+"use client";
+
+import Link from "next/link";
+import { useState, type ComponentProps } from "react";
+import { MonthNav } from "@/components/month-nav";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { RecordSaleForm } from "./sales-forms";
+
+/** The title of the page with the button of a new sale, and what was recorded with it. */
+export function NewSaleDialog({
+  monthNav,
+  canManageProducts,
+  organizationId,
+  sellers,
+  products,
+  ...form
+}: Omit<ComponentProps<typeof RecordSaleForm>, "onPendingChange" | "onRecorded" | "onCancel"> & {
+  monthNav: Omit<ComponentProps<typeof MonthNav>, "actions">;
+  canManageProducts: boolean;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [isSending, setIsSending] = useState(false);
+  /** The number of the last recorded sale, until the dialog opens again. */
+  const [recorded, setRecorded] = useState<number | null>(null);
+  const hasForm = products.length > 0 && sellers?.length !== 0;
+
+  return (
+    <div>
+      <Dialog
+        open={isOpen}
+        onOpenChange={(open) => {
+          // The answer has to find the form still there.
+          if (isSending) return;
+          setIsOpen(open);
+          if (open) setRecorded(null);
+        }}
+      >
+        <MonthNav
+          {...monthNav}
+          actions={
+            <DialogTrigger asChild>
+              <Button size="sm">New sale</Button>
+            </DialogTrigger>
+          }
+        />
+        <DialogContent
+          className="max-w-[42rem]"
+          {...(!hasForm && { "aria-describedby": undefined })}
+          // A click outside would lose what was typed.
+          onInteractOutside={(event) => event.preventDefault()}
+        >
+          <DialogTitle>New sale</DialogTitle>
+          {hasForm ? (
+            <>
+              <DialogDescription>
+                The sale is always recorded with today&apos;s date.
+              </DialogDescription>
+              <RecordSaleForm
+                {...form}
+                organizationId={organizationId}
+                sellers={sellers}
+                products={products}
+                onPendingChange={setIsSending}
+                onRecorded={(number) => {
+                  setRecorded(number);
+                  setIsOpen(false);
+                }}
+                onCancel={() => setIsOpen(false)}
+              />
+            </>
+          ) : products.length === 0 ? (
+            <p className="text-muted-foreground">
+              There are no products to sell yet.{" "}
+              {canManageProducts ? (
+                <Link
+                  href={`/org/${organizationId}/settings/products`}
+                  className="underline underline-offset-4"
+                >
+                  Open the list of products
+                </Link>
+              ) : (
+                "Ask an owner or a manager to add them."
+              )}
+            </p>
+          ) : (
+            <p className="text-muted-foreground">No sellers have joined yet.</p>
+          )}
+        </DialogContent>
+      </Dialog>
+      {/* Always present, so that screen readers notice when its text changes. */}
+      <p role="status" className="font-medium not-empty:mt-3">
+        {recorded !== null && (
+          <>
+            Sale{" "}
+            <Link
+              href={`/org/${organizationId}/sales/${recorded}`}
+              scroll={false}
+              className="underline underline-offset-4"
+            >
+              #{recorded}
+            </Link>{" "}
+            recorded.
+          </>
+        )}
+      </p>
+    </div>
+  );
+}

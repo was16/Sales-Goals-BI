@@ -59,18 +59,17 @@ export async function getProducts(organizationId: string) {
   };
 }
 
-/** What the form of a new sale offers: the active products, by name. */
-export async function getSellableProducts(organizationId: string) {
+/** For the Sales page: every product, by name. The form of a new sale only offers the active ones. */
+export async function getProductChoices(organizationId: string) {
   await requirePermission(organizationId, "record_sales");
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("products")
-    .select("id, name, price")
+    .select("id, name, price, archived_at")
     .eq("organization_id", organizationId)
-    .is("archived_at", null)
     .order("name");
   if (error) throw error;
-  return data;
+  return data.map(({ archived_at, ...product }) => ({ ...product, archived: archived_at !== null }));
 }
 
 export async function createProduct({

@@ -34,7 +34,7 @@ export const PERMISSION_GROUPS = [
       {
         value: "view_ranking",
         label: "Ranking",
-        note: "The totals and goals of every seller, also of today in TV mode.",
+        note: "The goals of the team: totals and goals of every seller, also of today in TV mode.",
         shows: ["view_goals", "view_members", "view_own_progress"],
       },
       {
@@ -42,6 +42,12 @@ export const PERMISSION_GROUPS = [
         label: "Charts",
         note: "Company sales per day, and the total against the goal.",
         shows: ["view_goals", "view_company_progress"],
+      },
+      {
+        value: "view_top_products",
+        label: "Best-selling products",
+        note: "The names of the products that the company sold most, and their amounts.",
+        shows: ["view_company_progress"],
       },
     ],
   },
@@ -66,6 +72,7 @@ export const DASHBOARD_PERMISSIONS = [
   "view_company_progress",
   "view_ranking",
   "view_charts",
+  "view_top_products",
 ] as const satisfies Permission[];
 
 /** One for each part of TV mode. */

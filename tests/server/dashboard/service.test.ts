@@ -31,11 +31,13 @@ beforeEach(() => {
       returned: 1,
       sale_count: 2,
       return_count: 1,
+      full_return_count: 1,
       goal: 100,
       net_before_today: 8,
     },
     ranking: null,
     charts: null,
+    products: [{ name: "Installation", sale_count: 2, amount: 9 }],
   };
   rpc.mockResolvedValue({ data, error: null });
   vi.mocked(createClient).mockResolvedValue({ rpc } as unknown as Awaited<
@@ -44,7 +46,7 @@ beforeEach(() => {
 });
 
 describe("getDashboard", () => {
-  it("needs any of the four permissions", async () => {
+  it("needs any of the five permissions", async () => {
     vi.mocked(requireAnyPermission).mockRejectedValue(new Error("404"));
     await expect(getDashboard(organizationId, defaults)).rejects.toThrow("404");
     expect(requireAnyPermission).toHaveBeenCalledWith(organizationId, [
@@ -52,6 +54,7 @@ describe("getDashboard", () => {
       "view_company_progress",
       "view_ranking",
       "view_charts",
+      "view_top_products",
     ]);
     expect(createClient).not.toHaveBeenCalled();
   });
@@ -61,9 +64,10 @@ describe("getDashboard", () => {
       month: "2026-12",
       currentMonth: "2026-12",
       own: null,
-      company: { net: 9, percent: 9, today: { net: 1, isWorkingDay: false } },
+      company: { net: 9, percent: 9, saleCount: 1, today: { net: 1, isWorkingDay: false } },
       ranking: null,
       days: null,
+      products: { byCount: [{ name: "Installation", saleCount: 2, amount: 9, share: 100 }] },
     });
   });
 

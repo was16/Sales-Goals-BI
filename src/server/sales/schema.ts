@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isMonth } from "@/lib/month";
 import { amountSchema, POSITIVE_MESSAGE, refundSchema } from "@/server/amount";
 import { organizationIdSchema } from "@/server/organizations/schema";
 
@@ -20,6 +21,18 @@ export const pageSchema = z
   .transform(Number)
   .pipe(z.number().min(1))
   .catch(1);
+
+const filterIdSchema = z.uuid().optional().catch(undefined);
+
+/** What the list shows, from an address that anyone can edit. Anything invalid is ignored. */
+export const listSchema = z.object({
+  tab: z.enum(["sales", "returns"]).catch("sales"),
+  month: z.string().refine(isMonth).optional().catch(undefined),
+  seller: filterIdSchema,
+  product: filterIdSchema,
+  status: z.enum(["active", "canceled"]).optional().catch(undefined),
+  page: pageSchema,
+});
 
 /** From 1 to 50 lines, which a form sends as JSON in one field, with the values as typed. */
 function linesSchema<Line extends z.ZodType>(line: Line, message: string) {

@@ -105,11 +105,23 @@ describe("TV mode and the dashboard", () => {
           position: seller.position,
           percent: seller.month?.percent ?? null,
           net: seller.amounts?.net,
+          saleCount: seller.sale_count,
+          aboveZero: seller.above_zero,
         })),
         name,
-      ).toEqual(ranking?.map(({ name, position, percent, net }) => ({ name, position, percent, net })));
+      ).toEqual(
+        ranking?.map(({ name, position, percent, net, saleCount, aboveZero }) => ({
+          name,
+          position,
+          percent,
+          net,
+          saleCount,
+          aboveZero,
+        })),
+      );
       expect(tv[order].company?.month?.percent ?? null, name).toBe(company?.percent);
       expect(tv[order].company?.amounts?.net, name).toBe(company?.net);
+      expect(tv[order].company?.sale_count, name).toBe(company?.saleCount);
     }
   });
 

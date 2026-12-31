@@ -543,7 +543,7 @@ isOneToOne: false
                            }
           }
           Enums: {
-            "calendar_date_kind": "day_off"|"work_day","currency_code": "USD"|"BRL"|"EUR","member_role": "seller"|"manager"|"owner","sale_source": "manual"|"webhook","seller_permission": "record_sales"|"cancel_sales"|"return_sales"|"view_goals"|"view_members"|"view_own_progress"|"view_company_progress"|"view_ranking"|"view_charts","tv_order": "goal"|"net"|"sales"
+            "calendar_date_kind": "day_off"|"work_day","currency_code": "USD"|"BRL"|"EUR","member_role": "seller"|"manager"|"owner","sale_source": "manual"|"webhook","seller_permission": "record_sales"|"cancel_sales"|"return_sales"|"view_goals"|"view_members"|"view_own_progress"|"view_company_progress"|"view_ranking"|"view_charts"|"view_top_products","tv_order": "goal"|"net"|"sales"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -663,7 +663,7 @@ export const Constants = {
           }
         },"public": {
           Enums: {
-            "calendar_date_kind": ["day_off", "work_day"],"currency_code": ["USD", "BRL", "EUR"],"member_role": ["seller", "manager", "owner"],"sale_source": ["manual", "webhook"],"seller_permission": ["record_sales", "cancel_sales", "return_sales", "view_goals", "view_members", "view_own_progress", "view_company_progress", "view_ranking", "view_charts"],"tv_order": ["goal", "net", "sales"]
+            "calendar_date_kind": ["day_off", "work_day"],"currency_code": ["USD", "BRL", "EUR"],"member_role": ["seller", "manager", "owner"],"sale_source": ["manual", "webhook"],"seller_permission": ["record_sales", "cancel_sales", "return_sales", "view_goals", "view_members", "view_own_progress", "view_company_progress", "view_ranking", "view_charts", "view_top_products"],"tv_order": ["goal", "net", "sales"]
           }
         }
 } as const

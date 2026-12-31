@@ -1,7 +1,7 @@
 -- TV mode: its numbers, settings and link, the attempts to get hidden amounts, and the announcements.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(177);
+select plan(187);
 
 create function pg_temp.act_as(user_id uuid) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object('sub', user_id, 'role', 'authenticated')::text, true),
@@ -196,6 +196,28 @@ select is(pg_temp.positions('sales'), array['1 Caio', '2 Dora', '2 Édson'], 'sa
 select is(pg_temp.numbers('2026-12-15') #> '{company,sale_count}', '4'::jsonb, 'the company does not count them either');
 update public.sales set canceled_at = now() where seller_id = 'a1000000-0000-0000-0000-000000000005';
 select is(pg_temp.positions('sales'), array['1 Caio', '2 Édson', '3 Dora'], 'nor do canceled sales count');
+
+-- Above zero, for the podium, and a number of sales that is never negative.
+create function pg_temp.above_zero(ranking_order public.tv_order, with_amounts boolean) returns text[] language sql as $$
+  select array_agg((s ->> 'above_zero') || ' ' || (s ->> 'name') order by s ->> 'name' collate "C")
+  from jsonb_array_elements(pg_temp.numbers('2026-12-15', ranking_order, with_amounts) -> 'ranking') s;
+$$;
+-- Caio: a net of zero, and one sale. Dora: a return of a sale of the month before. Édson: above zero, without a goal.
+select pg_temp.set_month('a1000000-0000-0000-0000-000000000003', 100, '{"2026-12-01": 10, "2026-12-02": -10}');
+select pg_temp.set_month('a1000000-0000-0000-0000-000000000005', 100, '{"2026-12-03": -10}');
+select pg_temp.set_month('a1000000-0000-0000-0000-000000000004', null, '{"2026-12-01": 5}');
+select is(pg_temp.above_zero(v.ranking_order, a), v.expected, v.description || case when a then ', with amounts' else ', without amounts' end)
+from (values
+  ('net'::public.tv_order, array['false Caio', 'false Dora', 'true Édson'], 'by net amount, zero and negative are not above zero'),
+  ('goal', array['false Caio', 'false Dora', 'false Édson'], 'by goal, nor is a seller without one'),
+  ('sales', array['false Caio', 'false Dora', 'true Édson'], 'by number of sales, one sold and one lost make zero')
+) v (ranking_order, expected, description), unnest(array[true, false]) a;
+select is(pg_temp.seller_of(pg_temp.numbers('2026-12-15', 'sales'), 'Dora') -> 'sale_count', '0', 'only a sale of the month before, returned in full, makes 0 sales and not -1');
+select is(pg_temp.positions('sales'), array['1 Édson', '2 Caio', '3 Dora'], 'but the order uses the exact number');
+select is((select array_agg(k order by k) from jsonb_object_keys(pg_temp.seller_of(pg_temp.numbers('2026-12-15', 'net', false), 'Dora')) k),
+  array['above_zero', 'day', 'key', 'month', 'name', 'position', 'sale_count'], 'without amounts, a seller has only these fields');
+select is((select array_agg(k order by k) from jsonb_object_keys(pg_temp.numbers('2026-12-15', 'net', false) -> 'company') k),
+  array['day', 'month', 'sale_count'], 'and the company does not tell if it is above zero');
 
 -- With and without amounts.
 select pg_temp.set_month('a1000000-0000-0000-0000-000000000003', 7654.32, '{"2026-12-01": 5432.1, "2026-12-15": 321.09}');

@@ -28,6 +28,7 @@ describe("findConflicts", () => {
     ["view_company_progress", ["view_goals"]],
     ["view_ranking", ["view_goals", "view_members", "view_own_progress"]],
     ["view_charts", ["view_goals", "view_company_progress"]],
+    ["view_top_products", ["view_company_progress"]],
     ["view_goals", ["view_members"]],
     ["view_members", []],
     ["record_sales", []],
@@ -49,8 +50,8 @@ describe("resolveConflicts", () => {
   );
 
   it("ends the conflicts of the pop-up after any single change", () => {
-    expect(permissions).toHaveLength(6);
-    for (let bits = 0; bits < 64; bits++) {
+    expect(permissions).toHaveLength(7);
+    for (let bits = 0; bits < 128; bits++) {
       const before = permissions.filter((_, index) => bits & (1 << index));
       for (const permission of permissions) {
         const turnedOn = !before.includes(permission);

@@ -208,7 +208,7 @@ describe("sales actions", () => {
     vi.mocked(sales.recordSale).mockResolvedValue({ number: 1042 });
     const items = JSON.stringify([{ productId: id, price: "10" }]);
     const state = await salesActions.recordSaleAction({}, form({ organizationId, items }));
-    expect(state).toEqual({ success: "Sale #1042 recorded." });
+    expect(state).toEqual({ number: 1042 });
     expect(revalidatePath).toHaveBeenCalledWith("/org/[orgId]/sales", "layout");
   });
 
@@ -228,18 +228,21 @@ describe("sales actions", () => {
     expect(state).toEqual({ errors, values: { organizationId, items } });
   });
 
-  it("open a sale by its number", async () => {
+  it("give the number of a sale that exists, for the page to open it", async () => {
     vi.mocked(sales.getSale).mockResolvedValue({} as Awaited<ReturnType<typeof sales.getSale>>);
-    await salesActions.findSaleAction({}, form({ organizationId, number: "#1042" }));
+    const state = await salesActions.findSaleAction({}, form({ organizationId, number: "#1042" }));
     expect(sales.getSale).toHaveBeenCalledWith(organizationId, 1042);
-    expect(redirect).toHaveBeenCalledWith(`/org/${organizationId}/sales/1042`);
+    expect(state).toEqual({ number: 1042 });
+    expect(redirect).not.toHaveBeenCalled();
   });
 
   it("say when there is no such sale", async () => {
     vi.mocked(sales.getSale).mockResolvedValue(null);
     const state = await salesActions.findSaleAction({}, form({ organizationId, number: "1042" }));
-    expect(state.errors).toEqual({ number: ["This sale was not found."] });
-    expect(redirect).not.toHaveBeenCalled();
+    expect(state).toEqual({
+      errors: { number: ["This sale was not found."] },
+      values: { organizationId, number: "1042" },
+    });
   });
 });
 

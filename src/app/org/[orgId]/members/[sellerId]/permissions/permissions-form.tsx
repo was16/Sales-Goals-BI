@@ -33,6 +33,9 @@ const HIDDEN_DATA: Partial<Record<Permission, string>> = {
   view_company_progress: "the company total",
 };
 
+/** Permissions whose label is in the plural. */
+const PLURAL: readonly Permission[] = ["view_charts", "view_top_products"];
+
 const listFormat = new Intl.ListFormat("en-GB");
 const listLabels = (permissions: Permission[]) =>
   listFormat.format([...new Set(permissions)].map((permission) => LABELS.get(permission) ?? ""));
@@ -44,7 +47,7 @@ function describeConflicts(conflicts: PermissionConflict[]) {
     return {
       page,
       hidden,
-      text: `${LABELS.get(page)} ${page === "view_charts" ? "show" : "shows"} ${listFormat.format(hidden.map((value) => HIDDEN_DATA[value] ?? ""))}`,
+      text: `${LABELS.get(page)} ${PLURAL.includes(page) ? "show" : "shows"} ${listFormat.format(hidden.map((value) => HIDDEN_DATA[value] ?? ""))}`,
     };
   });
 }

@@ -30,7 +30,7 @@ function contrast(one: string, other: string) {
 }
 
 const TEXT = {
-  foreground: ["background", "card", "sidebar", "muted"],
+  foreground: ["background", "card", "sidebar", "muted", "tint"],
   "muted-foreground": ["background", "card", "sidebar", "muted"],
   heading: ["background", "card"],
   "primary-foreground": ["primary", "primary-hover"],

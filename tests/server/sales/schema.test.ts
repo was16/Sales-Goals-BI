@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   cancelReturnSchema,
   findSaleSchema,
+  listSchema,
   pageSchema,
   recordSaleSchema,
   returnSaleSchema,
@@ -145,6 +146,45 @@ describe("findSaleSchema", () => {
       expect(firstMessage(result)).toBe("Enter a sale number like 1042.");
     },
   );
+});
+
+describe("listSchema", () => {
+  const defaults = {
+    tab: "sales",
+    month: undefined,
+    seller: undefined,
+    product: undefined,
+    status: undefined,
+    page: 1,
+  };
+
+  it("has a default for everything", () => {
+    expect(listSchema.parse({})).toEqual(defaults);
+  });
+
+  it("accepts every parameter together", () => {
+    const query = { tab: "returns", month: "2026-12", seller: id, product: id, status: "canceled" };
+    expect(listSchema.parse({ ...query, page: "2" })).toEqual({ ...query, page: 2 });
+    expect(listSchema.parse({ status: "active" }).status).toBe("active");
+  });
+
+  it("ignores what is invalid, and keeps the rest", () => {
+    const invalid = { tab: "goals", month: "2026-13", seller: "all", product: "1", status: "all" };
+    expect(listSchema.parse({ ...invalid, page: "0" })).toEqual(defaults);
+    expect(listSchema.parse({ ...invalid, product: id })).toEqual({ ...defaults, product: id });
+  });
+
+  it("ignores repeated parameters", () => {
+    const repeated = {
+      tab: ["returns", "returns"],
+      month: ["2026-11", "2026-12"],
+      seller: [id, id],
+      product: [id, id],
+      status: ["canceled", "active"],
+      page: ["2", "3"],
+    };
+    expect(listSchema.parse(repeated)).toEqual(defaults);
+  });
 });
 
 describe("pageSchema", () => {

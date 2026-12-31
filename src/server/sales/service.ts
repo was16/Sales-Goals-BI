@@ -1,14 +1,14 @@
 import "server-only";
 import type { z } from "zod";
 import type { FormState } from "@/lib/form-state";
-import { isMonth, shiftMonth } from "@/lib/month";
+import { shiftMonth } from "@/lib/month";
 import { AMOUNT_MESSAGE } from "@/server/amount";
 import { canManage, listSellers, requireOrganization } from "@/server/organizations/service";
-import { getSellableProducts } from "@/server/products/service";
+import { getProductChoices } from "@/server/products/service";
 import { createClient } from "@/server/supabase/server";
 import {
   LINES_MESSAGE,
-  pageSchema,
+  listSchema,
   REPEATED_MESSAGE,
   RETURN_LINES_MESSAGE,
   saleNumberSchema,
@@ -19,7 +19,7 @@ import {
 } from "./schema";
 import { toLines, toReturn, toReturnedLines, toSale } from "./view";
 
-const PAGE_SIZE = 50;
+const PAGE_SIZE = 20;
 
 /** What went wrong, for a form: one message about the whole form, or messages by field. */
 type SalesError = Pick<FormState, "message" | "errors">;
@@ -98,73 +98,165 @@ async function getToday(organizationId: string) {
   return data;
 }
 
-/** First and last row of a page, plus one row that tells whether there is another page. */
-function pageRange(page: number): [from: number, to: number] {
-  const from = (page - 1) * PAGE_SIZE;
-  return [from, from + PAGE_SIZE];
+type Answer<Row> = {
+  data: Row[] | null;
+  count: number | null;
+  error: { code: string } | null;
+};
+
+/** One page of a list, with the number of all its rows. A page past the end gives the first one. */
+async function readPage<Row, Item>(
+  requestedPage: number,
+  read: (from: number, to: number) => PromiseLike<Answer<Row>>,
+  toItem: (row: Row) => Item,
+) {
+  let page = requestedPage;
+  let { data, count, error } = await read((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1);
+  if (error?.code === "PGRST103" && page > 1) {
+    page = 1;
+    ({ data, count, error } = await read(0, PAGE_SIZE - 1));
+  }
+  if (error) throw error;
+  return { items: (data ?? []).map(toItem), page, count: count ?? 0, pageSize: PAGE_SIZE };
 }
 
-function toPage<Row, Item>(rows: Row[], page: number, toItem: (row: Row) => Item) {
-  return { items: rows.slice(0, PAGE_SIZE).map(toItem), page, hasNext: rows.length > PAGE_SIZE };
+/** What a list asks the database for. The days go from `start` until the day before `end`. */
+type ListQuery = {
+  organizationId: string;
+  start: string;
+  end: string;
+  page: number;
+  seller?: string;
+  product?: string;
+  status?: "active" | "canceled";
+};
+
+const SALE_FIELDS =
+  "number, sold_on, amount, canceled_at, source, external_id, memberships(display_name), sale_items(name), sale_returns(amount, canceled_at)";
+
+async function readSales(
+  { organizationId, start, end, page, seller, product, status }: ListQuery,
+  toItem: (row: Parameters<typeof toSale>[0]) => ReturnType<typeof toSale>,
+) {
+  const supabase = await createClient();
+  return readPage(
+    page,
+    (from, to) => {
+      const sales = supabase.from("sales");
+      const options = { count: "exact" } as const;
+      let query = product
+        ? sales
+            // A second time, so that each row keeps all its products.
+            .select(`${SALE_FIELDS}, filter:sale_items!inner(product_id)`, options)
+            .eq("filter.product_id", product)
+        : sales.select(SALE_FIELDS, options);
+      query = query
+        .eq("organization_id", organizationId)
+        .gte("sold_on", start)
+        .lt("sold_on", end);
+      if (seller) query = query.eq("seller_id", seller);
+      if (status === "active") query = query.is("canceled_at", null);
+      if (status === "canceled") query = query.not("canceled_at", "is", null);
+      return query
+        .order("number", { ascending: false })
+        .order("position", { referencedTable: "sale_items" })
+        .range(from, to);
+    },
+    toItem,
+  );
+}
+
+const RETURN_FIELDS =
+  "id, returned_on, amount, canceled_at, sales!inner(number, memberships(display_name)), sale_return_items(sale_items(name, position))";
+
+async function readReturns(
+  { organizationId, start, end, page, seller, product, status }: ListQuery,
+  toItem: (row: Parameters<typeof toReturn>[0]) => ReturnType<typeof toReturn>,
+) {
+  const supabase = await createClient();
+  return readPage(
+    page,
+    (from, to) => {
+      const returns = supabase.from("sale_returns");
+      const options = { count: "exact" } as const;
+      let query = product
+        ? returns
+            .select(
+              `${RETURN_FIELDS}, filter:sale_return_items!inner(sale_items!inner(product_id))`,
+              options,
+            )
+            .eq("filter.sale_items.product_id", product)
+        : returns.select(RETURN_FIELDS, options);
+      query = query
+        .eq("organization_id", organizationId)
+        .gte("returned_on", start)
+        .lt("returned_on", end);
+      if (seller) query = query.eq("sales.seller_id", seller);
+      if (status === "active") query = query.is("canceled_at", null);
+      if (status === "canceled") query = query.not("canceled_at", "is", null);
+      return query
+        .order("returned_at", { ascending: false })
+        .order("id")
+        .range(from, to);
+    },
+    toItem,
+  );
 }
 
 /**
- * The sales and returns of the requested month, or of the current one if it is missing, invalid
+ * The sales or the returns of the requested month, or of the current one if it is missing, invalid
  * or in the future. RLS limits sellers to their own.
  */
-export async function getSales(
-  organizationId: string,
-  requested: { month: unknown; page: unknown; returnsPage: unknown },
-) {
+export async function getSales(organizationId: string, query: Record<string, unknown>) {
   const { role, permissions } = await requireOrganization(organizationId);
+  const requested = listSchema.parse(query);
+  const canRecord = permissions.includes("record_sales");
+  // A filter that the person does not have is ignored, so that no row is missing without a reason.
+  const filters = {
+    seller: canManage(role) ? requested.seller : undefined,
+    product: canRecord ? requested.product : undefined,
+    status: requested.status,
+  };
+
   const today = await getToday(organizationId);
   const currentMonth = today.slice(0, "YYYY-MM".length);
   const month =
-    isMonth(requested.month) && requested.month <= currentMonth ? requested.month : currentMonth;
-  const page = pageSchema.parse(requested.page);
-  const returnsPage = pageSchema.parse(requested.returnsPage);
+    requested.month && requested.month <= currentMonth ? requested.month : currentMonth;
   const start = `${month}-01`;
   const end = `${shiftMonth(month, 1) ?? "2100-01"}-01`;
+  const list = { organizationId, start, end, page: requested.page, ...filters };
 
   const supabase = await createClient();
   const [sales, returns, total, sellers, products] = await Promise.all([
-    supabase
-      .from("sales")
-      .select(
-        "number, sold_on, amount, canceled_at, source, external_id, memberships(display_name), sale_returns(amount, canceled_at)",
-      )
-      .eq("organization_id", organizationId)
-      .gte("sold_on", start)
-      .lt("sold_on", end)
-      .order("number", { ascending: false })
-      .range(...pageRange(page)),
-    supabase
-      .from("sale_returns")
-      .select("id, returned_on, amount, canceled_at, sales(number, memberships(display_name))")
-      .eq("organization_id", organizationId)
-      .gte("returned_on", start)
-      .lt("returned_on", end)
-      .order("returned_at", { ascending: false })
-      .order("id")
-      .range(...pageRange(returnsPage)),
+    requested.tab === "sales" ? readSales(list, (row) => toSale(row, today, permissions)) : null,
+    requested.tab === "returns"
+      ? readReturns(list, (row) => toReturn(row, today, permissions))
+      : null,
     supabase.rpc("sales_total", { organization_id: organizationId, month: start }),
     canManage(role) ? listSellers(organizationId) : null,
-    permissions.includes("record_sales") ? getSellableProducts(organizationId) : null,
+    canRecord ? getProductChoices(organizationId) : null,
   ]);
-  if (sales.error) throw sales.error;
-  if (returns.error) throw returns.error;
   if (total.error) throw total.error;
 
   return {
     month,
     currentMonth,
+    /** Of the whole month. The filters do not change it. */
     total: total.data,
-    sales: toPage(sales.data, page, (row) => toSale(row, today, permissions)),
-    returns: toPage(returns.data, returnsPage, (row) => toReturn(row, today, permissions)),
+    filters,
+    /** Only the list of the open tab is read. The other one is null. */
+    sales,
+    returns,
     /** Null for sellers, who only see and record their own sales. */
     sellers,
-    /** What can be sold. Null for people who cannot record sales. */
-    products,
+    /** Every product, for the filter. Null for people who cannot record sales, like the next one. */
+    filterProducts: products && products.map(({ id, name }) => ({ id, name })),
+    /** What can be sold. */
+    products:
+      products &&
+      products
+        .filter(({ archived }) => !archived)
+        .map(({ id, name, price }) => ({ id, name, price })),
   };
 }
 
@@ -180,7 +272,7 @@ export async function getSale(organizationId: string, requestedNumber: unknown) 
     supabase
       .from("sales")
       .select(
-        "id, number, sold_on, amount, canceled_at, source, external_id, memberships(display_name), sale_items(id, name, code, list_price, price), sale_returns(id, returned_on, amount, fee, canceled_at, sale_return_items(sale_item_id))",
+        "id, number, sold_on, amount, canceled_at, source, external_id, memberships(display_name), sale_items(id, name, code, list_price, price), sale_returns(id, returned_on, amount, fee, canceled_at, sale_return_items(sale_item_id, sale_items(name, position)))",
       )
       .eq("organization_id", organizationId)
       .eq("number", number.data)

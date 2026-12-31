@@ -6,14 +6,22 @@ import {
   percentOf,
   rankSellers,
   summarize,
+  topProducts,
   type Direction,
   type Order,
 } from "@/server/dashboard/view";
 
-const totals = { sold: 0, returned: 0, sale_count: 0, return_count: 0, goal: null };
+const totals = {
+  sold: 0,
+  returned: 0,
+  sale_count: 0,
+  return_count: 0,
+  full_return_count: 0,
+  goal: null,
+};
 
 function seller(name: string, values: Partial<Parameters<typeof rankSellers>[0][number]> = {}) {
-  return { ...totals, full_return_count: 0, name, ...values };
+  return { ...totals, name, ...values };
 }
 
 describe("percentOf", () => {
@@ -43,13 +51,31 @@ describe("summarize", () => {
     ["above", 130, 5, 100, { net: 125, percent: 125, difference: 25 }],
     ["negative", 0, 10, 100, { net: -10, percent: -10, difference: -110 }],
   ])("%s", (_, sold, returned, goal, result) => {
-    expect(summarize({ sold, returned, goal, sale_count: 3, return_count: 1 })).toEqual({
+    const counts = { sale_count: 3, return_count: 1, full_return_count: 0 };
+    expect(summarize({ sold, returned, goal, ...counts })).toEqual({
       sold,
       returned,
       goal,
       saleCount: 3,
       returnCount: 1,
+      fullReturnCount: 0,
       ...result,
+    });
+  });
+
+  it.each([
+    ["one of three sales", 3, 1, 2],
+    ["a sale of an earlier month, without sales in this one", 0, 1, 0],
+    ["more sales of earlier months than there are in this one", 1, 3, 0],
+  ])("does not count %s returned in full", (_, sale_count, full_return_count, saleCount) => {
+    const returned = { sold: 100, returned: 30, return_count: 3, goal: null };
+    expect(summarize({ ...returned, sale_count, full_return_count })).toMatchObject({
+      sold: 100,
+      returned: 30,
+      net: 70,
+      saleCount,
+      returnCount: 3,
+      fullReturnCount: full_return_count,
     });
   });
 });
@@ -157,7 +183,38 @@ describe("rankSellers", () => {
       [2, "Ana"],
       [3, "Caio"],
     ]);
-    expect(rankSellers(returned, "sales", "desc")[1]).toMatchObject({ saleCount: 3, returnCount: 2 });
+    expect(rankSellers(returned, "sales", "desc")[1]).toMatchObject({ saleCount: 1, returnCount: 2 });
+  });
+
+  it("orders by the exact number of sales, also below the zero that it shows", () => {
+    const returned = [
+      seller("Ana", { full_return_count: 2 }),
+      seller("Bia", { full_return_count: 1 }),
+      seller("Caio"),
+    ];
+    expect(ranking(returned, "sales", "desc")).toEqual([
+      [1, "Caio"],
+      [2, "Bia"],
+      [3, "Ana"],
+    ]);
+    expect(rankSellers(returned, "sales", "desc").map(({ saleCount }) => saleCount)).toEqual([0, 0, 0]);
+  });
+
+  it("tells whose result in the order is above zero", () => {
+    const sellers = [
+      seller("Ana", { sold: 10, goal: 100_000_000, sale_count: 1, full_return_count: 1 }),
+      seller("Bia", { returned: 5, goal: 100, sale_count: 1 }),
+      seller("Caio", { sold: 0.01 }),
+      seller("Dora"),
+    ];
+    const above = (order: Order) =>
+      rankSellers(sellers, order, "desc")
+        .filter(({ aboveZero }) => aboveZero)
+        .map(({ name }) => name);
+    expect(above("net")).toEqual(["Ana", "Caio"]);
+    // Less than 0.01% is shown as 0, but it is above zero.
+    expect(above("goal")).toEqual(["Ana"]);
+    expect(above("sales")).toEqual(["Bia"]);
   });
 });
 
@@ -547,6 +604,19 @@ describe("describeToday", () => {
     });
   });
 
+  it("tells how much of the working days passed, with today", () => {
+    // 10 working days: every Tuesday and every Thursday.
+    const calendar = calendarOf([2, 4]);
+    const passed = (today: string, days = calendar) =>
+      situation(today, 0, 0, null, days)?.daysPassedPercent;
+    expect(passed("2026-12-10")).toBe(40);
+    // A day off after the same 4 days.
+    expect(passed("2026-12-11")).toBe(40);
+    expect(passed("2026-12-01")).toBe(10);
+    expect(passed("2026-12-31")).toBe(100);
+    expect(passed("2026-12-10", calendarOf([]))).toBeNull();
+  });
+
   it("has the same daily goal as the chart", () => {
     for (let date = 1; date <= 31; date++) {
       const today = `2026-12-${String(date).padStart(2, "0")}`;
@@ -612,12 +682,65 @@ describe("describeToday", () => {
   });
 });
 
+describe("topProducts", () => {
+  const product = (name: string, sale_count: number, amount: number) => ({ name, sale_count, amount });
+  const names = (products: ReturnType<typeof product>[]) => {
+    const { byCount, byAmount } = topProducts(products);
+    return [byCount, byAmount].map((list) => list.map(({ name }) => name));
+  };
+
+  it("has both orders, with the part of the first one", () => {
+    const { byCount, byAmount } = topProducts([product("B", 2, 900), product("A", 3, 300)]);
+    expect(byCount).toEqual([
+      { name: "A", saleCount: 3, amount: 300, share: 100 },
+      { name: "B", saleCount: 2, amount: 900, share: 66.66 },
+    ]);
+    expect(byAmount).toEqual([
+      { name: "B", saleCount: 2, amount: 900, share: 100 },
+      { name: "A", saleCount: 3, amount: 300, share: 33.33 },
+    ]);
+  });
+
+  it("stops at the fifth", () => {
+    const products = [1, 2, 3, 4, 5, 6].map((number) => product(`P${number}`, number, 10 - number));
+    expect(names(products)).toEqual([
+      ["P6", "P5", "P4", "P3", "P2"],
+      ["P1", "P2", "P3", "P4", "P5"],
+    ]);
+  });
+
+  it("breaks ties by the other number, and then by name", () => {
+    expect(names([product("B", 2, 100), product("C", 2, 200), product("A", 2, 100)])).toEqual([
+      ["C", "A", "B"],
+      ["C", "A", "B"],
+    ]);
+    expect(names([product("B", 1, 100), product("C", 2, 100), product("Á", 1, 100)])).toEqual([
+      ["C", "Á", "B"],
+      ["C", "Á", "B"],
+    ]);
+  });
+
+  it("only lists what is above zero in the chosen number", () => {
+    // Returns of an earlier month can leave one of the numbers at zero, or below it.
+    expect(names([product("A", 0, 50), product("B", 1, 0), product("C", -1, 20)])).toEqual([
+      ["B"],
+      ["A", "C"],
+    ]);
+    expect(topProducts([product("C", -1, 20)]).byAmount[0].saleCount).toBe(0);
+  });
+
+  it("is empty without products", () => {
+    expect(topProducts([])).toEqual({ byCount: [], byAmount: [] });
+  });
+});
+
 describe("buildDashboard", () => {
   const parts = {
     own: { ...totals, sold: 10, net_before_today: 4 },
     company: { ...totals, sold: 20.3, returned: 0.1, net_before_today: 20.2 },
     ranking: [seller("Ana", { sold: 20.2 })],
     charts: chartsOf({ "2026-12-01": 0.1, "2026-12-02": 20.1 }, 100),
+    products: [{ name: "Installation", sale_count: 1, amount: 20.1 }],
   };
   const data = {
     today: "2026-12-27",
@@ -634,6 +757,7 @@ describe("buildDashboard", () => {
       own: { net: 10, today: { net: 6, status: "no_goal", workingDaysLeft: 4 } },
       company: { net: 20.2, today: { net: 0 } },
       ranking: [{ position: 1, name: "Ana", net: 20.2 }],
+      products: { byCount: [{ name: "Installation" }], byAmount: [{ name: "Installation" }] },
     });
     // The accumulated chart ends at the net of the company.
     expect(dashboard.days?.[26].accumulated).toBe(20.2);
@@ -646,11 +770,12 @@ describe("buildDashboard", () => {
     expect(company?.today).toBeNull();
   });
 
-  it("only gives the ranking when the calendar was not sent", () => {
-    const onlyRanking = { ...data, calendar: null, own: null, company: null, charts: null };
-    const { own, company, days, ranking } = buildDashboard(onlyRanking, "net", "desc");
+  it("only gives the ranking and the products when the calendar was not sent", () => {
+    const without = { ...data, calendar: null, own: null, company: null, charts: null };
+    const { own, company, days, ranking, products } = buildDashboard(without, "net", "desc");
     expect([own, company, days]).toEqual([null, null, null]);
     expect(ranking).toHaveLength(1);
+    expect(products?.byCount).toHaveLength(1);
   });
 
   it.each([
@@ -658,10 +783,13 @@ describe("buildDashboard", () => {
     ["company", "company"],
     ["ranking", "ranking"],
     ["charts", "days"],
+    ["products", "products"],
   ] as const)("keeps %s null", (part, result) => {
     const dashboard = buildDashboard({ ...data, [part]: null }, "net", "desc");
-    const { own, company, ranking, days } = dashboard;
-    const missing = Object.entries({ own, company, ranking, days }).filter(([, value]) => value === null);
+    const { own, company, ranking, days, products } = dashboard;
+    const missing = Object.entries({ own, company, ranking, days, products }).filter(
+      ([, value]) => value === null,
+    );
     expect(missing.map(([name]) => name)).toEqual([result]);
   });
 });

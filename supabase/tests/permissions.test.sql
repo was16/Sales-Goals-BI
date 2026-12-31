@@ -39,7 +39,7 @@ select pg_temp.act_as('d0000000-0000-0000-0000-000000000001');
 select is(public.accept_invitation('guest-token', 'Guest'), 'aaaaaaaa-0000-0000-0000-000000000000'::uuid, 'a seller accepts an invitation');
 select results_eq(
   $$ select permission::text from public.seller_permissions order by permission $$,
-  array['record_sales', 'view_charts', 'view_company_progress', 'view_goals', 'view_members', 'view_own_progress', 'view_ranking'], 'and gets the default permissions');
+  array['record_sales', 'view_charts', 'view_company_progress', 'view_goals', 'view_members', 'view_own_progress', 'view_ranking', 'view_top_products'], 'and gets the default permissions');
 reset role;
 select is_empty(
   $$ select 1 from public.seller_permissions where seller_id in ('a1000000-0000-0000-0000-000000000001', 'a1000000-0000-0000-0000-000000000002') $$,
@@ -53,7 +53,7 @@ select results_eq(
   array['record_sales', 'return_sales', 'view_goals'], 'the seller has exactly those');
 select results_eq(
   $$ select permission::text from public.seller_permissions where seller_id = 'a1000000-0000-0000-0000-000000000004' order by permission $$,
-  array['record_sales', 'view_charts', 'view_company_progress', 'view_goals', 'view_members', 'view_own_progress', 'view_ranking'], 'and other sellers keep theirs');
+  array['record_sales', 'view_charts', 'view_company_progress', 'view_goals', 'view_members', 'view_own_progress', 'view_ranking', 'view_top_products'], 'and other sellers keep theirs');
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000002');
 select lives_ok($$ select public.set_seller_permissions('aaaaaaaa-0000-0000-0000-000000000000', 'a1000000-0000-0000-0000-000000000003', '{cancel_sales}') $$, 'manager changes them too');
 select results_eq(
@@ -62,7 +62,7 @@ select results_eq(
 select set_eq(
   $$ select pg_temp.author(id), action, entity, entity_id, payload from public.audit_log $$,
   $$ values
-    ('a0000000-0000-0000-0000-000000000001'::uuid, 'permissions.changed', 'membership', 'a1000000-0000-0000-0000-000000000003'::uuid, '{"old": ["record_sales", "view_goals", "view_members", "view_own_progress", "view_company_progress", "view_ranking", "view_charts"], "new": ["record_sales", "return_sales", "view_goals"]}'::jsonb),
+    ('a0000000-0000-0000-0000-000000000001'::uuid, 'permissions.changed', 'membership', 'a1000000-0000-0000-0000-000000000003'::uuid, '{"old": ["record_sales", "view_goals", "view_members", "view_own_progress", "view_company_progress", "view_ranking", "view_charts", "view_top_products"], "new": ["record_sales", "return_sales", "view_goals"]}'::jsonb),
     ('a0000000-0000-0000-0000-000000000002', 'permissions.changed', 'membership', 'a1000000-0000-0000-0000-000000000003', '{"old": ["record_sales", "return_sales", "view_goals"], "new": ["cancel_sales"]}') $$,
   'each change is logged with its author and both sets, in the order of the type');
 select lives_ok($$ select public.set_seller_permissions('aaaaaaaa-0000-0000-0000-000000000000', 'a1000000-0000-0000-0000-000000000003', '{cancel_sales}') $$, 'the same set is accepted');
@@ -93,7 +93,7 @@ create trigger refuse_audit before insert on public.audit_log
   for each row execute function private.refuse_audit();
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000001');
 select throws_ok($$ select public.set_seller_permissions('aaaaaaaa-0000-0000-0000-000000000000', 'a1000000-0000-0000-0000-000000000004', '{}') $$, 'P0001', null, 'permissions do not change without their entry');
-select is((select count(*) from public.seller_permissions where seller_id = 'a1000000-0000-0000-0000-000000000004'), 7::bigint, 'the seller keeps the old ones');
+select is((select count(*) from public.seller_permissions where seller_id = 'a1000000-0000-0000-0000-000000000004'), 8::bigint, 'the seller keeps the old ones');
 reset role;
 drop trigger refuse_audit on public.audit_log;
 
