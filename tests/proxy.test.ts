@@ -20,6 +20,10 @@ describe("proxy", () => {
     expect(runs("/api/webhooks/sales")).toBe(false);
   });
 
+  it("does not run for the icon, which also shows without a session", () => {
+    expect(runs("/icon.svg")).toBe(false);
+  });
+
   it.each([
     "/",
     "/sign-in",
@@ -27,6 +31,8 @@ describe("proxy", () => {
     "/org/3f0f5a0e-6f1b-4c1e-9d38-0a4f7f2f8a11/integrations",
     "/api/other",
     "/api/webhooks-other",
+    "/icon.svg/x",
+    "/iconXsvg",
   ])("runs for %s", (path) => {
     expect(runs(path)).toBe(true);
   });

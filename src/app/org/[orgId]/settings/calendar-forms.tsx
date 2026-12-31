@@ -58,7 +58,7 @@ export function WorkWeekForm({
             <label key={value} className="flex w-fit items-center gap-2">
               <input
                 type="checkbox"
-                className="size-4 shrink-0 accent-primary"
+                className="size-4 shrink-0 accent-chart-1"
                 name={`day${value}`}
                 checked={marked.includes(value)}
                 onChange={(event) =>
@@ -194,7 +194,7 @@ function DateFields({ errors }: { errors: FormState["errors"] }) {
         <label className="flex w-fit items-center gap-2 has-disabled:text-muted-foreground">
           <input
             type="checkbox"
-            className="size-4 shrink-0 accent-primary"
+            className="size-4 shrink-0 accent-chart-1"
             name="repeats"
             checked={repeats}
             disabled={!isDayOff}

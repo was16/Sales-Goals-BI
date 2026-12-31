@@ -120,6 +120,27 @@ Do not add other runtime dependencies without asking.
 - It leads to a page with the audit log, with filters by subject, month and person, where the link can be turned off.
 - Acceptance: a seller gets neither the notice nor the page, also with a direct call to the database; every recorded action is explained with names and values; nobody can change or delete an entry.
 
+**V1 — Themes, side menu and sign-in** (after S5b)
+- The app has its own look in green, with a light and a dark theme. Each person chooses one, or follows the system.
+- A side menu replaces the links on top. Sign-in and sign-up get a layout in two parts.
+- Acceptance: the page never shows the other theme first; each role and permission sees the same links as before; the contrast of the colors is checked by a test.
+
+**V2 — Products and new sale** (after V1)
+- Owner/manager keeps a list of products and services in Settings, with a name and a price, without stock.
+- A sale has one or more products. Their prices fill in but can change. A seller records only for themselves; owners and managers choose the seller. The webhook also requires the products.
+
+**V3 — Dashboard, list of sales and TV mode** (after V2)
+- The dashboard shows the goals of the sellers and the best-selling products. TV mode gets a new layout.
+- Recording a sale happens in a dialog. The page Goals keeps its link until V4, because goals are still set there.
+
+**V4 — Settings, members, integrations and audit** (after V3)
+- Settings in tabs. Company has its details, the region, and the working days and days off.
+- Goals are a list that opens for editing with a click and shows the share of the company goal of each seller. Saving is blocked while the goals of the sellers add up to less than the one of the company, and says how much is missing; more is allowed.
+- Permissions in a dialog, integrations as cards, and a free period in the audit. Goals, Members and Integrations leave the menu.
+
+**V5 — Portuguese and English** (after V4)
+- A page for the profile of the person, where each one chooses their language.
+
 **S6 — Lead distribution** (phase 2)
 - New leads are assigned round-robin among active sellers, respecting working hours; every assignment is logged.
 

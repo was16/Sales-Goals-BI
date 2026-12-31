@@ -53,7 +53,7 @@ export function TvSettingsForm({
               <label className="flex w-fit items-center gap-2">
                 <input
                   type="checkbox"
-                  className="size-4 shrink-0 accent-primary"
+                  className="size-4 shrink-0 accent-chart-1"
                   name={name}
                   checked={marks[name]}
                   aria-describedby={"note" in rest ? `${errorId}-${name}` : undefined}

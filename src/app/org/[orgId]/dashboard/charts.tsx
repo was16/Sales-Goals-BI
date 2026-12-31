@@ -42,7 +42,7 @@ const MARGIN = { top: 8, right: 8, bottom: 0, left: 0 };
 /** Fixed height, so that the page does not move when the chart loads. */
 function ChartFrame({ children }: { children: ReactNode }) {
   return (
-    <div className="h-64 text-xs [&_svg]:rounded-md [&_svg]:outline-none [&_svg:focus-visible]:ring-3 [&_svg:focus-visible]:ring-ring/50">
+    <div className="h-64 text-xs [&_svg]:rounded-md [&_svg]:outline-none [&_svg:focus-visible]:ring-3 [&_svg:focus-visible]:ring-ring">
       <ResponsiveContainer>{children}</ResponsiveContainer>
     </div>
   );

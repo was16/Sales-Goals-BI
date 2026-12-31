@@ -1,7 +1,7 @@
 # Story — Themes, side menu and sign-in (V1)
 
-> **Status:** Ready for user review (2026-12-31, rev. 3). Analysis: GO in round 2, 10/10. [Spec](spec-v1-look-and-menu.md) approved in round 2, score 4.8.
-> **Branch (proposed):** `feat/v1-look-and-menu`
+> **Status:** Implemented (2026-12-31), tested by the user, merge pending. [Validation](validacao-v1-look-and-menu.md): APPROVED in round 1. Analysis: GO in round 2, 10/10. [Spec](spec-v1-look-and-menu.md) approved in round 2, score 4.8.
+> **Branch:** `feat/v1-look-and-menu`
 > **Original request:** "nessa pasta dexei duas pastas para identidade visual, tema escuro e claro, com tons de verde, so seguir as intrucoes [...] coisas que devem ser resolvidas 1. loguin (tela branca chapada com form no meio)". About the prototype: "Login inverte imagem com o form", "Menu - aprovado". About the split in 5 pull requests, of which this is the first ("Temas, menu e login"): "a divisao das pr esta aceita".
 > **Working rule:** the agent applies migrations to the local Supabase only; remote databases are the user's job; no commit without an explicit request.
 > **Complexity:** STANDARD — no change in the database or in access rules, but every page changes its look.
@@ -87,19 +87,24 @@ The user approved the look in a navigable prototype. It stays outside the reposi
 
 ## 5. Tasks
 
-- [ ] `src/app/globals.css`, `src/app/layout.tsx` — colors, fonts and corners of both themes; a base rule for titles; the theme before the first paint
-- [ ] `src/components/ui/` — sizes and states of the existing components; new `dropdown-menu` and `sheet`
-- [ ] Titles outside cards, also in TV mode
-- [ ] Theme control
-- [ ] `src/app/org/[orgId]/layout.tsx` and menu components; `src/lib/` for the links
-- [ ] `src/server/organizations/service.ts` — the name of the person
-- [ ] `src/app/(auth)/` — layout in two parts
-- [ ] `src/components/centered-card.tsx` and its pages; brand; icon and `src/proxy.ts`
-- [ ] Tests (Vitest)
-- [ ] Documentation — README (features), `docs/PROJECT_BRIEF.md` (stories V1 to V5), `docs/specs/README.md`
-- [ ] Manual test (spec §5)
+- [x] `src/app/globals.css`, `src/app/layout.tsx` — colors, fonts and corners of both themes; a base rule for titles; the theme before the first paint
+- [x] `src/components/ui/` — sizes and states of the existing components; new `dropdown-menu` and `sheet`
+- [x] Titles outside cards, also in TV mode
+- [x] Theme control
+- [x] `src/app/org/[orgId]/layout.tsx` and menu components; `src/lib/` for the links
+- [x] `src/server/organizations/service.ts` — the name of the person
+- [x] `src/app/(auth)/` — layout in two parts
+- [x] `src/components/centered-card.tsx` and its pages; brand; icon and `src/proxy.ts`
+- [x] Tests (Vitest)
+- [x] Documentation — README (features), `docs/PROJECT_BRIEF.md` (stories V1 to V5), `docs/specs/README.md`
+- [x] Manual test (spec §5)
 
-**File List:** *(filled in during implementation)*
+**File List:**
+
+- New: `src/lib/theme.ts`, `src/components/theme.tsx`, `src/components/brand.tsx`, `src/components/ui/{dropdown-menu,sheet}.tsx`, `src/app/icon.svg`, `src/app/(auth)/{layout,auth-page}.tsx`, `src/app/org/[orgId]/{menu,menu-bar}.tsx`, `src/server/organizations/menu.ts`, `tests/colors.test.ts`, `tests/lib/theme.test.ts`, `tests/server/organizations/menu.test.ts`
+- Changed: `src/app/globals.css`, `src/app/layout.tsx`, `src/app/(auth)/{sign-in,sign-up}/page.tsx`, `src/app/org/[orgId]/{layout,organization-switcher}.tsx`, `src/app/org/[orgId]/dashboard/{charts,progress-bar}.tsx`, `src/app/org/[orgId]/members/[sellerId]/permissions/permissions-form.tsx`, `src/app/org/[orgId]/settings/{calendar-forms,tv-forms}.tsx`, `src/app/tv/tv-screen.tsx`, `src/components/{centered-card,sign-out-button}.tsx`, `src/components/ui/{alert,alert-dialog,badge,button,card,input,native-select,table}.tsx`, `src/lib/paths.ts`, `src/proxy.ts`, `src/server/organizations/service.ts`, `tests/lib/paths.test.ts`, `tests/proxy.test.ts`, `tests/server/organizations/service.test.ts`, `tests/server/{goals,sales}/service.test.ts` (only the name in the fixture)
+- Deleted: `src/app/favicon.ico`, `src/app/org/[orgId]/organization-nav.tsx`
+- Documentation: `README.md`, `docs/PROJECT_BRIEF.md`, `docs/specs/README.md`, this story
 
 ## 6. Out of scope
 

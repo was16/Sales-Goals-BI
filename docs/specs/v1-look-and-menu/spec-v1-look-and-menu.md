@@ -1,7 +1,7 @@
 # Spec — Themes, side menu and sign-in (V1)
 
 > **Story:** [story-v1-look-and-menu.md](story-v1-look-and-menu.md) (approved by analysis, rev. 3)
-> **Status:** APPROVED (rev. 3, score 4.8, 2026-12-31). Approved in round 2; rev. 3 only settles its one LOW finding.
+> **Status:** IMPLEMENTED (2026-12-31). APPROVED (rev. 3, score 4.8, 2026-12-31). Approved in round 2; rev. 3 only settles its one LOW finding.
 > **Branch:** `feat/v1-look-and-menu`
 > **Complexity:** STANDARD. No migration, no route, no new dependency. 2 new shadcn/ui components, 1 new layout, the shared components and the colors.
 

@@ -30,6 +30,7 @@ function signInAs(role: "owner" | "manager" | "seller", permissions: string[] = 
   memberships.mockReturnValue([
     {
       role,
+      display_name: "Ana Souza",
       organizations: { id: organizationId, name: "Aurora", currency: "BRL" },
       seller_permissions: permissions.map((permission) => ({ permission })),
     },
@@ -66,7 +67,31 @@ describe("listMyOrganizations", () => {
   it.each(["owner", "manager"] as const)("gives the %s every permission", async (role) => {
     signInAs(role);
     expect(await listMyOrganizations()).toEqual([
-      { id: organizationId, name: "Aurora", currency: "BRL", role, permissions: ALL_PERMISSIONS },
+      {
+        id: organizationId,
+        name: "Aurora",
+        currency: "BRL",
+        role,
+        displayName: "Ana Souza",
+        permissions: ALL_PERMISSIONS,
+      },
+    ]);
+  });
+
+  it("gives the name of the person in each organization", async () => {
+    memberships.mockReturnValue(
+      ["Ana Souza", "Ana (Harbor)"].map((name, index) => ({
+        role: "seller",
+        display_name: name,
+        organizations: { id: String(index), name: `Organization ${index}`, currency: "BRL" },
+        seller_permissions: [],
+      })),
+    );
+    expect(
+      (await listMyOrganizations()).map(({ id, displayName }) => ({ id, displayName })),
+    ).toEqual([
+      { id: "0", displayName: "Ana Souza" },
+      { id: "1", displayName: "Ana (Harbor)" },
     ]);
   });
 
