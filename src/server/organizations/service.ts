@@ -16,19 +16,20 @@ import {
 
 type Role = Database["public"]["Enums"]["member_role"];
 
-/** The user's organizations with their role and permissions in each, oldest membership first. */
+/** The user's organizations with their name, role and permissions in each, oldest membership first. */
 export const listMyOrganizations = cache(async () => {
   const user = await requireUser();
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("memberships")
-    .select("role, organizations(id, name, currency), seller_permissions(permission)")
+    .select("role, display_name, organizations(id, name, currency), seller_permissions(permission)")
     .eq("user_id", user.id)
     .order("created_at");
   if (error) throw error;
-  return data.map(({ role, organizations, seller_permissions }) => ({
+  return data.map(({ role, display_name, organizations, seller_permissions }) => ({
     ...organizations,
     role,
+    displayName: display_name,
     permissions: canManage(role)
       ? ALL_PERMISSIONS
       : seller_permissions.map(({ permission }) => permission),

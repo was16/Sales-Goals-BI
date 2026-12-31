@@ -68,17 +68,24 @@ export function TvScreen({
 }
 
 function NoNumbers({ isReconnecting, isMember }: { isReconnecting: boolean; isMember: boolean }) {
-  if (isReconnecting) return <CenteredCard title="TV mode" description="Reconnecting" />;
+  if (isReconnecting) {
+    return <CenteredCard showBrand={false} title="TV mode" description="Reconnecting" />;
+  }
   if (!isMember) {
     return (
       <CenteredCard
+        showBrand={false}
         title="TV mode"
         description="This TV link does not work anymore. Ask an owner or manager for a new one."
       />
     );
   }
   return (
-    <CenteredCard title="TV mode" description="You no longer have access to this page.">
+    <CenteredCard
+      showBrand={false}
+      title="TV mode"
+      description="You no longer have access to this page."
+    >
       <Button asChild>
         <Link href="/">Go to the home page</Link>
       </Button>
@@ -102,7 +109,7 @@ function Numbers({
     <main className="flex flex-1 flex-col gap-[1em] p-[1em] lg:h-dvh lg:flex-none lg:overflow-hidden lg:text-[length:clamp(0.75rem,min(2.1vh,1.3vw),3rem)]">
       <header className="flex flex-wrap items-center justify-between gap-x-[1em] gap-y-2">
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-[0.75em] lg:flex-nowrap">
-          <h1 className="min-w-0 text-[1.5em] leading-tight font-semibold wrap-anywhere lg:truncate">
+          <h1 className="min-w-0 text-[1.5em] leading-tight wrap-anywhere lg:truncate">
             {tv.organization}
           </h1>
           <p className="shrink-0 text-muted-foreground">{formatDay(tv.day)}</p>

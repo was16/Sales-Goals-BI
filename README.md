@@ -22,9 +22,11 @@ This is a portfolio project under active development. All companies, people and 
 - A notice for owners and managers, on any page, when someone tries to see the amounts that the TV link hides
 - Permissions that decide what each seller can do and see, including each part of the dashboard, with a warning when one page shows what another permission hides
 - Currency (USD, BRL or EUR) and time zone per organization
+- Light and dark themes: each person chooses one in the menu, or follows the system
+- A side menu with only the pages that the person can open, and a list to change between organizations. On narrow screens it opens with a button
 - Tenant isolation enforced by the database and covered by automated tests
 
-**Planned:** lead distribution.
+**Planned:** products and services in each sale, sales in a dialog, settings in tabs, Portuguese and English, and lead distribution.
 
 ## Tech stack
 

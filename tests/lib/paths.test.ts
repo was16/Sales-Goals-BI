@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { landingPage, organizationHome } from "@/lib/paths";
+import { isInSection, landingPage, organizationHome } from "@/lib/paths";
 import { DASHBOARD_PERMISSIONS } from "@/lib/permissions";
 
 it("opens an organization on its own page, which chooses the landing page", () => {
@@ -12,4 +12,13 @@ it.each(DASHBOARD_PERMISSIONS)("lands on the dashboard with %s", (permission) =>
 
 it("lands on Sales without any part of the dashboard", () => {
   expect(landingPage("1", ["record_sales", "view_goals", "view_members"])).toBe("/org/1/sales");
+});
+
+it.each([
+  ["the page itself", "/org/1/sales", true],
+  ["a page inside it", "/org/1/sales/312", true],
+  ["another section", "/org/1/goals", false],
+  ["a name that only starts the same", "/org/1/sales-old", false],
+])("isInSection of %s", (_, pathname, isInside) => {
+  expect(isInSection(pathname, "/org/1/sales")).toBe(isInside);
 });

@@ -10,3 +10,8 @@ export function landingPage(organizationId: string, permissions: readonly Permis
   const seesDashboard = DASHBOARD_PERMISSIONS.some((permission) => permissions.includes(permission));
   return `${organizationHome(organizationId)}/${seesDashboard ? "dashboard" : "sales"}`;
 }
+
+/** Whether the page is the one of the link, or one inside it, such as one sale in Sales. */
+export function isInSection(pathname: string, href: string) {
+  return pathname === href || pathname.startsWith(`${href}/`);
+}

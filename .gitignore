@@ -19,6 +19,7 @@
 
 # production
 /build
+/designer
 
 # misc
 .DS_Store

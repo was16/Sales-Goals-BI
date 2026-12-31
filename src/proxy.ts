@@ -7,5 +7,6 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   // Webhooks have a token instead of a session, so they must not be sent to the sign-in page.
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|api/webhooks/).*)"],
+  // The icon also shows there, so only its exact address is free.
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|icon\\.svg$|api/webhooks/).*)"],
 };

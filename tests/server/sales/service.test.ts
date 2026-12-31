@@ -67,6 +67,7 @@ function signInAs(role: "owner" | "manager" | "seller") {
     id: organizationId,
     name: "Aurora",
     currency: "BRL",
+    displayName: "Ana Souza",
     role,
     permissions: ALL_PERMISSIONS,
   });

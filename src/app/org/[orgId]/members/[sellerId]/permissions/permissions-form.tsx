@@ -110,7 +110,7 @@ export function PermissionsForm({
             <label className="flex items-center gap-2">
               <input
                 type="checkbox"
-                className="size-4 shrink-0 accent-primary"
+                className="size-4 shrink-0 accent-chart-1"
                 checked={all}
                 ref={(input) => {
                   if (input) input.indeterminate = markedCount > 0 && !all;
@@ -127,7 +127,7 @@ export function PermissionsForm({
                   <label className="flex items-center gap-2">
                     <input
                       type="checkbox"
-                      className="size-4 shrink-0 accent-primary"
+                      className="size-4 shrink-0 accent-chart-1"
                       name={value}
                       checked={marked.includes(value)}
                       onChange={(event) => mark([value], event.target)}
