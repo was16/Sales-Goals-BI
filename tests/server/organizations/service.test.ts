@@ -25,6 +25,7 @@ const organizationId = "3f0f5a0e-6f1b-4c1e-9d38-0a4f7f2f8a11";
 const memberships = vi.fn();
 const goals = vi.fn();
 const sales = vi.fn();
+const products = vi.fn();
 
 function signInAs(role: "owner" | "manager" | "seller", permissions: string[] = []) {
   memberships.mockReturnValue([
@@ -56,7 +57,8 @@ beforeEach(() => {
   vi.mocked(requireUser).mockResolvedValue({ id: "u1" } as Awaited<ReturnType<typeof requireUser>>);
   goals.mockReturnValue([]);
   sales.mockReturnValue([]);
-  const tables: Record<string, () => unknown> = { memberships, goals, sales };
+  products.mockReturnValue([]);
+  const tables: Record<string, () => unknown> = { memberships, goals, sales, products };
   vi.mocked(createClient).mockResolvedValue({
     rpc: vi.fn().mockResolvedValue({ data: "UTC", error: null }),
     from: (table: string) => query(tables[table]),
@@ -162,6 +164,16 @@ describe("getSettings", () => {
       currency: "BRL",
       timeZone: "UTC",
       currencyLocked,
+      hasProducts: false,
+    });
+  });
+
+  it("tells when there are products, which do not lock the currency", async () => {
+    signInAs("manager");
+    products.mockReturnValue([{ id: "p" }]);
+    expect(await getSettings(organizationId)).toMatchObject({
+      currencyLocked: false,
+      hasProducts: true,
     });
   });
 });

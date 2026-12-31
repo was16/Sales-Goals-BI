@@ -19,10 +19,17 @@ export function FieldError({ id, errors }: { id: string; errors?: string[] }) {
 
 export function TextField({
   label,
+  hint,
   errors,
   ...props
-}: ComponentProps<typeof Input> & { label: string; errors?: string[] }) {
+}: ComponentProps<typeof Input> & {
+  label: string;
+  /** A short text under the field. */
+  hint?: string;
+  errors?: string[];
+}) {
   const id = useId();
+  const describedBy = [hint && `${id}-hint`, errors?.length && `${id}-error`].filter(Boolean);
   return (
     <div className="grid gap-2">
       <Label htmlFor={id}>{label}</Label>
@@ -30,9 +37,14 @@ export function TextField({
         id={id}
         required
         aria-invalid={Boolean(errors?.length)}
-        aria-describedby={errors?.length ? `${id}-error` : undefined}
+        aria-describedby={describedBy.join(" ") || undefined}
         {...props}
       />
+      {hint && (
+        <p id={`${id}-hint`} className="text-sm text-muted-foreground wrap-anywhere">
+          {hint}
+        </p>
+      )}
       <FieldError id={`${id}-error`} errors={errors} />
     </div>
   );
@@ -48,7 +60,7 @@ export function SelectField({
 }: Omit<ComponentProps<typeof NativeSelect>, "defaultValue" | "children"> & {
   label: string;
   /** Text only, when it is also the value. */
-  options: readonly (string | { value: string; label: string })[];
+  options: readonly (string | { value: string; label: string; disabled?: boolean })[];
   /** Text of an extra empty option, for fields that start without a choice. */
   placeholder?: string;
   defaultValue: string;
@@ -73,10 +85,12 @@ export function SelectField({
         {/* Not disabled, because React would then select the next option. */}
         {placeholder && <NativeSelectOption value="">{placeholder}</NativeSelectOption>}
         {options.map((option) => {
-          const { value, label } =
-            typeof option === "string" ? { value: option, label: option } : option;
+          const { value, label, disabled } =
+            typeof option === "string"
+              ? { value: option, label: option, disabled: undefined }
+              : option;
           return (
-            <NativeSelectOption key={value} value={value}>
+            <NativeSelectOption key={value} value={value} disabled={disabled}>
               {label}
             </NativeSelectOption>
           );

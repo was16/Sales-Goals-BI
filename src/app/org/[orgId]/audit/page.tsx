@@ -16,6 +16,7 @@ export const metadata: Metadata = { title: "Audit" };
 
 const SUBJECTS: { value: Subject; label: string }[] = [
   { value: "sales", label: "Sales" },
+  { value: "products", label: "Products" },
   { value: "goals", label: "Goals" },
   { value: "permissions", label: "Permissions" },
   { value: "settings", label: "Settings" },

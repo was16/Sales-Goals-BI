@@ -1,48 +1,232 @@
 "use client";
 
-import { useActionState } from "react";
-import { FormMessage, SelectField, SubmitButton, TextField } from "@/components/form";
+import { useActionState, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { FieldError, FormMessage, SelectField, SubmitButton, TextField } from "@/components/form";
+import { Button } from "@/components/ui/button";
+import type { FormState } from "@/lib/form-state";
+import { formatMoney, toCents, type Currency } from "@/lib/money";
+import { lineErrors, typedCents } from "@/lib/sale-lines";
+import { submitWith } from "@/lib/submit-with";
 import { findSaleAction, recordSaleAction } from "@/server/sales/actions";
+
+const MAX_LINES = 50;
+
+type Product = { id: string; name: string; price: number };
+type Seller = { id: string; display_name: string };
+/** As typed. The id only exists on the screen. */
+type Line = { id: number; productId: string; price: string };
+
+const emptyLine = (id: number): Line => ({ id, productId: "", price: "" });
 
 export function RecordSaleForm({
   organizationId,
   sellers,
+  sellerName,
+  products,
+  currency,
 }: {
   organizationId: string;
   /** Null for sellers, who always record for themselves. */
-  sellers: { id: string; display_name: string }[] | null;
+  sellers: Seller[] | null;
+  /** The name of the person, for sellers. */
+  sellerName: string;
+  products: Product[];
+  currency: Currency;
 }) {
-  const [state, action] = useActionState(recordSaleAction, {});
+  // Counts the recorded sales, so that the fields start again, empty, after each one.
+  const [recordedCount, setRecordedCount] = useState(0);
+  const [state, action, pending] = useActionState(async (previous: FormState, formData: FormData) => {
+    const result = await recordSaleAction(previous, formData);
+    if (result.success) setRecordedCount((count) => count + 1);
+    return result;
+  }, {});
 
   return (
-    <form action={action} className="grid gap-4 sm:max-w-sm">
+    <form onSubmit={submitWith(action)} className="grid gap-4">
       <input type="hidden" name="organizationId" value={organizationId} />
       <FormMessage>{state.message}</FormMessage>
       {/* Always present, so that screen readers notice when its text changes. */}
       <p role="status" className="font-medium empty:hidden">
         {state.success}
       </p>
-      {sellers && (
-        <SelectField
-          label="Seller"
-          name="sellerId"
-          placeholder="Choose a seller"
-          options={sellers.map(({ id, display_name }) => ({ value: id, label: display_name }))}
-          defaultValue={state.values?.sellerId ?? ""}
-          errors={state.errors?.sellerId}
-        />
-      )}
-      <TextField
-        label="Amount"
-        name="amount"
-        type="text"
-        inputMode="decimal"
-        autoComplete="off"
-        defaultValue={state.values?.amount ?? ""}
-        errors={state.errors?.amount}
+      <SaleFields
+        key={recordedCount}
+        state={state}
+        sellers={sellers}
+        sellerName={sellerName}
+        products={products}
+        currency={currency}
       />
-      <SubmitButton className="justify-self-start">Record sale</SubmitButton>
+      <SubmitButton className="justify-self-start" disabled={pending}>
+        Record sale
+      </SubmitButton>
     </form>
+  );
+}
+
+function SaleFields({
+  state,
+  sellers,
+  sellerName,
+  products,
+  currency,
+}: {
+  state: FormState;
+  sellers: Seller[] | null;
+  sellerName: string;
+  products: Product[];
+  currency: Currency;
+}) {
+  const [lines, setLines] = useState([emptyLine(0)]);
+  const nextId = useRef(1);
+  const addButton = useRef<HTMLButtonElement>(null);
+
+  const change = (id: number, values: Partial<Line>) =>
+    setLines((current) => current.map((line) => (line.id === id ? { ...line, ...values } : line)));
+
+  const remove = (id: number) => {
+    // Now, because the button cannot have the focus while it is disabled.
+    flushSync(() => setLines((current) => current.filter((line) => line.id !== id)));
+    addButton.current?.focus();
+  };
+
+  return (
+    <>
+      {sellers ? (
+        <div className="sm:max-w-sm">
+          <SelectField
+            label="Seller"
+            name="sellerId"
+            placeholder="Choose a seller"
+            options={sellers.map(({ id, display_name }) => ({ value: id, label: display_name }))}
+            defaultValue=""
+            errors={state.errors?.sellerId}
+          />
+        </div>
+      ) : (
+        <div className="grid gap-2">
+          <p className="font-medium">Seller</p>
+          <p className="wrap-anywhere">{sellerName}</p>
+        </div>
+      )}
+
+      <input type="hidden" name="items" value={JSON.stringify(lines)} />
+      {lines.map((line, index) => (
+        <LineFields
+          key={line.id}
+          line={line}
+          number={index + 1}
+          // Each product goes in once.
+          products={products.map((product) => ({
+            ...product,
+            chosen: lines.some(({ id, productId }) => id !== line.id && productId === product.id),
+          }))}
+          currency={currency}
+          errorsOf={lineErrors(state, line)}
+          onChange={(values) => change(line.id, values)}
+          onRemove={lines.length > 1 ? () => remove(line.id) : undefined}
+        />
+      ))}
+      <FieldError id="items-error" errors={state.errors?.items} />
+      <Button
+        ref={addButton}
+        type="button"
+        variant="outline"
+        className="justify-self-start"
+        disabled={lines.length >= Math.min(MAX_LINES, products.length)}
+        onClick={() => setLines([...lines, emptyLine(nextId.current++)])}
+      >
+        Add product
+      </Button>
+
+      <p>
+        Total: <output className="font-medium wrap-anywhere">{totalText(lines, currency)}</output>
+      </p>
+    </>
+  );
+}
+
+/** Only information: the database works out the amount of the sale. */
+function totalText(lines: Line[], currency: Currency) {
+  let total = 0;
+  for (const { productId, price } of lines) {
+    const cents = typedCents(price);
+    if (!productId || !cents) return "—";
+    total += cents;
+  }
+  return formatMoney(total / 100, currency);
+}
+
+function LineFields({
+  line,
+  number,
+  products,
+  currency,
+  errorsOf,
+  onChange,
+  onRemove,
+}: {
+  line: Line;
+  /** Its position on the screen, from 1. */
+  number: number;
+  /** `chosen`: in another line. */
+  products: (Product & { chosen: boolean })[];
+  currency: Currency;
+  errorsOf: (field: string) => string[] | undefined;
+  onChange: (values: Partial<Line>) => void;
+  /** Undefined for the only line. */
+  onRemove?: () => void;
+}) {
+  const product = products.find(({ id }) => id === line.productId);
+  const isOtherPrice = product && typedCents(line.price) !== toCents(product.price);
+
+  return (
+    <fieldset className="min-w-0 rounded-lg border p-3">
+      <legend className="px-1 font-medium">Product {number}</legend>
+      <div className="grid grid-cols-2 items-start gap-3 sm:grid-cols-[minmax(0,1fr)_9rem_auto]">
+        <div className="col-span-2 min-w-0 sm:col-span-1">
+          <SelectField
+            label="Product"
+            placeholder="Choose a product"
+            options={products.map(({ id, name, chosen }) => ({
+              value: id,
+              label: name,
+              disabled: chosen,
+            }))}
+            defaultValue=""
+            // Only lines that "Add product" created.
+            autoFocus={line.id > 0}
+            errors={errorsOf("productId")}
+            onChange={(event) => {
+              const productId = event.target.value;
+              const price = products.find(({ id }) => id === productId)?.price;
+              onChange({ productId, price: price?.toFixed(2) ?? "" });
+            }}
+          />
+        </div>
+        <TextField
+          label="Price"
+          type="text"
+          inputMode="decimal"
+          autoComplete="off"
+          value={line.price}
+          hint={isOtherPrice ? `List price: ${formatMoney(product.price, currency)}` : undefined}
+          errors={errorsOf("price")}
+          onChange={(event) => onChange({ price: event.target.value })}
+        />
+        <Button
+          type="button"
+          variant="outline"
+          className="mt-5.5 justify-self-start"
+          aria-label={`Remove product ${number}`}
+          disabled={!onRemove}
+          onClick={onRemove}
+        >
+          Remove
+        </Button>
+      </div>
+    </fieldset>
   );
 }
 

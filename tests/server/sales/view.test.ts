@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ALL_PERMISSIONS } from "@/lib/permissions";
-import { toReturn, toSale } from "@/server/sales/view";
+import { toLines, toReturn, toReturnedLines, toSale } from "@/server/sales/view";
 
 const TODAY = "2026-12-26";
 const YESTERDAY = "2026-12-25";
@@ -121,5 +121,46 @@ describe("toReturn", () => {
       canCancel: false,
     });
     expect(toReturn(saleReturn, TODAY, ["cancel_sales"]).canCancel).toBe(false);
+  });
+});
+
+const lines = [
+  { id: "i1", name: "Plan", code: "PLAN", list_price: 0.3, price: 0.1 },
+  { id: "i2", name: "Installation", code: "INSTALL", list_price: 420, price: 420 },
+  { id: "i3", name: "Delivery", code: "DELIVERY", list_price: 45, price: 45 },
+];
+const returnOf = (canceled_at: string | null, ...ids: string[]) => ({
+  amount: 500,
+  fee: 0,
+  canceled_at,
+  sale_return_items: ids.map((sale_item_id) => ({ sale_item_id })),
+});
+
+describe("toLines", () => {
+  it("tells which lines came back, without canceled returns", () => {
+    const returns = [returnOf(null, "i1"), returnOf(CANCELED, "i1", "i2"), returnOf(null, "i3")];
+    expect(toLines(lines, returns)).toEqual([
+      { id: "i1", name: "Plan", code: "PLAN", price: 0.1, listPrice: 0.3, returned: true },
+      { id: "i2", name: "Installation", code: "INSTALL", price: 420, listPrice: 420, returned: false },
+      { id: "i3", name: "Delivery", code: "DELIVERY", price: 45, listPrice: 45, returned: true },
+    ]);
+  });
+
+  it("is empty for a sale without products", () => {
+    expect(toLines([], [returnOf(null)])).toEqual([]);
+  });
+});
+
+describe("toReturnedLines", () => {
+  it("has the products in the order of the sale, and splits the money", () => {
+    expect(toReturnedLines({ ...returnOf(null, "i2", "i1"), fee: 49.9 }, lines)).toEqual({
+      fee: 49.9,
+      refunded: 450.1,
+      items: ["Plan", "Installation"],
+    });
+  });
+
+  it("has no products for a return by amount", () => {
+    expect(toReturnedLines(returnOf(null), [])).toEqual({ fee: 0, refunded: 500, items: [] });
   });
 });

@@ -8,9 +8,11 @@ import { setCurrencyAction, setTimeZoneAction } from "@/server/organizations/act
 export function CurrencyForm({
   organizationId,
   currency,
+  hasProducts,
 }: {
   organizationId: string;
   currency: Currency;
+  hasProducts: boolean;
 }) {
   const [state, action] = useActionState(setCurrencyAction, {});
   return (
@@ -23,6 +25,9 @@ export function CurrencyForm({
         defaultValue={state.values?.currency ?? currency}
         errors={state.errors?.currency}
       />
+      {hasProducts && (
+        <p className="text-muted-foreground">The prices of the products keep their numbers.</p>
+      )}
       <SubmitButton className="justify-self-start" aria-label="Save the currency">
         Save
       </SubmitButton>

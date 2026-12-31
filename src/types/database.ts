@@ -189,16 +189,100 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
-                },"sale_returns": {
+                },"products": {
                   Row: {
-                    "amount": number,"canceled_at": string | null,"id": string,"organization_id": string,"returned_at": string,"returned_on": string,"sale_id": string
+                    "archived_at": string | null,"code": string,"created_at": string,"id": string,"name": string,"organization_id": string,"price": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "amount": number,"canceled_at"?: string | null,"id"?: string,"organization_id": string,"returned_at"?: string,"returned_on": string,"sale_id": string
+                    "archived_at"?: string | null,"code": string,"created_at"?: string,"id"?: string,"name": string,"organization_id": string,"price": number
                   }
                   Update: {
-                    "amount"?: number,"canceled_at"?: string | null,"id"?: string,"organization_id"?: string,"returned_at"?: string,"returned_on"?: string,"sale_id"?: string
+                    "archived_at"?: string | null,"code"?: string,"created_at"?: string,"id"?: string,"name"?: string,"organization_id"?: string,"price"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "products_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"sale_items": {
+                  Row: {
+                    "code": string,"id": string,"list_price": number,"name": string,"organization_id": string,"position": number,"price": number,"product_id": string,"sale_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "code": string,"id"?: string,"list_price": number,"name": string,"organization_id": string,"position": number,"price": number,"product_id": string,"sale_id": string
+                  }
+                  Update: {
+                    "code"?: string,"id"?: string,"list_price"?: number,"name"?: string,"organization_id"?: string,"position"?: number,"price"?: number,"product_id"?: string,"sale_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "sale_items_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "sale_items_organization_id_product_id_fkey"
+      columns: ["organization_id","product_id"]
+isOneToOne: false
+      referencedRelation: "products"
+      referencedColumns: ["organization_id","id"]
+    },{
+      foreignKeyName: "sale_items_organization_id_sale_id_fkey"
+      columns: ["organization_id","sale_id"]
+isOneToOne: false
+      referencedRelation: "sales"
+      referencedColumns: ["organization_id","id"]
+    }
+                  ]
+                },"sale_return_items": {
+                  Row: {
+                    "organization_id": string,"return_id": string,"sale_item_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "organization_id": string,"return_id": string,"sale_item_id": string
+                  }
+                  Update: {
+                    "organization_id"?: string,"return_id"?: string,"sale_item_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "sale_return_items_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "sale_return_items_organization_id_return_id_fkey"
+      columns: ["organization_id","return_id"]
+isOneToOne: false
+      referencedRelation: "sale_returns"
+      referencedColumns: ["organization_id","id"]
+    },{
+      foreignKeyName: "sale_return_items_organization_id_sale_item_id_fkey"
+      columns: ["organization_id","sale_item_id"]
+isOneToOne: false
+      referencedRelation: "sale_items"
+      referencedColumns: ["organization_id","id"]
+    }
+                  ]
+                },"sale_returns": {
+                  Row: {
+                    "amount": number,"canceled_at": string | null,"fee": number,"id": string,"organization_id": string,"returned_at": string,"returned_on": string,"sale_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount": number,"canceled_at"?: string | null,"fee"?: number,"id"?: string,"organization_id": string,"returned_at"?: string,"returned_on": string,"sale_id": string
+                  }
+                  Update: {
+                    "amount"?: number,"canceled_at"?: string | null,"fee"?: number,"id"?: string,"organization_id"?: string,"returned_at"?: string,"returned_on"?: string,"sale_id"?: string
                   }
                   Relationships: [
                     {
@@ -367,6 +451,9 @@ isOneToOne: false
 "create_organization":
 { Args: { "currency": Database["public"]['Enums']["currency_code"],"display_name": string,"name": string,"time_zone": string }; Returns: string
                            },
+"create_product":
+{ Args: { "code"?: string,"name": string,"organization_id": string,"price": number }; Returns: undefined
+                           },
 "create_tv_link":
 { Args: { "organization_id": string,"token_hash": string }; Returns: undefined
                            },
@@ -397,10 +484,10 @@ isOneToOne: false
             }[]
                            },
 "record_sale":
-{ Args: { "amount": number,"organization_id": string,"seller_id"?: string }; Returns: number
+{ Args: { "items": Json,"organization_id": string,"seller_id"?: string }; Returns: number
                            },
 "record_webhook_sale":
-{ Args: { "amount"?: number,"currency"?: string,"external_id"?: string,"seller_code"?: string,"token": string }; Returns: {
+{ Args: { "currency"?: string,"external_id"?: string,"items"?: Json,"seller_code"?: string,"token": string }; Returns: {
               "created": boolean,"number": number,"sold_on": string
             }[]
                            },
@@ -411,7 +498,7 @@ isOneToOne: false
 { Args: { "organization_id": string,"period": string,"seller_id"?: string }; Returns: undefined
                            },
 "return_sale":
-{ Args: { "amount": number,"organization_id": string,"sale_id": string }; Returns: undefined
+{ Args: { "amount": number,"items"?: Json,"organization_id": string,"sale_id": string }; Returns: undefined
                            },
 "revoke_webhook_token":
 { Args: { "organization_id": string,"token_id": string }; Returns: undefined
@@ -424,6 +511,9 @@ isOneToOne: false
                            },
 "set_goal":
 { Args: { "amount": number,"organization_id": string,"period": string,"seller_id"?: string }; Returns: undefined
+                           },
+"set_product_archived":
+{ Args: { "archived": boolean,"organization_id": string,"product_id": string }; Returns: undefined
                            },
 "set_seller_permissions":
 { Args: { "organization_id": string,"permissions": (Database["public"]['Enums']["seller_permission"])[],"seller_id": string }; Returns: undefined
@@ -447,6 +537,9 @@ isOneToOne: false
                            },
 "tv_by_link":
 { Args: { "amounts"?: boolean,"token": string }; Returns: Json
+                           },
+"update_product":
+{ Args: { "code": string,"name": string,"organization_id": string,"price": number,"product_id": string }; Returns: undefined
                            }
           }
           Enums: {

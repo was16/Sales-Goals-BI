@@ -69,9 +69,14 @@ begin
 end;
 $$;
 
+delete from public.sale_return_items u using fixed f, public.sale_returns r, public.sales s
+where r.id = u.return_id and s.organization_id = r.organization_id and s.id = r.sale_id
+  and (r.returned_on > f.day or s.sold_on > f.day);
 delete from public.sale_returns r using fixed f, public.sales s
 where s.organization_id = r.organization_id and s.id = r.sale_id
   and (r.returned_on > f.day or s.sold_on > f.day);
+delete from public.sale_items i using fixed f, public.sales s
+where s.id = i.sale_id and s.sold_on > f.day;
 delete from public.sales s using fixed f where s.sold_on > f.day;
 
 create function pg_temp.net_of(org_id uuid, member_id uuid, first_day date, last_day date)
@@ -155,9 +160,14 @@ begin
   insert into public.work_weeks (organization_id, effective_from, weekdays)
   values (org_id, '2000-01-01', '{1,2,3,4,5,6,7}');
   delete from public.goals where organization_id = org_id and period = first_day;
+  delete from public.sale_return_items u using public.sale_returns r, public.sales s
+  where r.id = u.return_id and s.id = r.sale_id and r.organization_id = org_id
+    and (r.returned_on = today or s.sold_on = today);
   delete from public.sale_returns r using public.sales s
   where s.id = r.sale_id and r.organization_id = org_id
     and (r.returned_on = today or s.sold_on = today);
+  delete from public.sale_items i using public.sales s
+  where s.id = i.sale_id and s.organization_id = org_id and s.sold_on = today;
   delete from public.sales where organization_id = org_id and sold_on = today;
   return (
     select m.id from public.memberships m
@@ -201,6 +211,36 @@ begin
 end;
 $$;
 
+-- The best seller has two sales of two products, from yesterday. Today, one comes back in full with a
+-- fee, and one in part.
+create function pg_temp.return_products(org_id uuid, today date) returns void language plpgsql as $$
+declare
+  best_id uuid := pg_temp.prepare(org_id, today);
+  new_sale_id uuid;
+  new_return_id uuid;
+begin
+  for returned_count in 1..2 loop
+    insert into public.sales (organization_id, number, seller_id, amount, sold_on)
+    values (org_id, 1000000 + returned_count, best_id, 500, today - 1) returning id into new_sale_id;
+    insert into public.sale_items (
+      organization_id, sale_id, position, product_id, name, code, list_price, price
+    )
+    select org_id, new_sale_id, row_number() over (order by p.name), p.id, p.name, p.code, p.price, 250
+    from public.products p
+    where p.organization_id = org_id and p.archived_at is null
+    order by p.name
+    limit 2;
+    insert into public.sale_returns (organization_id, sale_id, amount, fee, returned_on)
+    values (org_id, new_sale_id, returned_count * 250, case returned_count when 2 then 50 else 0 end, today)
+    returning id into new_return_id;
+    insert into public.sale_return_items (organization_id, return_id, sale_item_id)
+    select org_id, new_return_id, i.id
+    from public.sale_items i
+    where i.sale_id = new_sale_id and i.position <= returned_count;
+  end loop;
+end;
+$$;
+
 do $$
 declare
   org_id uuid := (select f.org_id from fixed f);
@@ -210,13 +250,14 @@ declare
 begin
   perform setseed(0.5);
   foreach case_name in array
-    array(select 'random ' || i from generate_series(1, 60) i) || '{reached today,reopened today}'::text[]
+    array(select 'random ' || i from generate_series(1, 60) i) || '{reached today,reopened today,returned products}'::text[]
   loop
     -- The exception undoes the changes of the case, but not the variables.
     begin
       case case_name
         when 'reached today' then perform pg_temp.reach_today(org_id, today);
         when 'reopened today' then perform pg_temp.reopen_today(org_id, today);
+        when 'returned products' then perform pg_temp.return_products(org_id, today);
         else perform pg_temp.randomize(org_id, today);
       end case;
       result := pg_temp.compare(case_name, org_id);

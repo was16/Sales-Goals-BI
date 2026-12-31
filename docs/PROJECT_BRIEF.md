@@ -48,8 +48,11 @@ Do not add other runtime dependencies without asking.
 | `goal_versions` | The amounts that each goal had, so that past days keep their daily goal. Clients cannot read it | `organization_id`, `period`, `seller_id`, `effective_from` (the first day it counts), `target_amount` (null = removed) |
 | `work_weeks` | Versions of the working days of the week | `organization_id`, `effective_from`, `weekdays` (1 = Monday to 7 = Sunday) |
 | `calendar_dates` | Days off and extra working days | `organization_id`, `day`, `name`, `kind` (`day_off` / `work_day`), `repeats` (every year), `effective_from`, `effective_until` (null while in the list) |
+| `products` | Products and services that the team sells, never deleted | `organization_id`, `name` and `code` (unique in the organization), `price`, `created_at`, `archived_at` (null while it can be sold) |
 | `sales` | Closed sales, never edited or deleted | `organization_id`, `number` (sequential in each organization), `seller_id`, `amount`, `occurred_at`, `sold_on` (day in the organization's time zone), `canceled_at`, `source` (`manual` / `webhook`), `external_id` (its id in the system that sent it; only for the webhook) |
-| `sale_returns` | Whole or partial returns of a sale | `organization_id`, `sale_id`, `amount`, `returned_at`, `returned_on` (the day it counts on), `canceled_at` |
+| `sale_items` | The products of a sale. Sales from before the products have none | `organization_id`, `sale_id`, `position`, `product_id`, `name`, `code` and `list_price` (the ones of that moment), `price`. A product is in a sale only once |
+| `sale_returns` | Whole or partial returns of a sale | `organization_id`, `sale_id`, `amount` (the value of the returned products, which the sale loses), `fee` (the part that the customer did not get back), `returned_at`, `returned_on` (the day it counts on), `canceled_at` |
+| `sale_return_items` | The products that came back in a return | `organization_id`, `return_id`, `sale_item_id` |
 | `seller_permissions` | What each seller can do and see, one row per permission | `organization_id`, `seller_id`, `permission` (`record_sales` / `cancel_sales` / `return_sales` / `view_goals` / `view_members` / `view_own_progress` / `view_company_progress` / `view_ranking` / `view_charts`) |
 | `webhook_tokens` | Tokens for external systems | `organization_id`, `token_hash`, `label`, `created_at`, `revoked_at` |
 | `seller_codes` | Identifies each seller in the webhook, never changes | `organization_id`, `seller_id`, `code` |
@@ -66,6 +69,8 @@ Do not add other runtime dependencies without asking.
 | Invite members, manage tokens | ✓ | — | — |
 | Set goals | ✓ | ✓ | — |
 | Choose the working days and the days off | ✓ | ✓ | — |
+| Create, change and archive products | ✓ | ✓ | — |
+| View the products | ✓ | ✓ | with permission to record sales |
 | Change seller permissions | ✓ | ✓ | — |
 | Record a sale | ✓ | ✓ | own sales, with permission (on by default) |
 | Cancel a sale on the same day | ✓ | ✓ | own sales, with permission (off by default) |
@@ -91,12 +96,12 @@ Do not add other runtime dependencies without asking.
 - Acceptance: one goal per seller per month (unique constraint); editing a goal writes to `audit_log`.
 
 **S3a — Sales by hand**
-- Record a sale with a form. It can be canceled on the same day, and returned in whole or in part from the next day on.
+- Record a sale with a form, with one or more products (since V2). It can be canceled on the same day, and returned in whole or in part from the next day on.
 - Owner/manager chooses what each seller can do and see.
 - Acceptance: the result of a closed month never changes; a seller only reads and changes their own sales; every write is logged in `audit_log`.
 
 **S3b — Sales webhook**
-- Record a sale through `POST /api/webhooks/sales` authenticated by an organization token.
+- Record a sale through `POST /api/webhooks/sales` authenticated by an organization token, with the products of the sale by code (since V2).
 - Acceptance: invalid payloads return 422 with a readable error; tokens are stored hashed and can be revoked; duplicate webhook deliveries (same external id) are ignored.
 
 **S4a — Dashboard**
@@ -127,7 +132,7 @@ Do not add other runtime dependencies without asking.
 
 **V2 — Products and new sale** (after V1)
 - Owner/manager keeps a list of products and services in Settings, with a name and a price, without stock.
-- A sale has one or more products. Their prices fill in but can change. A seller records only for themselves; owners and managers choose the seller. The webhook also requires the products.
+- A sale has one or more products, each one once and without a quantity, because they are services. A product counts as sold once for each sale that has it. Their prices fill in but can change. A seller records only for themselves; owners and managers choose the seller. The webhook also requires the products.
 
 **V3 — Dashboard, list of sales and TV mode** (after V2)
 - The dashboard shows the goals of the sellers and the best-selling products. TV mode gets a new layout.
@@ -140,6 +145,9 @@ Do not add other runtime dependencies without asking.
 
 **V5 — Portuguese and English** (after V4)
 - A page for the profile of the person, where each one chooses their language.
+
+**Notice of every blocked attempt** (after V5)
+- Owner/manager also gets a notice when someone calls the database directly to do what the app does not let them do, such as a seller who tries to create or change a product. Today only the attempts to see hidden amounts with the TV link give one.
 
 **S6 — Lead distribution** (phase 2)
 - New leads are assigned round-robin among active sellers, respecting working hours; every assignment is logged.

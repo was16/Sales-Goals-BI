@@ -12,7 +12,9 @@ This is a portfolio project under active development. All companies, people and 
 - Organizations with three roles: owner, manager and seller
 - Invitation links that work once, expire after 7 days and only work for the invited email
 - Monthly goals for the company and for each seller, with a record of every change
-- Sales recorded by hand, with same-day cancellation, returns from the next day on, and a net total per month
+- A list of products and services, with a price and a code for each one. The owner and the managers change it, and archive what is no longer sold
+- Sales recorded by hand, with one or more products, whose prices fill in but can change. There are no quantities: a product counts once for each sale that has it. A past sale keeps the names and prices of its day
+- Same-day cancellation, and returns of some or all of the products from the next day on, with a fee when the customer gets less back. A net total per month
 - A sales webhook for other systems, with tokens that the owner creates and revokes
 - A dashboard for each month: progress against the goals, a seller ranking in three orders, sales per day, and the accumulated total against an even pace
 - Working days chosen by the owner and the managers: the days of the week, days off (once or every year) and extra working days
@@ -26,7 +28,7 @@ This is a portfolio project under active development. All companies, people and 
 - A side menu with only the pages that the person can open, and a list to change between organizations. On narrow screens it opens with a button
 - Tenant isolation enforced by the database and covered by automated tests
 
-**Planned:** products and services in each sale, sales in a dialog, settings in tabs, Portuguese and English, and lead distribution.
+**Planned:** the best-selling products on the dashboard, sales in a dialog, settings in tabs, Portuguese and English, and lead distribution.
 
 ## Tech stack
 
@@ -58,13 +60,17 @@ The password is `demo-password` for every user. These accounts exist only in the
 
 In both organizations, `seller1` can also cancel and return their own sales. The other sellers have the default permissions: record sales, and view goals, members and every part of the dashboard.
 
+### Demo products
+
+Each organization has 7 products and services. One of Aurora is archived: it was sold until November, and past sales still show it. The sales of the first three days have no products, like the ones recorded before the app had them, and one return in Aurora has a fee.
+
 ### Demo calendars
 
 Aurora works from Monday to Saturday, except on Christmas and New Year's Day. Harbor works from Monday to Friday. Some demo sales are on days off: those days have no goal, but their sales count in the month.
 
 ### Demo dates
 
-The demo has 54 days of sales. Loading it moves them by whole days, so that the last ones are from that day and the dashboard always opens with data. Amounts, sellers and goals do not change. After some days without a reload, run `npx supabase db reset` to bring the sales up to today again. This deletes everything else in the local database. The goals cover 2026 and 2027.
+The demo has 54 days of sales. Loading it moves them by whole days, so that the last ones are from that day and the dashboard always opens with data. Amounts, products, sellers and goals do not change. After some days without a reload, run `npx supabase db reset` to bring the sales up to today again. This deletes everything else in the local database. The goals cover 2026 and 2027.
 
 ### Scripts
 
@@ -96,7 +102,7 @@ In a hosted Supabase project, Realtime must allow public channels ("Allow public
 
 ## Audit
 
-Owners and managers have an Audit page with everything that `audit_log` records: sales and returns, goals, permissions, settings, webhook tokens and the TV link, including the attempts to see hidden amounts. Invitations, new members and signing in are not recorded.
+Owners and managers have an Audit page with everything that `audit_log` records: sales and returns with their products, the list of products, goals, permissions, settings, webhook tokens and the TV link, including the attempts to see hidden amounts. Invitations, new members and signing in are not recorded.
 
 Nobody can change or delete an entry, on the page or through the API. The database gives the name of the author and not the id, and someone who is not a member of the organization stays anonymous.
 
@@ -109,17 +115,27 @@ POST /api/webhooks/sales
 Authorization: Bearer YOUR_TOKEN
 Content-Type: application/json
 
-{ "external_id": "ORDER-1042", "seller_code": "sel_4f9a1c07be32", "amount": 1499.90, "currency": "BRL" }
+{
+  "external_id": "ORDER-1042",
+  "seller_code": "sel_4f9a1c07be32",
+  "currency": "BRL",
+  "items": [
+    { "product_code": "PLAN-6M", "price": 1190.00 },
+    { "product_code": "INSTALL", "price": 399.90 }
+  ]
+}
 ```
 
-All four fields are required, and any other field is refused.
+All the fields are required, and any other field is refused. The amount of the sale is the sum of the prices.
 
 | Field | Value |
 | --- | --- |
 | `external_id` | The id of the sale in the other system: a text from 1 to 100 characters, unique in the organization |
 | `seller_code` | The code of the seller, from the Integrations page |
-| `amount` | A number greater than zero, with up to two decimals, up to 9999999999.99 |
 | `currency` | The currency of the organization: `USD`, `BRL` or `EUR`. Amounts are never converted |
+| `items` | A list from 1 to 50 items, each one with a different product, with a total of up to 9999999999.99 |
+| `product_code` | The code of a product, from the page of products in Settings. Capital letters do not matter |
+| `price` | A number greater than zero, with up to two decimals, up to 9999999999.99. It can be different from the price of the list |
 
 The sale gets the date of the day it arrives, in the time zone of the organization. Every answer is JSON:
 
@@ -128,12 +144,12 @@ The sale gets the date of the day it arrives, in the time zone of the organizati
 | 201 | The sale was recorded | `{ "number": 1042, "day": "2026-12-28", "duplicate": false }` |
 | 200 | The same delivery again: nothing is recorded | The original sale, with `"duplicate": true` |
 | 401 | The token is missing, unknown or revoked | `{ "error": "Invalid or revoked token." }` |
-| 409 | The `external_id` was already used with another seller or amount | `{ "error": "This external_id was already used for a different sale." }` |
+| 409 | The `external_id` was already used with another seller or other items | `{ "error": "This external_id was already used for a different sale." }` |
 | 413 | The body is larger than 10 KB | `{ "error": "The body is larger than 10 KB." }` |
-| 422 | The payload is invalid, or the seller does not have permission to record sales | `{ "error": "Invalid payload.", "fields": { "amount": ["…"] } }`, without `fields` if the body is not a JSON object |
+| 422 | The payload is invalid, or the seller does not have permission to record sales | `{ "error": "Invalid payload.", "fields": { "items[1].product_code": ["No product has the code \"PLAN-7M\"."] } }`, with positions from 0, and without `fields` if the body is not a JSON object |
 | 500 | Something else failed | `{ "error": "Something went wrong. Please try again." }` |
 
-Repeating a delivery is always safe, so the other system can send it again when it gets no answer or a 500.
+A product that does not exist or is archived is refused, and so is the whole sale. Repeating a delivery is always safe, so the other system can send it again when it gets no answer or a 500. The order of the items does not matter, and it stays the same delivery after a product is renamed or archived.
 
 ## Architecture decisions
 
@@ -147,7 +163,7 @@ The cost is that access rules live in SQL and need tests of their own. [`supabas
 
 ### Business rules on the server
 
-Pages only present data. Validation and rules live in [`src/server/`](src/server/), so they hold no matter which client makes the request. Some writes are SQL functions instead, because they change two tables that must change together: creating an organization, accepting an invitation, recording a sale from the webhook, and every change to goals, sales, returns, seller permissions, webhook tokens, working days and settings, which also adds an entry to `audit_log`. These functions are the only way to write that data, so no client can skip their rules or the record.
+Pages only present data. Validation and rules live in [`src/server/`](src/server/), so they hold no matter which client makes the request. Some writes are SQL functions instead, because they change two tables that must change together: creating an organization, accepting an invitation, recording a sale from the webhook, and every change to goals, products, sales, returns, seller permissions, webhook tokens, working days and settings, which also adds an entry to `audit_log`. These functions are the only way to write that data, so no client can skip their rules or the record.
 
 The numbers of TV mode are the exception among the reads: they are worked out in SQL. The TV link can be used without the app, so the database itself has to turn amounts into percentages. This repeats part of the calculation of the dashboard, and `npm run test:parity` runs both on the same cases and fails if they differ.
 

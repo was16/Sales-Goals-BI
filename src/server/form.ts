@@ -1,6 +1,7 @@
 import "server-only";
-import { z } from "zod";
+import type { z } from "zod";
 import type { FormState } from "@/lib/form-state";
+import { fieldName } from "@/server/field-name";
 
 export const UNEXPECTED_ERROR = "Something went wrong. Please try again.";
 
@@ -17,6 +18,10 @@ export function parseForm<Schema extends z.ZodType>(
   const result = schema.safeParse(input);
   if (result.success) return { data: result.data, values };
 
-  const errors = z.flattenError(result.error).fieldErrors as FormState["errors"];
+  const errors: Record<string, string[]> = {};
+  for (const { path, message } of result.error.issues) {
+    // Without a path, a problem is about no field.
+    if (path.length > 0) (errors[fieldName(path)] ??= []).push(message);
+  }
   return { state: { errors, values } };
 }

@@ -12,31 +12,116 @@ const id = "7b0e4c52-51b5-4f0a-8f3c-2d8f3b6f4a10";
 const firstMessage = (result: { error?: { issues: { message: string }[] } }) =>
   result.error?.issues[0].message;
 
+const line = { productId: id, price: "10.50" };
+/** Lines with different products. */
+const linesOf = (count: number) =>
+  Array.from({ length: count }, (_, index) => ({
+    ...line,
+    productId: `7b0e4c52-51b5-4f0a-8f3c-${String(index).padStart(12, "0")}`,
+  }));
+const saleOf = (...lines: object[]) => ({ organizationId, items: JSON.stringify(lines) });
+/** The path and the message of each problem. */
+const problems = (result: { error?: { issues: { path: PropertyKey[]; message: string }[] } }) =>
+  result.error?.issues.map(({ path, message }) => [path.join("."), message]);
+
 describe("recordSaleSchema", () => {
   it("accepts a sale with or without a seller", () => {
-    const sale = { organizationId, amount: "10.50" };
-    expect(recordSaleSchema.parse(sale)).toEqual({ organizationId, amount: 10.5 });
-    expect(recordSaleSchema.parse({ ...sale, sellerId: id })).toEqual({
+    const items = [{ productId: id, price: 10.5 }];
+    expect(recordSaleSchema.parse(saleOf(line))).toEqual({ organizationId, items });
+    expect(recordSaleSchema.parse({ ...saleOf(line), sellerId: id })).toEqual({
       organizationId,
-      amount: 10.5,
+      items,
       sellerId: id,
     });
   });
 
   it("asks for a seller when the choice is empty", () => {
-    const result = recordSaleSchema.safeParse({ organizationId, amount: "10", sellerId: "" });
+    const result = recordSaleSchema.safeParse({ ...saleOf(line), sellerId: "" });
     expect(firstMessage(result)).toBe("Choose a seller.");
   });
-});
 
-describe("amounts", () => {
+  it("leaves out what the form keeps in each line for itself", () => {
+    const { items } = recordSaleSchema.parse(saleOf({ ...line, id: 3 }));
+    expect(items).toEqual([{ productId: id, price: 10.5 }]);
+  });
+
+  it.each([
+    ["nothing", undefined],
+    ["text that is not JSON", "[{"],
+    ["JSON that is not a list", "{}"],
+    ["no lines", "[]"],
+    ["51 lines", saleOf(...linesOf(51)).items],
+  ])("asks for 1 to 50 products with %s", (_, items) => {
+    expect(problems(recordSaleSchema.safeParse({ organizationId, items }))).toEqual([
+      ["items", "Add from 1 to 50 products."],
+    ]);
+  });
+
+  it("accepts 50 lines", () => {
+    expect(recordSaleSchema.parse(saleOf(...linesOf(50))).items).toHaveLength(50);
+  });
+
+  it("names the line and the field of each problem", () => {
+    const sale = saleOf(line, { productId: "", price: "1,5" });
+    expect(problems(recordSaleSchema.safeParse(sale))).toEqual([
+      ["items.1.productId", "Choose a product."],
+      ["items.1.price", "Enter an amount like 50000.00, without commas."],
+    ]);
+  });
+
+  it("refuses each line that repeats a product, also in capital letters", () => {
+    const [first, second] = linesOf(2);
+    const again = { ...first, productId: first.productId.toUpperCase(), price: "3" };
+    expect(problems(recordSaleSchema.safeParse(saleOf(first, second, again, first)))).toEqual([
+      ["items.2.productId", "This product is already in the sale."],
+      ["items.3.productId", "This product is already in the sale."],
+    ]);
+  });
+
+  it("does not call lines without a product repeated", () => {
+    const empty = { ...line, productId: "" };
+    expect(problems(recordSaleSchema.safeParse(saleOf(empty, empty)))).toEqual([
+      ["items.0.productId", "Choose a product."],
+      ["items.1.productId", "Choose a product."],
+    ]);
+  });
+
   it.each(["0", "-1", "abc", "1,000", "10.005", "10000000000", ""])(
-    "rejects %j in sales and returns",
-    (amount) => {
-      expect(recordSaleSchema.safeParse({ organizationId, amount }).success).toBe(false);
-      expect(returnSaleSchema.safeParse({ organizationId, saleId: id, amount }).success).toBe(false);
+    "rejects the price %j",
+    (price) => {
+      expect(recordSaleSchema.safeParse(saleOf({ ...line, price })).success).toBe(false);
     },
   );
+});
+
+describe("returnSaleSchema", () => {
+  const sale = { organizationId, saleId: id };
+  const items = JSON.stringify([{ saleItemId: id }]);
+
+  it.each(["0", "-1", "abc", "1,000", "10.005", "10000000000", ""])(
+    "rejects %j without products",
+    (amount) => {
+      const result = returnSaleSchema.safeParse({ ...sale, amount });
+      expect(problems(result)?.map(([path]) => path)).toEqual(["amount"]);
+    },
+  );
+
+  it("needs an amount above zero only without products", () => {
+    expect(firstMessage(returnSaleSchema.safeParse({ ...sale, amount: "0" }))).toBe(
+      "Enter an amount greater than zero.",
+    );
+    expect(returnSaleSchema.parse({ ...sale, amount: "0", items })).toEqual({
+      ...sale,
+      amount: 0,
+      items: [{ saleItemId: id }],
+    });
+  });
+
+  it("asks for at least one product", () => {
+    expect(problems(returnSaleSchema.safeParse({ ...sale, amount: "0", items: "[]" }))).toEqual([
+      ["items", "Choose at least one product."],
+    ]);
+  });
 });
 
 it("rejects an invalid return id", () => {

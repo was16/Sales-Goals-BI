@@ -11,11 +11,23 @@ export const metadata: Metadata = { title: "Integrations" };
 
 export default async function IntegrationsPage({ params }: PageProps<"/org/[orgId]/integrations">) {
   const { orgId } = await params;
-  const { currency, webhookUrl, tokens, sellers } = await getIntegrations(orgId);
+  const { currency, webhookUrl, tokens, sellers, product } = await getIntegrations(orgId);
+  const productsLink = (text: string) => (
+    <Link href={`/org/${orgId}/settings/products`} className="underline underline-offset-4">
+      {text}
+    </Link>
+  );
   const example = `curl -X POST ${webhookUrl} \\
   -H "Authorization: Bearer YOUR_TOKEN" \\
   -H "Content-Type: application/json" \\
-  -d '{ "external_id": "ORDER-1042", "seller_code": "${sellers[0]?.code ?? "SELLER_CODE"}", "amount": 1499.90, "currency": "${currency}" }'`;
+  -d '{
+    "external_id": "ORDER-1042",
+    "seller_code": "${sellers[0]?.code ?? "SELLER_CODE"}",
+    "currency": "${currency}",
+    "items": [
+      { "product_code": "${product?.code ?? "PRODUCT_CODE"}", "price": ${(product?.price ?? 100).toFixed(2)} }
+    ]
+  }'`;
 
   return (
     <>
@@ -48,6 +60,19 @@ export default async function IntegrationsPage({ params }: PageProps<"/org/[orgI
             </pre>
             <p className="text-muted-foreground">
               For a Bash terminal. Replace YOUR_TOKEN, and use a new external_id for each sale.
+            </p>
+            <p className="text-muted-foreground">
+              A sale has from 1 to 50 items, each one with a different product, and its amount is
+              the sum of their prices.{" "}
+              {product ? (
+                <>The code of each product is in the {productsLink("list of products")}.</>
+              ) : (
+                <>
+                  There are no products to sell yet. Create one in the{" "}
+                  {productsLink("list of products")}, which has the code of each one, and use it
+                  instead of PRODUCT_CODE.
+                </>
+              )}
             </p>
           </div>
           <p>

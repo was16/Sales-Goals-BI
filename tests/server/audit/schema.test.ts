@@ -4,9 +4,9 @@ import { ACTIONS_BY_SUBJECT, beforeSchema, PAYLOADS, subjectSchema } from "@/ser
 const actions = Object.values(ACTIONS_BY_SUBJECT).flat();
 
 describe("the actions", () => {
-  it("are 19, each one in only one subject", () => {
-    expect(actions).toHaveLength(19);
-    expect(new Set(actions).size).toBe(19);
+  it("are 23, each one in only one subject", () => {
+    expect(actions).toHaveLength(23);
+    expect(new Set(actions).size).toBe(23);
   });
 
   it("all have a schema for the payload", () => {

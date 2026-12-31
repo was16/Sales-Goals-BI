@@ -1,10 +1,11 @@
 "use client";
 
-import { startTransition, useActionState, useId, useState, type FormEvent } from "react";
+import { useActionState, useId, useState } from "react";
 import { FieldError, SelectField, SubmitButton, TextField } from "@/components/form";
 import { Badge } from "@/components/ui/badge";
 import { formatDay } from "@/lib/day";
 import type { FormState } from "@/lib/form-state";
+import { submitWith } from "@/lib/submit-with";
 import { WEEKDAYS } from "@/lib/weekdays";
 import { addDateAction, removeDateAction, setWorkWeekAction } from "@/server/calendar/actions";
 
@@ -20,18 +21,6 @@ type CalendarDate = {
   repeats: boolean;
   next: string;
 };
-
-/**
- * Not the form's action, because React resets the form after one, and that would undo the
- * checkboxes when an error comes back.
- */
-function submitWith(action: (formData: FormData) => void) {
-  return (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const formData = new FormData(event.currentTarget);
-    startTransition(() => action(formData));
-  };
-}
 
 export function WorkWeekForm({
   organizationId,
