@@ -1,6 +1,6 @@
 # Story — Dashboard, list of sales and TV mode (V3)
 
-> **Status:** Implemented and tested by the user (2026-12-31), rev. 3. [Validation](validacao-v3-dashboard.md): APPROVED in round 1. Analysis: GO in round 2, 10/10. [Spec](spec-v3-dashboard.md) approved in round 2, score 4.4
+> **Status:** Done (merged 2026-12-31, pull request #11), rev. 3. [Validation](validacao-v3-dashboard.md): APPROVED in round 1. Analysis: GO in round 2, 10/10. [Spec](spec-v3-dashboard.md) approved in round 2, score 4.4
 > **Branch (proposed):** `feat/v3-dashboard`
 > **Original request:** "dashboard (uma tela com barra de rolagem com dados jogados sem organizacao)"; "Sales (uma tela dificil de definir, podendo ser uma tela onde lista as vendas e o lacanemnto sendo feito por um botao nova veda onde abre o modal para lancamento)". About the prototype: "Dashboard - bem melhor mas acho que da pra ficar melhor"; "sales - muito bom, a nova venda da pra melhorar [...]"; "dar um dado importante, qual seu produto/serviço é mais vendido"; "Goals é uma informacao que deveria estar no dash". After testing V2: "o produto mais vendido vem da quantidade de vendas qu e esse produto esta". Brief, V3: "The dashboard shows the goals of the sellers and the best-selling products. TV mode gets a new layout. Recording a sale happens in a dialog. The page Goals keeps its link until V4, because goals are still set there."
 > **Working rule:** the agent applies migrations to the local Supabase only; remote databases are the user's job; no commit without an explicit request.
