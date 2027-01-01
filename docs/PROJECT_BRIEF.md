@@ -42,7 +42,7 @@ Do not add other runtime dependencies without asking.
 
 | Table | Purpose | Key columns |
 | --- | --- | --- |
-| `organizations` | Tenant (a company) | `id`, `name`, `currency` (`USD` / `BRL` / `EUR`), `time_zone` (decides when its months start and end), `created_at` |
+| `organizations` | Tenant (a company) | `id`, `name`, `currency` (`USD` / `BRL` / `EUR`), `time_zone` (decides when its months start and end), `legal_name`, `tax_id`, `email`, `phone` and `website` (optional; only owners and managers get them, from a function), `created_at` |
 | `memberships` | User ↔ organization with role | `organization_id`, `user_id`, `role` (`owner` / `manager` / `seller`), `display_name` |
 | `goals` | Monthly targets | `organization_id`, `period` (first day of month), `seller_id` (the seller's membership; null = company goal), `target_amount`, `created_at`, `updated_at` |
 | `goal_versions` | The amounts that each goal had, so that past days keep their daily goal. Clients cannot read it | `organization_id`, `period`, `seller_id`, `effective_from` (the first day it counts), `target_amount` (null = removed) |
@@ -53,7 +53,7 @@ Do not add other runtime dependencies without asking.
 | `sale_items` | The products of a sale. Sales from before the products have none | `organization_id`, `sale_id`, `position`, `product_id`, `name`, `code` and `list_price` (the ones of that moment), `price`. A product is in a sale only once |
 | `sale_returns` | Whole or partial returns of a sale | `organization_id`, `sale_id`, `amount` (the value of the returned products, which the sale loses), `fee` (the part that the customer did not get back), `returned_at`, `returned_on` (the day it counts on), `canceled_at` |
 | `sale_return_items` | The products that came back in a return | `organization_id`, `return_id`, `sale_item_id` |
-| `seller_permissions` | What each seller can do and see, one row per permission | `organization_id`, `seller_id`, `permission` (`record_sales` / `cancel_sales` / `return_sales` / `view_goals` / `view_members` / `view_own_progress` / `view_company_progress` / `view_ranking` / `view_charts` / `view_top_products`) |
+| `seller_permissions` | What each seller can do and see, one row per permission | `organization_id`, `seller_id`, `permission` (`record_sales` / `cancel_sales` / `return_sales` / `view_own_progress` / `view_company_progress` / `view_ranking` / `view_charts` / `view_top_products`) |
 | `webhook_tokens` | Tokens for external systems | `organization_id`, `token_hash`, `label`, `created_at`, `revoked_at` |
 | `seller_codes` | Identifies each seller in the webhook, never changes | `organization_id`, `seller_id`, `code` |
 | `tv_settings` | What the TV of the secret link shows, and the link itself. One row per organization | `organization_id`, `show_ranking`, `show_company`, `show_amounts` (off by default), `ranking_order` (`goal` / `net` / `sales`), `channel` (random name of its Realtime channel), `token_hash` (null without a link), `link_created_at`, `last_refusal_at` (so that repeated attempts are logged once a minute), `attempts_channel` (random name of the Realtime channel that tells owners and managers about attempts) |
@@ -67,7 +67,8 @@ Do not add other runtime dependencies without asking.
 | Action | Owner | Manager | Seller |
 | --- | --- | --- | --- |
 | Invite members, manage tokens | ✓ | — | — |
-| Set goals | ✓ | ✓ | — |
+| View and set goals, view members | ✓ | ✓ | — |
+| View and change the details of the company | ✓ | ✓ | only the name, without changing it |
 | Choose the working days and the days off | ✓ | ✓ | — |
 | Create, change and archive products | ✓ | ✓ | — |
 | View the products | ✓ | ✓ | with permission to record sales |
@@ -76,7 +77,6 @@ Do not add other runtime dependencies without asking.
 | Cancel a sale on the same day | ✓ | ✓ | own sales, with permission (off by default) |
 | Register a return, or cancel it on the same day | ✓ | ✓ | own sales, with permission (off by default) |
 | View sales and returns | ✓ | ✓ | own only |
-| View goals, view members | ✓ | ✓ | with permission (on by default) |
 | View the dashboard: company progress, ranking (the goals of the team), charts, best-selling products | ✓ | ✓ | each part with its own permission (on by default) |
 | Open TV mode signed in, and choose its order and amounts | ✓ | ✓ | only the parts of the dashboard with permission |
 | Create and turn off the TV link, choose what its TV shows | ✓ | ✓ | — |
@@ -122,7 +122,7 @@ Do not add other runtime dependencies without asking.
 
 **S5b — Notice of blocked attempts and audit page** (after S5a)
 - Owner/manager gets a notice on any page when someone tries to see hidden amounts with the TV link. Each person dismisses their own.
-- It leads to a page with the audit log, with filters by subject, month and person, where the link can be turned off.
+- It leads to a page with the audit log, with filters by subject, period and person, where the link can be turned off.
 - Acceptance: a seller gets neither the notice nor the page, also with a direct call to the database; every recorded action is explained with names and values; nobody can change or delete an entry.
 
 **V1 — Themes, side menu and sign-in** (after S5b)
@@ -141,9 +141,10 @@ Do not add other runtime dependencies without asking.
 - Acceptance: the numbers of the products match the seed data in a test; a seller without the permission does not get them from the database; TV mode and the dashboard count the same sales in a test.
 
 **V4 — Settings, members, integrations and audit** (after V3)
-- Settings in tabs. Company has its details, the region, and the working days and days off.
-- Goals are a list that opens for editing with a click and shows the share of the company goal of each seller. Saving is blocked while the goals of the sellers add up to less than the one of the company, and says how much is missing; more is allowed.
-- Permissions in a dialog, integrations as cards, and a free period in the audit. Goals, Members and Integrations leave the menu.
+- Settings in tabs, only for owners and managers. Company has its details, the region, and the working days and days off. The addresses of before lead to the tabs.
+- Goals are a list that opens for editing with a click and shows the share of the company goal of each seller. Saving is blocked, on the page and in the database, while the goals of the sellers add up to less than the one of the company, and says how much is missing; more is allowed. An organization without sellers can set the company goal alone.
+- Permissions in a dialog, integrations as cards, and a free period in the audit. Goals, Members and Integrations are not in the menu anymore, and the permissions of sellers to view goals and members do not exist anymore.
+- Acceptance: a seller gets no page of Settings, and no goal or other member from the database; a goal below the rule is refused by the database in a test; the audit finds the entries of any day in the time zone of the organization.
 
 **V5 — Portuguese and English** (after V4)
 - A page for the profile of the person, where each one chooses their language.

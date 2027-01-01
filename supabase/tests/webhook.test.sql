@@ -267,7 +267,7 @@ select pg_temp.refused($$ external_id => 'NO-LINES', items => pg_temp.items(20) 
 
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000002');
 select lives_ok($$ select public.cancel_sale('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.sale('ORDER-1')) $$, 'a manager cancels a webhook sale');
-select lives_ok($$ select public.set_seller_permissions('aaaaaaaa-0000-0000-0000-000000000000', 'a1000000-0000-0000-0000-000000000003', '{view_goals}') $$, 'and removes the permission of the seller');
+select lives_ok($$ select public.set_seller_permissions('aaaaaaaa-0000-0000-0000-000000000000', 'a1000000-0000-0000-0000-000000000003', '{view_ranking}') $$, 'and removes the permission of the seller');
 select pg_temp.act_as_anon();
 select set_config('test.state', pg_temp.state(), true);
 select results_eq($$ select * from pg_temp.send(external_id => 'ORDER-1', items => pg_temp.items(100.5)) $$, $$ values (1, pg_temp.today(), false) $$, 'an identical delivery stays harmless after both');

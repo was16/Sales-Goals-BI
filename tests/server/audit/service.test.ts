@@ -35,8 +35,8 @@ beforeEach(() => {
   readEntries.mockResolvedValue({ data: rows(1), error: null });
   vi.mocked(createClient).mockResolvedValue({
     rpc: (name: string, args: unknown) =>
-      name === "current_month"
-        ? Promise.resolve({ data: "2026-12-01", error: null })
+      name === "current_day"
+        ? Promise.resolve({ data: "2026-12-28", error: null })
         : readEntries(name, args),
   } as unknown as Awaited<ReturnType<typeof createClient>>);
 });
@@ -49,24 +49,31 @@ describe("getAudit", () => {
     expect(createClient).not.toHaveBeenCalled();
   });
 
-  it("starts with the current month, all subjects and everyone", async () => {
+  it("starts with the last 30 days, all subjects and everyone", async () => {
     expect(await getAudit(organizationId, {})).toEqual({
       subject: null,
-      month: "2026-12",
+      period: { option: "last-30-days", from: "2026-11-29", to: "2026-12-28" },
       person: null,
-      currentMonth: "2026-12",
+      today: "2026-12-28",
       people: [
         { id: ana, name: "Ana" },
         { id: marta, name: "Marta" },
       ],
-      entries: [
+      days: [
         {
-          id: "entry-1",
-          day: "2026-12-28",
-          time: "14:05",
-          author: "Ana",
-          text: "Turned off the TV link.",
-          changes: [],
+          title: "Today",
+          entries: [
+            {
+              id: "entry-1",
+              subject: "tv",
+              isBlocked: false,
+              day: "2026-12-28",
+              time: "14:05",
+              author: "Ana",
+              text: "Turned off the TV link.",
+              changes: [],
+            },
+          ],
         },
       ],
       older: null,
@@ -76,7 +83,8 @@ describe("getAudit", () => {
       organization_id: organizationId,
       max_entries: 51,
       actions: undefined,
-      month: "2026-12-01",
+      from_day: "2026-11-29",
+      to_day: "2026-12-28",
       done_by: undefined,
       before: undefined,
     });
@@ -85,13 +93,14 @@ describe("getAudit", () => {
   it("uses every filter", async () => {
     const audit = await getAudit(organizationId, {
       subject: "integrations",
-      month: "2026-11",
+      from: "2026-11-03",
+      to: "2026-11-10",
       person: ana,
       before,
     });
     expect(audit).toMatchObject({
       subject: "integrations",
-      month: "2026-11",
+      period: { option: null, from: "2026-11-03", to: "2026-11-10" },
       person: ana,
       isFirstPage: false,
     });
@@ -99,37 +108,54 @@ describe("getAudit", () => {
       organization_id: organizationId,
       max_entries: 51,
       actions: ["token.created", "token.revoked"],
-      month: "2026-11-01",
+      from_day: "2026-11-03",
+      to_day: "2026-11-10",
       done_by: ana,
       before,
     });
   });
 
-  it.each(["webhook", "tv"])("finds what no person did, by %s, in all months", async (person) => {
-    expect(await getAudit(organizationId, { month: "all", person })).toMatchObject({
-      month: "all",
+  it.each(["webhook", "tv"])("finds what no person did, by %s, in all time", async (person) => {
+    expect(await getAudit(organizationId, { period: "all", person })).toMatchObject({
+      period: { option: "all" },
       person,
     });
-    expect(readEntries.mock.calls[0][1]).toMatchObject({ month: undefined, done_by: person });
+    expect(readEntries.mock.calls[0][1]).toMatchObject({
+      from_day: undefined,
+      to_day: undefined,
+      done_by: person,
+    });
+  });
+
+  it.each([
+    ["an option", { period: "yesterday" }, "2026-12-27", "2026-12-27"],
+    ["two days in the wrong order", { from: "2026-12-10", to: "2026-12-02" }, "2026-12-02", "2026-12-10"],
+    ["an old address with a month", { month: "2026-02" }, "2026-02-01", "2026-02-28"],
+    ["an old address with the current month", { month: "2026-12" }, "2026-12-01", "2026-12-28"],
+    ["an old address with all months", { month: "all" }, undefined, undefined],
+  ])("sends the days of %s", async (_, requested, from_day, to_day) => {
+    await getAudit(organizationId, requested);
+    expect(readEntries.mock.calls[0][1]).toMatchObject({ from_day, to_day });
   });
 
   it.each([
     { subject: "all", person: "all" },
-    { subject: "leads", month: "2026-13", person: "someone", before: "1" },
-    // A month after the current one, and a member of another organization.
-    { subject: "", month: "2027-01", person: organizationId, before: "" },
+    { subject: "leads", period: "week", month: "2026-13", person: "someone", before: "1" },
+    // After today, and a member of another organization.
+    { subject: "", month: "2027-01", from: "2026-12-29", person: organizationId, before: "" },
     // Repeated in the address.
-    { subject: ["tv", "tv"], month: ["2026-11", "all"], person: ["tv", ana], before: [before, before] },
+    { subject: ["tv", "tv"], period: ["all", "today"], person: ["tv", ana], before: [before, before] },
   ])("falls back to the defaults for %j", async (requested) => {
     expect(await getAudit(organizationId, requested)).toMatchObject({
       subject: null,
-      month: "2026-12",
+      period: { option: "last-30-days" },
       person: null,
       isFirstPage: true,
     });
     expect(readEntries.mock.calls[0][1]).toMatchObject({
       actions: undefined,
-      month: "2026-12-01",
+      from_day: "2026-11-29",
+      to_day: "2026-12-28",
       done_by: undefined,
       before: undefined,
     });
@@ -137,15 +163,15 @@ describe("getAudit", () => {
 
   it("with 50 entries, has no older ones", async () => {
     readEntries.mockResolvedValue({ data: rows(50), error: null });
-    const { entries, older } = await getAudit(organizationId, {});
-    expect(entries).toHaveLength(50);
+    const { days, older } = await getAudit(organizationId, {});
+    expect(days[0].entries).toHaveLength(50);
     expect(older).toBeNull();
   });
 
   it("with 51, shows 50 and continues after the last one", async () => {
     readEntries.mockResolvedValue({ data: rows(51), error: null });
-    const { entries, older } = await getAudit(organizationId, {});
-    expect(entries).toHaveLength(50);
+    const { days, older } = await getAudit(organizationId, {});
+    expect(days[0].entries).toHaveLength(50);
     expect(older).toBe("entry-50");
   });
 

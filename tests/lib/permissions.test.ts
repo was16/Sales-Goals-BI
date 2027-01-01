@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ALL_PERMISSIONS,
   DASHBOARD_PERMISSIONS,
+  ENDED_PERMISSIONS,
   findConflicts,
   PERMISSION_GROUPS,
   resolveConflicts,
@@ -22,15 +23,23 @@ it("has one permission for each part of the dashboard, in the Dashboard group", 
   expect(group?.permissions.map(({ value }) => value)).toEqual(DASHBOARD_PERMISSIONS);
 });
 
+it("has eight permissions, in the groups Sales and Dashboard", () => {
+  expect(PERMISSION_GROUPS.map(({ label }) => label)).toEqual(["Sales", "Dashboard"]);
+  expect(ALL_PERMISSIONS).toHaveLength(8);
+});
+
+it("keeps the ended ones only for old entries of the audit", () => {
+  expect(ENDED_PERMISSIONS.map(({ value }) => value)).toEqual(["view_goals", "view_members"]);
+  for (const { value } of ENDED_PERMISSIONS) expect(ALL_PERMISSIONS).not.toContain(value);
+});
+
 describe("findConflicts", () => {
   it.each([
-    ["view_own_progress", ["view_goals"]],
-    ["view_company_progress", ["view_goals"]],
-    ["view_ranking", ["view_goals", "view_members", "view_own_progress"]],
-    ["view_charts", ["view_goals", "view_company_progress"]],
+    ["view_own_progress", []],
+    ["view_company_progress", []],
+    ["view_ranking", ["view_own_progress"]],
+    ["view_charts", ["view_company_progress"]],
     ["view_top_products", ["view_company_progress"]],
-    ["view_goals", ["view_members"]],
-    ["view_members", []],
     ["record_sales", []],
     ["cancel_sales", []],
     ["return_sales", []],
@@ -50,8 +59,8 @@ describe("resolveConflicts", () => {
   );
 
   it("ends the conflicts of the pop-up after any single change", () => {
-    expect(permissions).toHaveLength(7);
-    for (let bits = 0; bits < 128; bits++) {
+    expect(permissions).toHaveLength(5);
+    for (let bits = 0; bits < 32; bits++) {
       const before = permissions.filter((_, index) => bits & (1 << index));
       for (const permission of permissions) {
         const turnedOn = !before.includes(permission);
@@ -66,28 +75,23 @@ describe("resolveConflicts", () => {
   });
 
   it("turns on what the page shows, without repeated values", () => {
-    const conflicts = findConflicts(["view_ranking"]);
-    expect(resolveConflicts(["view_ranking"], [...conflicts, ...conflicts], true)).toEqual([
-      "view_ranking",
-      "view_goals",
-      "view_members",
-      "view_own_progress",
+    const pages = ["view_charts", "view_top_products"] as const;
+    expect(resolveConflicts(pages, findConflicts(pages), true)).toEqual([
+      "view_charts",
+      "view_top_products",
+      "view_company_progress",
     ]);
   });
 
   it("does not go further than the conflicts of the pop-up", () => {
-    const after = ALL_PERMISSIONS.filter((permission) => permission !== "view_members");
+    const after = ALL_PERMISSIONS.filter((permission) => permission !== "view_company_progress");
     const created = createdBy(ALL_PERMISSIONS, after);
     const accepted = resolveConflicts(after, created, false);
     expect(ALL_PERMISSIONS.filter((permission) => !accepted.includes(permission))).toEqual([
-      "view_ranking",
-      "view_goals",
-      "view_members",
+      "view_company_progress",
+      "view_charts",
+      "view_top_products",
     ]);
-    expect(pairs(accepted)).toEqual([
-      "view_own_progress > view_goals",
-      "view_company_progress > view_goals",
-      "view_charts > view_goals",
-    ]);
+    expect(pairs(accepted)).toEqual([]);
   });
 });

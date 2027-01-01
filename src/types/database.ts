@@ -177,14 +177,14 @@ isOneToOne: false
                   ]
                 },"organizations": {
                   Row: {
-                    "created_at": string,"currency": Database["public"]['Enums']["currency_code"],"id": string,"name": string,"sale_count": number,"time_zone": string
+                    "created_at": string,"currency": Database["public"]['Enums']["currency_code"],"email": string | null,"id": string,"legal_name": string | null,"name": string,"phone": string | null,"sale_count": number,"tax_id": string | null,"time_zone": string,"website": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"currency": Database["public"]['Enums']["currency_code"],"id"?: string,"name": string,"sale_count"?: number,"time_zone": string
+                    "created_at"?: string,"currency": Database["public"]['Enums']["currency_code"],"email"?: string | null,"id"?: string,"legal_name"?: string | null,"name": string,"phone"?: string | null,"sale_count"?: number,"tax_id"?: string | null,"time_zone": string,"website"?: string | null
                   }
                   Update: {
-                    "created_at"?: string,"currency"?: Database["public"]['Enums']["currency_code"],"id"?: string,"name"?: string,"sale_count"?: number,"time_zone"?: string
+                    "created_at"?: string,"currency"?: Database["public"]['Enums']["currency_code"],"email"?: string | null,"id"?: string,"legal_name"?: string | null,"name"?: string,"phone"?: string | null,"sale_count"?: number,"tax_id"?: string | null,"time_zone"?: string,"website"?: string | null
                   }
                   Relationships: [
                     
@@ -438,7 +438,7 @@ isOneToOne: false
 { Args: { "day": string,"kind": Database["public"]['Enums']["calendar_date_kind"],"name": string,"organization_id": string,"repeats": boolean }; Returns: undefined
                            },
 "audit_entries":
-{ Args: { "actions"?: (string)[],"before"?: string,"done_by"?: string,"max_entries": number,"month"?: string,"organization_id": string }; Returns: {
+{ Args: { "actions"?: (string)[],"before"?: string,"done_by"?: string,"from_day"?: string,"max_entries": number,"organization_id": string,"to_day"?: string }; Returns: {
               "action": string,"author_kind": string,"author_name": string,"day": string,"id": string,"payload": Json,"seller_name": string,"time": string,"token_label": string
             }[]
                            },
@@ -475,6 +475,11 @@ isOneToOne: false
 "end_tv_link":
 { Args: { "organization_id": string }; Returns: undefined
                            },
+"get_company_details":
+{ Args: { "organization_id": string }; Returns: {
+              "email": string,"legal_name": string,"name": string,"phone": string,"tax_id": string,"website": string
+            }[]
+                           },
 "get_time_zone":
 { Args: { "organization_id": string }; Returns: string
                            },
@@ -494,9 +499,6 @@ isOneToOne: false
 "remove_calendar_date":
 { Args: { "date_id": string,"organization_id": string }; Returns: undefined
                            },
-"remove_goal":
-{ Args: { "organization_id": string,"period": string,"seller_id"?: string }; Returns: undefined
-                           },
 "return_sale":
 { Args: { "amount": number,"items"?: Json,"organization_id": string,"sale_id": string }; Returns: undefined
                            },
@@ -506,11 +508,14 @@ isOneToOne: false
 "sales_total":
 { Args: { "month": string,"organization_id": string }; Returns: number
                            },
+"set_company_details":
+{ Args: { "email": string,"legal_name": string,"name": string,"organization_id": string,"phone": string,"tax_id": string,"website": string }; Returns: undefined
+                           },
 "set_currency":
 { Args: { "currency": Database["public"]['Enums']["currency_code"],"organization_id": string }; Returns: undefined
                            },
-"set_goal":
-{ Args: { "amount": number,"organization_id": string,"period": string,"seller_id"?: string }; Returns: undefined
+"set_goals":
+{ Args: { "changes": Json,"organization_id": string,"period": string }; Returns: undefined
                            },
 "set_product_archived":
 { Args: { "archived": boolean,"organization_id": string,"product_id": string }; Returns: undefined

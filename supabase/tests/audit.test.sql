@@ -1,7 +1,7 @@
 -- The notice of attempts to see hidden amounts, and the reading of the audit log.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(75);
+select plan(83);
 
 create function pg_temp.act_as(user_id uuid) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object('sub', user_id, 'role', 'authenticated')::text, true),
@@ -216,8 +216,8 @@ select results_eq(
   'each one has its action, payload, and time in the time zone of the organization');
 
 -- Filters --------------------------------------------------------------------
-create function pg_temp.found(actions text[] default null, month date default null, done_by text default null) returns int[] language sql as $$
-  select pg_temp.numbers(array(select id from public.audit_entries('aaaaaaaa-0000-0000-0000-000000000000', 100, actions, month, done_by)));
+create function pg_temp.found(actions text[] default null, from_day date default null, to_day date default null, done_by text default null) returns int[] language sql as $$
+  select pg_temp.numbers(array(select id from public.audit_entries('aaaaaaaa-0000-0000-0000-000000000000', 100, actions, from_day, to_day, done_by)));
 $$;
 select is(pg_temp.found('{permissions.changed,goal.created}'), '{9,4}', 'by actions');
 select is(pg_temp.found(done_by => 'webhook'), '{10,3,2}', 'by the webhook');
@@ -233,13 +233,35 @@ select pg_temp.add(11, '2026-07-01 02:59:59+00', actor => 'a0000000-0000-0000-00
   pg_temp.add(13, '2026-08-01 02:59:59+00'),
   pg_temp.add(14, '2026-08-01 03:00:00+00');
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000001');
-select is(pg_temp.found(month => '2026-07-01'), '{13,10,9,8,7,6,5,4,3,2,1,12}', 'by month, in the time zone of the organization');
-select is(pg_temp.found(month => '2026-07-31'), '{13,10,9,8,7,6,5,4,3,2,1,12}', 'any day stands for its month');
-select is(pg_temp.found(month => '2026-06-01'), '{11}', 'the month before');
-select is(pg_temp.found(month => '2026-08-01'), '{14}', 'and the one after');
-select is(pg_temp.found('{tv.amounts_refused}', '2026-07-01', 'tv'), '{13,8,7,5,12}', 'all of them together');
-select is(pg_temp.found('{goal.created}', '2026-07-01', 'tv'), '{}', 'which can leave nothing');
-select is(pg_temp.found('{tv.amounts_refused}'), '{14,13,8,7,6,5,12,11}', 'all months');
+select is(pg_temp.found(from_day => '2026-07-01', to_day => '2026-07-31'), '{13,10,9,8,7,6,5,4,3,2,1,12}', 'by two days, both included, in the time zone of the organization');
+select is(pg_temp.found(from_day => '2026-06-30', to_day => '2026-06-30'), '{11}', 'one day, until its last second');
+select is(pg_temp.found(from_day => '2026-07-01', to_day => '2026-07-01'), '{12}', 'and the next one, from its first second');
+select is(pg_temp.found(from_day => '2026-07-31'), '{14,13}', 'only the start');
+select is(pg_temp.found(to_day => '2026-07-01'), '{12,11}', 'only the end');
+select is(pg_temp.found(from_day => '2026-07-31', to_day => '2026-07-01'), '{}', 'the wrong order finds nothing');
+select is(pg_temp.found('{tv.amounts_refused}', '2026-07-01', '2026-07-31', 'tv'), '{13,8,7,5,12}', 'all of them together');
+select is(pg_temp.found('{goal.created}', '2026-07-01', '2026-07-31', 'tv'), '{}', 'which can leave nothing');
+select is(pg_temp.found('{tv.amounts_refused}'), '{14,13,8,7,6,5,12,11}', 'all days');
+
+-- On November 3, 2024, the clock of Havana goes from 0:59:59 back to 0:00, at 5:00 UTC, so the day
+-- has two midnights.
+reset role;
+delete from public.audit_log;
+update public.organizations set time_zone = 'America/Havana' where id = 'aaaaaaaa-0000-0000-0000-000000000000';
+select pg_temp.add(1, '2024-11-03 03:59:59+00'), pg_temp.add(2, '2024-11-03 04:00:00+00'),
+  pg_temp.add(3, '2024-11-03 04:59:59+00'), pg_temp.add(4, '2024-11-03 05:00:00+00'),
+  pg_temp.add(5, '2024-11-04 04:59:59+00'), pg_temp.add(6, '2024-11-04 05:00:00+00');
+select pg_temp.act_as('a0000000-0000-0000-0000-000000000001');
+select results_eq(
+  $$ select (pg_temp.numbers(array[id]))[1], day, "time" from public.audit_entries('aaaaaaaa-0000-0000-0000-000000000000', 100) $$,
+  $$ values (6, '2024-11-04'::date, '00:00'), (5, '2024-11-03', '23:59'), (4, '2024-11-03', '00:00'), (3, '2024-11-03', '00:59'), (2, '2024-11-03', '00:00'), (1, '2024-11-02', '23:59') $$,
+  'midnight happens twice');
+select is(pg_temp.found(from_day => '2024-11-03', to_day => '2024-11-03'), '{5,4,3,2}', 'both are in the day');
+select is(pg_temp.found(from_day => '2024-11-03'), '{6,5,4,3,2}', 'also when it is only the start');
+select is(pg_temp.found(to_day => '2024-11-02'), '{1}', 'neither is in the day before');
+select is(pg_temp.found(from_day => '2024-11-04'), '{6}', 'nor in the day after');
+reset role;
+update public.organizations set time_zone = 'America/Sao_Paulo' where id = 'aaaaaaaa-0000-0000-0000-000000000000';
 
 -- Pages ----------------------------------------------------------------------
 reset role;
@@ -270,6 +292,7 @@ select is(pg_temp.all_pages(), '{7,5,4,3,2,1,6}', 'each entry is on one page, al
 select is(pg_temp.numbers(pg_temp.page()), '{8,7}', 'the new one is on the first page');
 select is(pg_temp.numbers(pg_temp.page(pg_temp.entry(99))), '{8,7}', 'an unknown entry gives the first page');
 select is(pg_temp.numbers(pg_temp.page(pg_temp.entry(20))), '{8,7}', 'and so does one of another organization');
+select is(pg_temp.numbers(array(select id from public.audit_entries('aaaaaaaa-0000-0000-0000-000000000000', 2, from_day => '2026-07-10', to_day => '2026-07-10', before => pg_temp.entry(4)))), '{3,2}', 'the next page keeps the days');
 reset role;
 select pg_temp.add(n, '2026-07-01 12:00+00') from generate_series(100, 199) n;
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000001');

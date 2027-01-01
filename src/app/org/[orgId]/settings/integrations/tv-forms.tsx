@@ -4,9 +4,14 @@ import { startTransition, useActionState, useId, useState } from "react";
 import { CopyField } from "@/components/copy-field";
 import { EndTvLinkForm } from "@/components/end-tv-link-form";
 import { FieldError, FormMessage, SelectField, SubmitButton } from "@/components/form";
+import { useReportPending, type OnPendingChange } from "@/components/ui/dialog";
 import { formatDay } from "@/lib/day";
 import { TV_ORDERS } from "@/lib/tv-orders";
-import { createTvLinkAction, saveTvSettingsAction } from "@/server/tv/actions";
+import {
+  createTvLinkAction,
+  saveTvSettingsAction,
+  type TvLinkFormState,
+} from "@/server/tv/actions";
 import type { TvOrder } from "@/server/tv/schema";
 
 const CHECKBOXES = [
@@ -24,9 +29,11 @@ type Marks = Record<(typeof CHECKBOXES)[number]["name"], boolean>;
 export function TvSettingsForm({
   organizationId,
   order,
+  onPendingChange,
   ...saved
-}: Marks & { organizationId: string; order: TvOrder }) {
+}: Marks & { organizationId: string; order: TvOrder; onPendingChange?: OnPendingChange }) {
   const [state, action, pending] = useActionState(saveTvSettingsAction, {});
+  useReportPending(pending, onPendingChange);
   const [marks, setMarks] = useState<Marks>(saved);
   const errorId = useId();
   const errors = state.errors?.parts;
@@ -90,12 +97,23 @@ export function TvSettingsForm({
 export function TvLinkForms({
   organizationId,
   createdOn,
+  onPendingChange,
 }: {
   organizationId: string;
   /** Null without a link. */
   createdOn: string | null;
+  onPendingChange?: OnPendingChange;
 }) {
-  const [created, create] = useActionState(createTvLinkAction, {});
+  const [created, create, pending] = useActionState(
+    async (previous: TvLinkFormState, formData: FormData): Promise<TvLinkFormState> => {
+      // Without the previous state, which would send the link back to the server.
+      const result = await createTvLinkAction({}, formData);
+      // An error creates nothing, so the link of before still works.
+      return { ...result, link: result.link ?? previous.link };
+    },
+    {},
+  );
+  useReportPending(pending, onPendingChange);
   const hasLink = createdOn !== null;
 
   return (
@@ -128,7 +146,9 @@ export function TvLinkForms({
             {hasLink ? "Create a new link" : "Create link"}
           </SubmitButton>
         </form>
-        {hasLink && <EndTvLinkForm organizationId={organizationId} />}
+        {hasLink && (
+          <EndTvLinkForm organizationId={organizationId} onPendingChange={onPendingChange} />
+        )}
       </div>
     </div>
   );

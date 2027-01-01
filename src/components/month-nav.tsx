@@ -10,24 +10,24 @@ export function MonthNav({
   lastMonth,
   pageUrl,
   query = {},
-  showAllMonths = false,
+  level = 1,
   actions,
 }: {
-  /** Null for all months. */
-  month: string | null;
+  month: string;
   currentMonth: string;
   /** There is no link past this month. */
   lastMonth?: string;
   pageUrl: string;
   /** Other parameters that the links keep. */
   query?: Record<string, string>;
-  /** Adds a link to all months, with the month "all". */
-  showAllMonths?: boolean;
+  /** Of the title. 2 inside Settings, which has its own. */
+  level?: 1 | 2;
   /** What the page itself offers, beside the links. */
   actions?: ReactNode;
 }) {
-  const previousMonth = month && shiftMonth(month, -1);
-  const isLast = month === null || (lastMonth !== undefined && month >= lastMonth);
+  const Title = level === 1 ? "h1" : "h2";
+  const previousMonth = shiftMonth(month, -1);
+  const isLast = lastMonth !== undefined && month >= lastMonth;
   const nextMonth = isLast ? null : shiftMonth(month, 1);
   const link = (monthQuery: { month?: string }) => {
     const search = new URLSearchParams({ ...monthQuery, ...query }).toString();
@@ -51,17 +51,12 @@ export function MonthNav({
           <Link href={link({ month: nextMonth })}>Next month</Link>
         </Button>
       )}
-      {showAllMonths && month !== null && (
-        <Button asChild variant="outline" size="sm">
-          <Link href={link({ month: "all" })}>All months</Link>
-        </Button>
-      )}
     </nav>
   );
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <h1 className="text-xl font-medium">{month ? formatMonth(month) : "All months"}</h1>
+      <Title className="text-xl font-medium">{formatMonth(month)}</Title>
       {actions ? (
         <div className="flex flex-wrap items-center gap-2">
           {links}

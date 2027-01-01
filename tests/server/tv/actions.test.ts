@@ -8,7 +8,8 @@ import { createTvLinkAction, endTvLinkAction, saveTvSettingsAction } from "@/ser
 import { createTvLink, endTvLink, saveTvSettings } from "@/server/tv/service";
 
 const organizationId = "3f0f5a0e-6f1b-4c1e-9d38-0a4f7f2f8a11";
-const settingsPage = `/org/${organizationId}/settings`;
+const integrationsPage = `/org/${organizationId}/settings/integrations`;
+const auditPage = `/org/${organizationId}/audit`;
 
 function form(values: Record<string, string>) {
   const data = new FormData();
@@ -54,7 +55,7 @@ describe("saveTvSettingsAction", () => {
       showAmounts: false,
       order: "sales",
     });
-    expect(revalidatePath).toHaveBeenCalledWith(settingsPage);
+    expect(vi.mocked(revalidatePath).mock.calls).toEqual([[integrationsPage]]);
   });
 
   it("shows an error of the database", async () => {
@@ -68,12 +69,12 @@ describe("the link", () => {
   it("is returned once, when it is created", async () => {
     vi.mocked(createTvLink).mockResolvedValue("the-link");
     expect(await createTvLinkAction({}, form({ organizationId }))).toEqual({ link: "the-link" });
-    expect(revalidatePath).toHaveBeenCalledWith(settingsPage);
+    expect(vi.mocked(revalidatePath).mock.calls).toEqual([[integrationsPage], [auditPage]]);
   });
 
   it("is turned off", async () => {
     expect(await endTvLinkAction({ message: "old" }, form({ organizationId }))).toEqual({});
     expect(endTvLink).toHaveBeenCalledWith({ organizationId });
-    expect(vi.mocked(revalidatePath).mock.calls).toEqual([[settingsPage], [`/org/${organizationId}/audit`]]);
+    expect(vi.mocked(revalidatePath).mock.calls).toEqual([[integrationsPage], [auditPage]]);
   });
 });

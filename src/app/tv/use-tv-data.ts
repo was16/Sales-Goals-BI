@@ -41,7 +41,7 @@ export function useTvData(first: TvAnswer, dataUrl: string, { url, key }: Supaba
           return next.data && [`tv:${next.data.channel}`];
         },
         topics: firstChannel ? [`tv:${firstChannel}`] : [],
-      }),
+      }).close,
     [dataUrl, firstChannel, key, url],
   );
 

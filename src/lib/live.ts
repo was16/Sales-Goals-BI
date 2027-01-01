@@ -24,7 +24,7 @@ export function openLive<Answer>({
   topics: string[];
   /** Asks when it opens. Without it, the first question waits for a topic or for the minute. */
   asksAtOnce?: boolean;
-}): () => void {
+}): { ask: () => void; close: () => void } {
   let isOpen = true;
   let requests = NO_REQUESTS;
   let timer: number | undefined;
@@ -96,11 +96,14 @@ export function openLive<Answer>({
   document.addEventListener("visibilitychange", askWhenVisible);
   if (asksAtOnce) ask();
 
-  return () => {
-    isOpen = false;
-    window.clearTimeout(timer);
-    window.clearInterval(interval);
-    document.removeEventListener("visibilitychange", askWhenVisible);
-    void client.realtime.disconnect();
+  return {
+    ask,
+    close() {
+      isOpen = false;
+      window.clearTimeout(timer);
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", askWhenVisible);
+      void client.realtime.disconnect();
+    },
   };
 }

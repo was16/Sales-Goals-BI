@@ -11,12 +11,14 @@ vi.mock("@/server/supabase/server");
 import { ALL_PERMISSIONS } from "@/lib/permissions";
 import { requireUser } from "@/server/auth/service";
 import {
+  getCompanyDetails,
   getSettings,
   listMembers,
   listMyOrganizations,
   listSellers,
   requireAnyPermission,
   requirePermission,
+  setCompanyDetails,
   settingsError,
 } from "@/server/organizations/service";
 import { createClient } from "@/server/supabase/server";
@@ -26,6 +28,7 @@ const memberships = vi.fn();
 const goals = vi.fn();
 const sales = vi.fn();
 const products = vi.fn();
+const rpc = vi.fn();
 
 function signInAs(role: "owner" | "manager" | "seller", permissions: string[] = []) {
   memberships.mockReturnValue([
@@ -58,9 +61,10 @@ beforeEach(() => {
   goals.mockReturnValue([]);
   sales.mockReturnValue([]);
   products.mockReturnValue([]);
+  rpc.mockResolvedValue({ data: "UTC", error: null });
   const tables: Record<string, () => unknown> = { memberships, goals, sales, products };
   vi.mocked(createClient).mockResolvedValue({
-    rpc: vi.fn().mockResolvedValue({ data: "UTC", error: null }),
+    rpc,
     from: (table: string) => query(tables[table]),
   } as unknown as Awaited<ReturnType<typeof createClient>>);
 });
@@ -97,23 +101,23 @@ describe("listMyOrganizations", () => {
     ]);
   });
 
-  it("gives a seller only the granted ones", async () => {
-    signInAs("seller", ["view_goals"]);
-    expect((await listMyOrganizations())[0].permissions).toEqual(["view_goals"]);
+  it("gives a seller only the granted ones, without the ones that ended", async () => {
+    signInAs("seller", ["view_ranking", "view_goals", "view_members", "record_sales"]);
+    expect((await listMyOrganizations())[0].permissions).toEqual(["record_sales", "view_ranking"]);
   });
 });
 
 describe("requirePermission", () => {
   it("returns the organization with the permission", async () => {
-    signInAs("seller", ["view_goals"]);
-    expect(await requirePermission(organizationId, "view_goals")).toMatchObject({ id: organizationId });
+    signInAs("seller", ["record_sales"]);
+    expect(await requirePermission(organizationId, "record_sales")).toMatchObject({ id: organizationId });
   });
 
   it("gives the 404 page without it, and to non-members", async () => {
-    signInAs("seller", ["view_goals"]);
-    await expect(requirePermission(organizationId, "view_members")).rejects.toThrow("404");
+    signInAs("seller", ["record_sales"]);
+    await expect(requirePermission(organizationId, "cancel_sales")).rejects.toThrow("404");
     const other = "7b0e4c52-51b5-4f0a-8f3c-2d8f3b6f4a10";
-    await expect(requirePermission(other, "view_goals")).rejects.toThrow("404");
+    await expect(requirePermission(other, "record_sales")).rejects.toThrow("404");
   });
 });
 
@@ -128,7 +132,7 @@ describe("requireAnyPermission", () => {
   });
 
   it("gives the 404 page without any of them, and to non-members", async () => {
-    signInAs("seller", ["view_goals"]);
+    signInAs("seller", ["record_sales"]);
     await expect(requireAnyPermission(organizationId, needed)).rejects.toThrow("404");
     memberships.mockReturnValue([]);
     await expect(requireAnyPermission(organizationId, needed)).rejects.toThrow("404");
@@ -136,10 +140,10 @@ describe("requireAnyPermission", () => {
 });
 
 describe("lists of people", () => {
-  it("listMembers needs the permission to view members", async () => {
-    signInAs("seller", ["view_goals"]);
+  it("listMembers is only for owners and managers", async () => {
+    signInAs("seller", ALL_PERMISSIONS);
     await expect(listMembers(organizationId)).rejects.toThrow("404");
-    signInAs("seller", ["view_members"]);
+    signInAs("manager");
     await expect(listMembers(organizationId)).resolves.toBeDefined();
   });
 
@@ -148,6 +152,62 @@ describe("lists of people", () => {
     await expect(listSellers(organizationId)).resolves.toBeDefined();
     memberships.mockReturnValue([]);
     await expect(listSellers(organizationId)).rejects.toThrow("404");
+  });
+});
+
+describe("the details of the company", () => {
+  const details = {
+    name: "Aurora",
+    legalName: null,
+    taxId: "12.345",
+    email: null,
+    phone: null,
+    website: null,
+  };
+  const row = {
+    name: "Aurora",
+    legal_name: null,
+    tax_id: "12.345",
+    email: null,
+    phone: null,
+    website: null,
+  };
+
+  it("are read by a manager, with null for the empty ones", async () => {
+    signInAs("manager");
+    const single = vi.fn().mockResolvedValue({ data: row, error: null });
+    rpc.mockReturnValue({ single });
+    expect(await getCompanyDetails(organizationId)).toEqual(details);
+    expect(rpc).toHaveBeenCalledWith("get_company_details", { organization_id: organizationId });
+  });
+
+  it("are sent with an empty text for the ones to clear", async () => {
+    signInAs("owner");
+    expect(await setCompanyDetails({ organizationId, ...details })).toEqual({});
+    expect(rpc).toHaveBeenCalledWith("set_company_details", {
+      organization_id: organizationId,
+      name: "Aurora",
+      legal_name: "",
+      tax_id: "12.345",
+      email: "",
+      phone: "",
+      website: "",
+    });
+  });
+
+  it("say when the database refuses them", async () => {
+    signInAs("owner");
+    rpc.mockResolvedValue({ data: null, error: { code: "SG043" } });
+    expect(await setCompanyDetails({ organizationId, ...details })).toEqual({
+      error: "Check the details and try again.",
+    });
+  });
+
+  it("are a 404 for a seller with every permission, without a request", async () => {
+    signInAs("seller", ALL_PERMISSIONS);
+    await expect(getCompanyDetails(organizationId)).rejects.toThrow("404");
+    await expect(setCompanyDetails({ organizationId, ...details })).rejects.toThrow("404");
+    expect(rpc).not.toHaveBeenCalled();
   });
 });
 
@@ -182,6 +242,7 @@ describe("settingsError", () => {
   it.each([
     ["SG006", "The currency cannot change once there are goals or sales."],
     ["SG007", "Choose a time zone from the list."],
+    ["SG043", "Check the details and try again."],
   ])("translates %s", (code, message) => {
     expect(settingsError({ code })).toBe(message);
   });

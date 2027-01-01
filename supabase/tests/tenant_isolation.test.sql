@@ -1,7 +1,7 @@
 -- A member of organization A must never read or write organization B.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(242);
+select plan(245);
 
 create function pg_temp.act_as(user_id uuid) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object('sub', user_id, 'role', 'authenticated')::text, true),
@@ -111,13 +111,15 @@ select is((select count(*) from public.invitations where id = 'eeeeeeee-0000-000
 
 -- The same error whether the organization exists or not.
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000001');
-select throws_ok($$ select public.set_goal('bbbbbbbb-0000-0000-0000-000000000000', pg_temp.open_month(), 1) $$, '42501', 'Only owners and managers of this organization can do this', 'set_goal: refused for B');
-select throws_ok($$ select public.remove_goal('bbbbbbbb-0000-0000-0000-000000000000', pg_temp.open_month()) $$, '42501', 'Only owners and managers of this organization can do this', 'remove_goal: refused for B');
+select throws_ok($$ select public.set_goals('bbbbbbbb-0000-0000-0000-000000000000', pg_temp.open_month(), '[]') $$, '42501', 'Only owners and managers of this organization can do this', 'set_goals: refused for B');
+select throws_ok($$ select * from public.get_company_details('bbbbbbbb-0000-0000-0000-000000000000') $$, '42501', 'Only owners and managers of this organization can do this', 'get_company_details: refused for B');
+select throws_ok($$ select public.set_company_details('bbbbbbbb-0000-0000-0000-000000000000', 'Hacked', '', '', '', '', '') $$, '42501', 'Only owners and managers of this organization can do this', 'set_company_details: refused for B');
 select throws_ok($$ select public.set_currency('bbbbbbbb-0000-0000-0000-000000000000', 'EUR') $$, '42501', 'Only owners and managers of this organization can do this', 'set_currency: refused for B');
 select throws_ok($$ select public.set_time_zone('bbbbbbbb-0000-0000-0000-000000000000', 'UTC') $$, '42501', 'Only owners and managers of this organization can do this', 'set_time_zone: refused for B');
 select throws_ok($$ select public.get_time_zone('bbbbbbbb-0000-0000-0000-000000000000') $$, '42501', 'Only owners and managers of this organization can do this', 'get_time_zone: refused for B');
-select throws_ok($$ select public.set_goal('99999999-0000-0000-0000-000000000000', pg_temp.open_month(), 1) $$, '42501', 'Only owners and managers of this organization can do this', 'set_goal: refused for an unknown id');
-select throws_ok($$ select public.remove_goal('99999999-0000-0000-0000-000000000000', pg_temp.open_month()) $$, '42501', 'Only owners and managers of this organization can do this', 'remove_goal: refused for an unknown id');
+select throws_ok($$ select public.set_goals('99999999-0000-0000-0000-000000000000', pg_temp.open_month(), '[]') $$, '42501', 'Only owners and managers of this organization can do this', 'set_goals: refused for an unknown id');
+select throws_ok($$ select * from public.get_company_details('99999999-0000-0000-0000-000000000000') $$, '42501', 'Only owners and managers of this organization can do this', 'get_company_details: refused for an unknown id');
+select throws_ok($$ select public.set_company_details('99999999-0000-0000-0000-000000000000', 'Hacked', '', '', '', '', '') $$, '42501', 'Only owners and managers of this organization can do this', 'set_company_details: refused for an unknown id');
 select throws_ok($$ select public.set_currency('99999999-0000-0000-0000-000000000000', 'EUR') $$, '42501', 'Only owners and managers of this organization can do this', 'set_currency: refused for an unknown id');
 select throws_ok($$ select public.set_time_zone('99999999-0000-0000-0000-000000000000', 'UTC') $$, '42501', 'Only owners and managers of this organization can do this', 'set_time_zone: refused for an unknown id');
 select throws_ok($$ select public.get_time_zone('99999999-0000-0000-0000-000000000000') $$, '42501', 'Only owners and managers of this organization can do this', 'get_time_zone: refused for an unknown id');
@@ -178,11 +180,11 @@ select throws_ok($$ select * from public.record_webhook_sale('token') $$, '42501
 select is(public.tv_by_link('tv-a'), '{"status": "unknown"}'::jsonb, 'tv_by_link: nothing without a link');
 reset role;
 select results_eq($$ select target_amount from public.goals where organization_id = 'bbbbbbbb-0000-0000-0000-000000000000' $$, array[2000.00], 'goals: B is unchanged');
-select results_eq($$ select currency::text, time_zone from public.organizations where id = 'bbbbbbbb-0000-0000-0000-000000000000' $$, $$ values ('EUR', 'Europe/Paris') $$, 'settings: B is unchanged');
+select results_eq($$ select name, currency::text, time_zone from public.organizations where id = 'bbbbbbbb-0000-0000-0000-000000000000' $$, $$ values ('Org B', 'EUR', 'Europe/Paris') $$, 'settings: B is unchanged');
 select results_eq($$ select amount, canceled_at from public.sales where organization_id = 'bbbbbbbb-0000-0000-0000-000000000000' $$, $$ values (200.00, null::timestamptz) $$, 'sales: B is unchanged');
 select results_eq($$ select amount, canceled_at from public.sale_returns where organization_id = 'bbbbbbbb-0000-0000-0000-000000000000' $$, $$ values (20.00, null::timestamptz) $$, 'sale_returns: B is unchanged');
 select results_eq($$ select name, code, price, archived_at from public.products where organization_id = 'bbbbbbbb-0000-0000-0000-000000000000' $$, $$ values ('Product B', 'CODE', 100.00, null::timestamptz) $$, 'products: B is unchanged');
-select is((select count(*) from public.seller_permissions where seller_id = 'b1000000-0000-0000-0000-000000000002'), 8::bigint, 'seller_permissions: B is unchanged');
+select is((select count(*) from public.seller_permissions where seller_id = 'b1000000-0000-0000-0000-000000000002'), 6::bigint, 'seller_permissions: B is unchanged');
 select results_eq($$ select label, revoked_at from public.webhook_tokens where organization_id = 'bbbbbbbb-0000-0000-0000-000000000000' $$, $$ values ('Token B', null::timestamptz) $$, 'webhook_tokens: B is unchanged');
 select results_eq($$ select w.weekdays::text, c.name, c.effective_until from public.work_weeks w join public.calendar_dates c using (organization_id) where organization_id = 'bbbbbbbb-0000-0000-0000-000000000000' $$, $$ values ('{1,2,3,4,5}', 'Date B', null::date) $$, 'calendar: B is unchanged');
 select results_eq($$ select show_ranking, show_company, show_amounts, token_hash from public.tv_settings where organization_id = 'bbbbbbbb-0000-0000-0000-000000000000' $$, $$ values (true, true, false, private.hash_token('tv-b')) $$, 'tv_settings: B is unchanged');
@@ -308,8 +310,9 @@ select throws_ok('select id from public.goal_versions', '42501', null, 'anon can
 select throws_ok('select organization_id from public.tv_settings', '42501', null, 'anon cannot read the TV settings');
 select throws_ok('select member_id from public.attempt_dismissals', '42501', null, 'anon cannot read the dismissals');
 select throws_ok($$ select public.create_organization('Anon Org', 'Anon', 'USD', 'UTC') $$, '42501', null, 'anon cannot create organizations');
-select throws_ok($$ select public.set_goal('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.open_month(), 1) $$, '42501', 'permission denied for function set_goal', 'anon cannot call set_goal');
-select throws_ok($$ select public.remove_goal('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.open_month()) $$, '42501', 'permission denied for function remove_goal', 'anon cannot call remove_goal');
+select throws_ok($$ select public.set_goals('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.open_month(), '[]') $$, '42501', 'permission denied for function set_goals', 'anon cannot call set_goals');
+select throws_ok($$ select * from public.get_company_details('aaaaaaaa-0000-0000-0000-000000000000') $$, '42501', 'permission denied for function get_company_details', 'anon cannot call get_company_details');
+select throws_ok($$ select public.set_company_details('aaaaaaaa-0000-0000-0000-000000000000', 'Hacked', '', '', '', '', '') $$, '42501', 'permission denied for function set_company_details', 'anon cannot call set_company_details');
 select throws_ok($$ select public.set_currency('aaaaaaaa-0000-0000-0000-000000000000', 'EUR') $$, '42501', 'permission denied for function set_currency', 'anon cannot call set_currency');
 select throws_ok($$ select public.set_time_zone('aaaaaaaa-0000-0000-0000-000000000000', 'UTC') $$, '42501', 'permission denied for function set_time_zone', 'anon cannot call set_time_zone');
 select throws_ok($$ select public.get_time_zone('aaaaaaaa-0000-0000-0000-000000000000') $$, '42501', 'permission denied for function get_time_zone', 'anon cannot call get_time_zone');

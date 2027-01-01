@@ -3,10 +3,27 @@
 import { useActionState } from "react";
 import { CopyField } from "@/components/copy-field";
 import { FormMessage, SubmitButton, TextField } from "@/components/form";
+import { useReportPending, type OnPendingChange } from "@/components/ui/dialog";
+import { addCreatedToken, type CreatedToken } from "@/lib/created-tokens";
+import type { FormState } from "@/lib/form-state";
 import { createTokenAction, revokeTokenAction } from "@/server/integrations/actions";
 
-export function CreateTokenForm({ organizationId }: { organizationId: string }) {
-  const [state, action] = useActionState(createTokenAction, {});
+export function CreateTokenForm({
+  organizationId,
+  onPendingChange,
+}: {
+  organizationId: string;
+  onPendingChange?: OnPendingChange;
+}) {
+  const [state, action, pending] = useActionState(
+    async (previous: FormState & { tokens: readonly CreatedToken[] }, formData: FormData) => {
+      // Without the previous state, which would send the tokens back to the server.
+      const { created, ...result } = await createTokenAction({}, formData);
+      return { ...result, tokens: addCreatedToken(previous.tokens, created) };
+    },
+    { tokens: [] },
+  );
+  useReportPending(pending, onPendingChange);
 
   return (
     <div className="grid gap-4">
@@ -23,17 +40,20 @@ export function CreateTokenForm({ organizationId }: { organizationId: string }) 
         />
         <SubmitButton className="justify-self-start">Create token</SubmitButton>
       </form>
-      {state.created && (
-        <div role="status" className="grid gap-2 rounded-lg border bg-muted/50 p-4">
+      {state.tokens.map(({ label, token }) => (
+        <div
+          key={token}
+          role="status"
+          className="grid gap-2 rounded-lg border bg-muted/50 p-4"
+        >
           <CopyField
-            key={state.created.token}
-            label={`New token for ${state.created.label}`}
-            value={state.created.token}
-            copyLabel="the new token"
+            label={`New token for ${label}`}
+            value={token}
+            copyLabel={`the new token for ${label}`}
           />
           <p className="text-muted-foreground">Copy it now: it will not be shown again.</p>
         </div>
-      )}
+      ))}
     </div>
   );
 }
@@ -42,12 +62,16 @@ export function RevokeTokenForm({
   organizationId,
   tokenId,
   label,
+  onPendingChange,
 }: {
   organizationId: string;
   tokenId: string;
   label: string;
+  onPendingChange?: OnPendingChange;
 }) {
-  const [state, action] = useActionState(revokeTokenAction, {});
+  const [state, action, pending] = useActionState(revokeTokenAction, {});
+  useReportPending(pending, onPendingChange);
+
   return (
     <form
       action={action}

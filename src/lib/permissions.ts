@@ -1,6 +1,6 @@
 /**
  * What owners and managers can allow a seller to do. The only list of permissions in the app.
- * The values must match the seller_permission type in the database.
+ * The values must match the seller_permission type in the database, which also has the ended ones.
  * `shows` lists other permissions whose data also appears where this one gives access.
  */
 export const PERMISSION_GROUPS = [
@@ -23,25 +23,23 @@ export const PERMISSION_GROUPS = [
         value: "view_own_progress",
         label: "Own progress",
         note: "Their own sales, returns and goal.",
-        shows: ["view_goals"],
       },
       {
         value: "view_company_progress",
         label: "Company progress",
         note: "The company total and goal, and the sales of today.",
-        shows: ["view_goals"],
       },
       {
         value: "view_ranking",
         label: "Ranking",
         note: "The goals of the team: totals and goals of every seller, also of today in TV mode.",
-        shows: ["view_goals", "view_members", "view_own_progress"],
+        shows: ["view_own_progress"],
       },
       {
         value: "view_charts",
         label: "Charts",
         note: "Company sales per day, and the total against the goal.",
-        shows: ["view_goals", "view_company_progress"],
+        shows: ["view_company_progress"],
       },
       {
         value: "view_top_products",
@@ -51,13 +49,6 @@ export const PERMISSION_GROUPS = [
       },
     ],
   },
-  {
-    label: "View",
-    permissions: [
-      { value: "view_goals", label: "Goals", shows: ["view_members"] },
-      { value: "view_members", label: "Members" },
-    ],
-  },
 ] as const;
 
 export type Permission = (typeof PERMISSION_GROUPS)[number]["permissions"][number]["value"];
@@ -65,6 +56,12 @@ export type Permission = (typeof PERMISSION_GROUPS)[number]["permissions"][numbe
 export const ALL_PERMISSIONS: Permission[] = PERMISSION_GROUPS.flatMap(({ permissions }) =>
   permissions.map(({ value }) => value),
 );
+
+/** Nobody has them anymore, and the database refuses them. Old entries of the audit still do. */
+export const ENDED_PERMISSIONS = [
+  { value: "view_goals", label: "Goals" },
+  { value: "view_members", label: "Members" },
+] as const;
 
 /** One for each part of the dashboard. The page exists for whoever has at least one. */
 export const DASHBOARD_PERMISSIONS = [

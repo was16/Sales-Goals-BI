@@ -1,7 +1,7 @@
--- Currency and time zone: who can read and change them, and when.
+-- Currency, time zone and details of the company: who can read and change them, and when.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(42);
+select plan(84);
 
 create function pg_temp.act_as(user_id uuid) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object('sub', user_id, 'role', 'authenticated')::text, true),
@@ -65,12 +65,12 @@ select throws_ok($$ select public.set_time_zone('aaaaaaaa-0000-0000-0000-0000000
 select throws_ok($$ select public.set_currency('aaaaaaaa-0000-0000-0000-000000000000', null) $$, '23502', null, 'a missing currency is refused');
 
 -- With goals -----------------------------------------------------------------
-select lives_ok($$ select public.set_goal('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.open_month(), 1000) $$, 'the first goal is set');
+select lives_ok($$ select public.set_goals('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.open_month(), '[{"seller_id": null, "amount": 1000}, {"seller_id": "a1000000-0000-0000-0000-000000000003", "amount": 1000}]') $$, 'the first goals are set');
 select throws_ok($$ select public.set_currency('aaaaaaaa-0000-0000-0000-000000000000', 'USD') $$, 'SG006', null, 'the currency is locked while there is a goal');
 select results_eq('select currency::text from public.organizations', array['EUR'], 'and does not change');
 select lives_ok($$ select public.set_currency('aaaaaaaa-0000-0000-0000-000000000000', 'EUR') $$, 'saving the locked currency again is harmless');
 select lives_ok($$ select public.set_time_zone('aaaaaaaa-0000-0000-0000-000000000000', 'UTC') $$, 'the time zone can change while there is a goal');
-select lives_ok($$ select public.remove_goal('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.open_month()) $$, 'the goal is removed');
+select lives_ok($$ select public.set_goals('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.open_month(), '[{"seller_id": null, "amount": null}, {"seller_id": "a1000000-0000-0000-0000-000000000003", "amount": null}]') $$, 'the goals are removed');
 reset role;
 select isnt_empty($$ select 1 from public.goal_versions where organization_id = 'aaaaaaaa-0000-0000-0000-000000000000' $$, 'its history stays');
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000002');
@@ -100,6 +100,61 @@ select throws_ok('select time_zone from public.organizations', '42501', null, 'm
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000001');
 select throws_ok('select time_zone from public.organizations', '42501', null, 'and so does the owner');
 select throws_ok($$ update public.organizations set time_zone = 'UTC' $$, '42501', null, 'no direct update');
+
+-- Details of the company -----------------------------------------------------
+reset role;
+delete from public.audit_log;
+-- Changes only the given details, from the ones that are saved.
+create function pg_temp.save(changes jsonb) returns void language sql as $$
+  select public.set_company_details('aaaaaaaa-0000-0000-0000-000000000000',
+    d ->> 'name', d ->> 'legal_name', d ->> 'tax_id', d ->> 'email', d ->> 'phone', d ->> 'website')
+  from (select to_jsonb(g) || changes from public.get_company_details('aaaaaaaa-0000-0000-0000-000000000000') g) v (d);
+$$;
+create function pg_temp.details() returns jsonb language sql as $$
+  select to_jsonb(g) from public.get_company_details('aaaaaaaa-0000-0000-0000-000000000000') g;
+$$;
+select pg_temp.act_as('a0000000-0000-0000-0000-000000000001');
+select is(pg_temp.details(), '{"name": "Org A", "legal_name": null, "tax_id": null, "email": null, "phone": null, "website": null}', 'owner reads the details, empty at first');
+select lives_ok($$ select pg_temp.save('{"name": " Aurora ", "legal_name": " Aurora Ltda ", "tax_id": "12.345/0001", "email": "hello@aurora.example", "phone": "+55 (11) 5555-01.00", "website": "HTTPS://aurora.example/a?b=c"}') $$, 'owner changes all of them');
+select is(pg_temp.details(), '{"name": "Aurora", "legal_name": "Aurora Ltda", "tax_id": "12.345/0001", "email": "hello@aurora.example", "phone": "+55 (11) 5555-01.00", "website": "HTTPS://aurora.example/a?b=c"}', 'which are saved without the spaces around them');
+select pg_temp.act_as('a0000000-0000-0000-0000-000000000002');
+select lives_ok($$ select pg_temp.save('{"phone": "  ", "website": "", "tax_id": "99"}') $$, 'manager changes one and clears two');
+select is(pg_temp.details(), '{"name": "Aurora", "legal_name": "Aurora Ltda", "tax_id": "99", "email": "hello@aurora.example", "phone": null, "website": null}', 'and reads the result');
+select lives_ok($$ select pg_temp.save('{"name": "Aurora ", "phone": " "}') $$, 'the same details are accepted');
+select results_eq(
+  $$ select pg_temp.author(id), action, entity, entity_id, payload from public.audit_log order by pg_temp.author(id) $$,
+  $$ values
+    ('a0000000-0000-0000-0000-000000000001'::uuid, 'organization.details_changed', 'organization', 'aaaaaaaa-0000-0000-0000-000000000000'::uuid,
+      '{"old": {"name": "Org A", "legal_name": null, "tax_id": null, "email": null, "phone": null, "website": null}, "new": {"name": "Aurora", "legal_name": "Aurora Ltda", "tax_id": "12.345/0001", "email": "hello@aurora.example", "phone": "+55 (11) 5555-01.00", "website": "HTTPS://aurora.example/a?b=c"}}'::jsonb),
+    ('a0000000-0000-0000-0000-000000000002', 'organization.details_changed', 'organization', 'aaaaaaaa-0000-0000-0000-000000000000',
+      '{"old": {"tax_id": "12.345/0001", "phone": "+55 (11) 5555-01.00", "website": "HTTPS://aurora.example/a?b=c"}, "new": {"tax_id": "99", "phone": null, "website": null}}') $$,
+  'each change has one entry with only what changed, and the same details have none');
+
+select lives_ok(format('select pg_temp.save(%L)', jsonb_build_object(v.field, v.value)), 'accepted: ' || v.field || ', ' || v.name)
+from (values
+  ('name', '2 characters', 'ab'), ('name', '80 characters', repeat('a', 80)),
+  ('legal_name', '120 characters', repeat('a', 120)), ('tax_id', '40 characters', repeat('a', 40)),
+  ('email', '254 characters', repeat('a', 244) || '@b.example'), ('phone', '30 characters', repeat('1', 30)),
+  ('website', '200 characters', 'https://' || repeat('a', 192)), ('website', 'http', 'http://a.example')
+) as v (field, name, value);
+create temporary table details_before as select pg_temp.details() as value;
+select throws_ok(format('select pg_temp.save(%L)', jsonb_build_object(v.field, v.value)), 'SG043', 'Invalid company details', 'refused: ' || v.field || ', ' || v.name)
+from (values
+  ('name', 'missing', null), ('name', 'empty', ''), ('name', 'only spaces', '   '), ('name', '1 character', 'a'), ('name', '81 characters', repeat('a', 81)),
+  ('legal_name', '121 characters', repeat('a', 121)), ('tax_id', '41 characters', repeat('a', 41)),
+  ('email', '255 characters', repeat('a', 245) || '@b.example'), ('email', 'no at sign', 'aurora.example'), ('email', 'no dot', 'a@aurora'), ('email', 'a space', 'a b@aurora.example'),
+  ('phone', '31 characters', repeat('1', 31)), ('phone', 'letters', '555 ext 1'), ('phone', 'no digit', '+ ()'),
+  ('website', '201 characters', 'https://' || repeat('a', 193)), ('website', 'no protocol', 'aurora.example'), ('website', 'another protocol', 'javascript:alert(1)'), ('website', 'a space', 'https://a.example/a b')
+) as v (field, name, value);
+select is(pg_temp.details(), (select value from details_before), 'nothing that was refused changed anything');
+
+select pg_temp.act_as('a0000000-0000-0000-0000-000000000003');
+select throws_ok('select pg_temp.details()', '42501', 'Only owners and managers of this organization can do this', 'seller cannot read the details');
+select throws_ok($$ select public.set_company_details('aaaaaaaa-0000-0000-0000-000000000000', 'Mine', '', '', '', '', '') $$, '42501', 'Only owners and managers of this organization can do this', 'nor change them');
+select throws_ok('select legal_name from public.organizations', '42501', null, 'nor read them from the table');
+select pg_temp.act_as('a0000000-0000-0000-0000-000000000001');
+select throws_ok(format('select %I from public.organizations', v.field), '42501', null, 'not even the owner reads it from the table: ' || v.field)
+from (values ('legal_name'), ('tax_id'), ('email'), ('phone'), ('website')) as v (field);
 
 reset role;
 select * from finish();

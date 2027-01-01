@@ -12,7 +12,7 @@ export async function setWorkWeekAction(_: FormState, formData: FormData): Promi
 
   const { error } = await setWorkWeek(form.data);
   if (error) return { errors: { [error.field]: [error.message] }, values: form.values };
-  revalidatePath(`/org/${form.data.organizationId}/settings`);
+  revalidatePath(`/org/${form.data.organizationId}/settings/company/calendar`);
   return { success: "Working days saved." };
 }
 
@@ -22,7 +22,7 @@ export async function addDateAction(_: FormState, formData: FormData): Promise<F
 
   const { error } = await addDate(form.data);
   if (error) return { errors: { [error.field]: [error.message] }, values: form.values };
-  revalidatePath(`/org/${form.data.organizationId}/settings`);
+  revalidatePath(`/org/${form.data.organizationId}/settings/company/calendar`);
   return { success: "Date added." };
 }
 
@@ -32,6 +32,6 @@ export async function removeDateAction(_: FormState, formData: FormData): Promis
 
   const { error } = await removeDate(form.data);
   if (error) return { errors: { [error.field]: [error.message] }, values: form.values };
-  revalidatePath(`/org/${form.data.organizationId}/settings`);
+  revalidatePath(`/org/${form.data.organizationId}/settings/company/calendar`);
   return {};
 }

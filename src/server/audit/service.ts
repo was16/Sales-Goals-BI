@@ -1,32 +1,41 @@
 import "server-only";
-import { isMonth } from "@/lib/month";
+import { readPeriod } from "@/lib/period";
 import { listMembers, requireManager } from "@/server/organizations/service";
 import { createClient } from "@/server/supabase/server";
 import { ACTIONS_BY_SUBJECT, beforeSchema, subjectSchema } from "./schema";
-import { toEntry } from "./view";
+import { groupByDay, toEntry } from "./view";
 
 const PAGE_SIZE = 50;
 
 /** From the address of the page, so each value can be anything. */
-type Requested = { subject?: unknown; month?: unknown; person?: unknown; before?: unknown };
+type Requested = {
+  subject?: unknown;
+  person?: unknown;
+  period?: unknown;
+  from?: unknown;
+  to?: unknown;
+  /** Of addresses from before the audit had periods. */
+  month?: unknown;
+  before?: unknown;
+};
 
 /** The audit log, the newest first. Invalid filters are the same as none. */
 export async function getAudit(organizationId: string, requested: Requested) {
   await requireManager(organizationId);
   const supabase = await createClient();
   const [current, members] = await Promise.all([
-    supabase.rpc("current_month", { organization_id: organizationId }),
+    supabase.rpc("current_day", { organization_id: organizationId }),
     listMembers(organizationId),
   ]);
   if (current.error) throw current.error;
 
-  const currentMonth = current.data.slice(0, "YYYY-MM".length);
+  const today = current.data;
   const people = members
     .map(({ id, display_name }) => ({ id, name: display_name }))
     .sort((a, b) => a.name.localeCompare(b.name, "en"));
 
   const subject = subjectSchema.parse(requested.subject);
-  const month = normalizeMonth(requested.month, currentMonth);
+  const period = readPeriod(requested, today);
   const person =
     ["webhook", "tv", ...people.map(({ id }) => id)].find((id) => id === requested.person) ?? null;
   const before = beforeSchema.parse(requested.before);
@@ -36,7 +45,8 @@ export async function getAudit(organizationId: string, requested: Requested) {
     // The last one only tells whether there are older ones.
     max_entries: PAGE_SIZE + 1,
     actions: subject ? [...ACTIONS_BY_SUBJECT[subject]] : undefined,
-    month: month === "all" ? undefined : `${month}-01`,
+    from_day: period.from ?? undefined,
+    to_day: period.to ?? undefined,
     done_by: person ?? undefined,
     before: before ?? undefined,
   });
@@ -46,20 +56,15 @@ export async function getAudit(organizationId: string, requested: Requested) {
   return {
     /** Null for all subjects. */
     subject,
-    /** "all" for all months. */
-    month,
+    /** The days that were searched, in the time zone of the organization. */
+    period,
     /** "webhook", "tv" or the id of a member. Null for everyone. */
     person,
-    currentMonth,
+    today,
     people,
-    entries: rows.map(toEntry),
+    days: groupByDay(rows.map(toEntry), today),
     /** What `before` is on the next page, or null on the last one. */
     older: data.length > PAGE_SIZE ? rows[PAGE_SIZE - 1].id : null,
     isFirstPage: before === null,
   };
-}
-
-function normalizeMonth(requested: unknown, currentMonth: string) {
-  if (requested === "all") return "all";
-  return isMonth(requested) && requested <= currentMonth ? requested : currentMonth;
 }

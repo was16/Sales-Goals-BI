@@ -10,7 +10,7 @@ export const PRODUCT_CODE_MESSAGE =
   "Send the code of the product, from the page of products in Settings.";
 export const PRICE_MESSAGE =
   "Send a number like 1499.90, greater than zero, with up to two decimals, up to 9999999999.99.";
-const SELLER_CODE_MESSAGE = "Send the code of the seller, from the Integrations page.";
+const SELLER_CODE_MESSAGE = "Send the code of the seller, from the Integrations tab of Settings.";
 const CURRENCY_MESSAGE = "Send USD, BRL or EUR.";
 
 /**

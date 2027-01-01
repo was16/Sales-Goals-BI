@@ -1,8 +1,7 @@
 import { z } from "zod";
+import { AMOUNT_MESSAGE, MAX_MESSAGE, POSITIVE_MESSAGE } from "@/lib/amount";
 
-export const AMOUNT_MESSAGE = "Enter an amount like 50000.00, without commas.";
-export const POSITIVE_MESSAGE = "Enter an amount greater than zero.";
-const MAX_MESSAGE = "Enter an amount up to 9999999999.99.";
+export { AMOUNT_MESSAGE, MAX_MESSAGE, POSITIVE_MESSAGE };
 
 /** An amount that can be zero, such as the money given back in a return. */
 export const refundSchema = z

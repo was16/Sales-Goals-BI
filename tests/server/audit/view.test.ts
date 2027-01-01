@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ACTIONS_BY_SUBJECT } from "@/server/audit/schema";
-import { toEntry, type EntryRow } from "@/server/audit/view";
+import { groupByDay, toEntry, type EntryRow } from "@/server/audit/view";
 
 const seller_id = "a1000000-0000-0000-0000-000000000003";
 const token_id = "a4000000-0000-0000-0000-000000000001";
@@ -117,9 +117,29 @@ const cases: [action: string, payload: object, text: string, changes?: string[]]
   ],
   [
     "permissions.changed",
-    { old: ["record_sales", "view_goals"], new: [] },
+    // The last two ended, and old entries still have them.
+    { old: ["view_members", "record_sales", "view_goals"], new: [] },
     "Changed the permissions of Ana.",
-    ["Permissions: Record own sales, Goals → None"],
+    ["Permissions: Record own sales, Goals, Members → None"],
+  ],
+  [
+    "organization.details_changed",
+    {
+      old: { name: "Aurora", phone: null, website: "https://old.example" },
+      new: { name: "Aurora Home", phone: "+55 11 5555-0100", website: null },
+    },
+    "Changed the company details.",
+    [
+      "Company name: Aurora → Aurora Home",
+      "Phone: None → +55 11 5555-0100",
+      "Website: https://old.example → None",
+    ],
+  ],
+  [
+    "organization.details_changed",
+    { old: { legal_name: null, tax_id: "1", email: null }, new: { legal_name: "A Ltda", tax_id: "2", email: "a@b.example" } },
+    "Changed the company details.",
+    ["Legal name: None → A Ltda", "Tax ID: 1 → 2", "Contact email: None → a@b.example"],
   ],
   [
     "organization.currency_changed",
@@ -225,6 +245,56 @@ describe("toEntry, the text", () => {
     expect(
       entry({ action: "goal.created", payload: { ...goal, new_amount: 1 }, seller_name: null }).text,
     ).toBe("Set the goal of Unknown person for December 2026.");
+  });
+});
+
+describe("toEntry, the subject", () => {
+  it.each([
+    ["sale.recorded", "sales"],
+    ["organization.details_changed", "settings"],
+    ["tv.amounts_refused", "tv"],
+    ["sale.merged", null],
+    ["constructor", null],
+  ])("%s is of %s", (action, subject) => {
+    expect(entry({ action }).subject).toBe(subject);
+  });
+
+  it("only a refused attempt is blocked", () => {
+    expect(entry({ action: "tv.amounts_refused" }).isBlocked).toBe(true);
+    expect(entry({ action: "tv.link_ended" }).isBlocked).toBe(false);
+  });
+});
+
+describe("groupByDay", () => {
+  const on = (id: string, day: string, action = "tv.link_ended") => entry({ id, day, action });
+  const group = (today: string, ...entries: ReturnType<typeof entry>[]) =>
+    groupByDay(entries, today).map(({ title, entries: inDay }) => [
+      title,
+      ...inDay.map(({ id }) => id),
+    ]);
+
+  it("gives each day its title, and keeps the order", () => {
+    expect(
+      group(
+        "2027-01-01",
+        on("1", "2027-01-01"),
+        on("2", "2027-01-01"),
+        on("3", "2026-12-31"),
+        on("4", "2026-12-30"),
+      ),
+    ).toEqual([
+      ["Today", "1", "2"],
+      ["Yesterday", "3"],
+      ["Dec 30, 2026", "4"],
+    ]);
+  });
+
+  it("keeps an unknown action in the list", () => {
+    expect(group("2026-12-28", on("1", "2026-12-28", "sale.merged"))).toEqual([["Today", "1"]]);
+  });
+
+  it("has nothing without entries", () => {
+    expect(groupByDay([], "2026-12-28")).toEqual([]);
   });
 });
 

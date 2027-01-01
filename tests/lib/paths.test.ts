@@ -11,13 +11,13 @@ it.each(DASHBOARD_PERMISSIONS)("lands on the dashboard with %s", (permission) =>
 });
 
 it("lands on Sales without any part of the dashboard", () => {
-  expect(landingPage("1", ["record_sales", "view_goals", "view_members"])).toBe("/org/1/sales");
+  expect(landingPage("1", ["record_sales", "cancel_sales", "return_sales"])).toBe("/org/1/sales");
 });
 
 it.each([
   ["the page itself", "/org/1/sales", true],
   ["a page inside it", "/org/1/sales/312", true],
-  ["another section", "/org/1/goals", false],
+  ["another section", "/org/1/audit", false],
   ["a name that only starts the same", "/org/1/sales-old", false],
 ])("isInSection of %s", (_, pathname, isInside) => {
   expect(isInSection(pathname, "/org/1/sales")).toBe(isInside);

@@ -1,7 +1,7 @@
 -- TV mode: its numbers, settings and link, the attempts to get hidden amounts, and the announcements.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(187);
+select plan(189);
 
 create function pg_temp.act_as(user_id uuid) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object('sub', user_id, 'role', 'authenticated')::text, true),
@@ -458,7 +458,7 @@ select pg_temp.allow('{view_ranking}');
 select is(pg_temp.parts(), 'array null', 'a seller with only the ranking');
 select pg_temp.allow('{view_company_progress}');
 select is(pg_temp.parts(), 'null object', 'a seller with only the company');
-select pg_temp.allow('{view_own_progress,view_charts,view_goals,view_members}');
+select pg_temp.allow('{view_own_progress,view_charts,view_top_products}');
 select throws_ok('select pg_temp.parts()', '42501', 'You do not have permission to do this', 'a seller with neither');
 select pg_temp.act_as('b0000000-0000-0000-0000-000000000001');
 select throws_ok('select pg_temp.parts()', '42501', 'You do not have permission to do this', 'a member of another organization');
@@ -500,8 +500,8 @@ from (values
   (3, 'a sale from the webhook', $$ select public.record_webhook_sale('webhook', 'X-1', (select code from public.seller_codes where seller_id = 'a1000000-0000-0000-0000-000000000003'), 'BRL', '[{"product_code": "CONSULT", "price": 10}]') $$),
   (4, 'a return', $$ select public.return_sale(:A, pg_temp.id_of(10), 40) $$),
   (5, 'a canceled return', $$ select public.cancel_return(:A, (select id from public.sale_returns where sale_id = pg_temp.id_of(10))) $$),
-  (6, 'a goal', $$ select public.set_goal(:A, date_trunc('month', pg_temp.today())::date, 50) $$),
-  (7, 'a removed goal', $$ select public.remove_goal(:A, date_trunc('month', pg_temp.today())::date) $$),
+  (6, 'two changed goals', $$ select public.set_goals(:A, date_trunc('month', pg_temp.today())::date, '[{"seller_id": null, "amount": null}, {"seller_id": "a1000000-0000-0000-0000-000000000003", "amount": 50}, {"seller_id": "a1000000-0000-0000-0000-000000000004", "amount": 60}]') $$),
+  (7, 'a removed goal', $$ select public.set_goals(:A, date_trunc('month', pg_temp.today())::date, '[{"seller_id": "a1000000-0000-0000-0000-000000000003", "amount": null}]') $$),
   (8, 'the days of the week', $$ select public.set_work_week(:A, '{1,2}') $$),
   (9, 'a date', $$ select public.add_calendar_date(:A, '2099-06-01', 'X', 'day_off', false) $$),
   (10, 'a removed date', $$ select public.remove_calendar_date(:A, (select id from public.calendar_dates where name = 'X')) $$),
@@ -514,11 +514,14 @@ from (values
   -- To the channel from before the change.
   (17, 'a new link', $$ select public.create_tv_link(:A, repeat('c', 64)) $$),
   (18, 'the end of the link', $$ select public.end_tv_link(:A) $$),
-  (19, 'many rows', $$ update public.sales set amount = amount + 1 where organization_id = :A $$)
+  (19, 'many rows', $$ update public.sales set amount = amount + 1 where organization_id = :A $$),
+  (20, 'a new name of the company', $$ select public.set_company_details(:A, 'Org A, renamed', '', '', '', '', '') $$)
 ) as v (id, name, call) order by v.id;
+update public.organizations set name = 'Org A' where name = 'Org A, renamed';
 select is(pg_temp.announced_by(v.call), '{}'::text[], 'not announced: ' || v.name)
 from (values
   ('the number of sales', $$ update public.organizations set sale_count = sale_count + 1 $$),
+  ('the other details of the company', $$ select public.set_company_details('aaaaaaaa-0000-0000-0000-000000000000', 'Org A', 'Org A Ltda', '1', '', '', '') $$),
   ('the same time zone', $$ update public.organizations set time_zone = time_zone $$),
   ('the same settings', $$ select public.set_tv_settings('aaaaaaaa-0000-0000-0000-000000000000', true, true, true, 'net') $$),
   ('an unused table', $$ insert into public.webhook_tokens (organization_id, label, token_hash) values ('aaaaaaaa-0000-0000-0000-000000000000', 'Other', repeat('d', 64)) $$)

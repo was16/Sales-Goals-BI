@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { payloadErrors, webhookSaleSchema } from "@/server/webhooks/schema";
 
 const EXTERNAL_ID = "Send a text from 1 to 100 characters, without control characters.";
-const SELLER_CODE = "Send the code of the seller, from the Integrations page.";
+const SELLER_CODE = "Send the code of the seller, from the Integrations tab of Settings.";
 const ITEMS = "Send a list from 1 to 50 items.";
 const PRODUCT_CODE = "Send the code of the product, from the page of products in Settings.";
 const PRICE =

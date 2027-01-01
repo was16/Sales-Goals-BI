@@ -8,9 +8,9 @@ const ids = {
 
 describe("permissionsFormSchema", () => {
   it("turns the marked checkboxes into permissions", () => {
-    expect(permissionsFormSchema.parse({ ...ids, view_goals: "on", record_sales: "on" })).toEqual({
+    expect(permissionsFormSchema.parse({ ...ids, view_ranking: "on", record_sales: "on" })).toEqual({
       ...ids,
-      permissions: ["record_sales", "view_goals"],
+      permissions: ["record_sales", "view_ranking"],
     });
   });
 
@@ -26,14 +26,15 @@ describe("permissionsFormSchema", () => {
     expect(permissionsFormSchema.parse(ids)).toEqual({ ...ids, permissions: [] });
   });
 
-  it("ignores unknown fields", () => {
-    expect(permissionsFormSchema.parse({ ...ids, set_goals: "on" })).toEqual({
+  it("ignores unknown fields, and the permissions that ended", () => {
+    const marks = { set_goals: "on", view_goals: "on", view_members: "on" };
+    expect(permissionsFormSchema.parse({ ...ids, ...marks })).toEqual({
       ...ids,
       permissions: [],
     });
   });
 
-  it.each([{ sellerId: "1" }, { organizationId: "1" }, { view_goals: "yes" }])(
+  it.each([{ sellerId: "1" }, { organizationId: "1" }, { view_ranking: "yes" }])(
     "rejects %j",
     (change) => {
       expect(permissionsFormSchema.safeParse({ ...ids, ...change }).success).toBe(false);

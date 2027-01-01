@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ALL_PERMISSIONS } from "@/lib/permissions";
+import { ALL_PERMISSIONS, ENDED_PERMISSIONS } from "@/lib/permissions";
 import { currencySchema } from "@/server/organizations/schema";
 
 /** The only list of the actions of each subject. */
@@ -9,6 +9,7 @@ export const ACTIONS_BY_SUBJECT = {
   goals: ["goal.created", "goal.updated", "goal.removed"],
   permissions: ["permissions.changed"],
   settings: [
+    "organization.details_changed",
     "organization.currency_changed",
     "organization.time_zone_changed",
     "organization.work_week_changed",
@@ -72,6 +73,24 @@ const tvSettingsSchema = z.object({
   ranking_order: z.enum(["goal", "net", "sales"]),
 });
 
+/** Only the details that changed. Null for one that was or became empty. */
+const companyDetailsSchema = z
+  .object({
+    name: z.string().nullable(),
+    legal_name: z.string().nullable(),
+    tax_id: z.string().nullable(),
+    email: z.string().nullable(),
+    phone: z.string().nullable(),
+    website: z.string().nullable(),
+  })
+  .partial();
+
+const permissionSchema = z.enum([
+  ...ALL_PERMISSIONS,
+  // Entries from before they ended.
+  ...ENDED_PERMISSIONS.map(({ value }) => value),
+]);
+
 export const PAYLOADS = {
   // Only the webhook sends an external_id.
   "sale.recorded": saleSchema.extend({
@@ -88,7 +107,8 @@ export const PAYLOADS = {
   "goal.created": goalSchema.extend({ old_amount: z.null(), new_amount: amountSchema }),
   "goal.updated": goalSchema.extend({ old_amount: amountSchema, new_amount: amountSchema }),
   "goal.removed": goalSchema.extend({ old_amount: amountSchema, new_amount: z.null() }),
-  "permissions.changed": change(z.array(z.enum(ALL_PERMISSIONS))),
+  "permissions.changed": change(z.array(permissionSchema)),
+  "organization.details_changed": change(companyDetailsSchema),
   "organization.currency_changed": change(currencySchema),
   "organization.time_zone_changed": change(z.string()),
   "organization.work_week_changed": change(z.array(z.int().min(1).max(7))),

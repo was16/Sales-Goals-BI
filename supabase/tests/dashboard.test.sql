@@ -284,7 +284,7 @@ select is_empty('select id from public.goals', 'the goals table stays closed');
 select results_eq('select display_name from public.memberships', array['Ana'], 'so do the other members');
 select results_eq('select distinct seller_id from public.sales', array['a1000000-0000-0000-0000-000000000003'::uuid], 'and the sales of others');
 
-select pg_temp.act_as_ana_with('{record_sales,cancel_sales,return_sales,view_goals,view_members}');
+select pg_temp.act_as_ana_with('{record_sales,cancel_sales,return_sales}');
 select throws_ok('select pg_temp.dashboard()', '42501', 'You do not have permission to do this', 'refused without any of the five');
 select pg_temp.act_as('b0000000-0000-0000-0000-000000000001');
 select throws_ok('select pg_temp.dashboard()', '42501', 'You do not have permission to do this', 'refused for a member of another organization');
@@ -426,7 +426,7 @@ insert into public.invitations (organization_id, email, role, token_hash, invite
   ('bbbbbbbb-0000-0000-0000-000000000000', 'guest@d.example', 'seller', encode(sha256('guest-token'), 'hex'), 'b0000000-0000-0000-0000-000000000001');
 select set_eq(
   $$ select permission::text from public.seller_permissions where seller_id = 'a1000000-0000-0000-0000-000000000004' $$,
-  array['record_sales', 'view_goals', 'view_members', 'view_own_progress', 'view_company_progress', 'view_ranking', 'view_charts', 'view_top_products'],
+  array['record_sales', 'view_own_progress', 'view_company_progress', 'view_ranking', 'view_charts', 'view_top_products'],
   'a new seller has every part of the dashboard');
 select pg_temp.act_as('d0000000-0000-0000-0000-000000000001');
 select is(public.accept_invitation('guest-token', 'Guest'), 'bbbbbbbb-0000-0000-0000-000000000000'::uuid, 'a seller accepts an invitation');

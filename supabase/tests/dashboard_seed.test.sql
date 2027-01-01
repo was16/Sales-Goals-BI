@@ -54,8 +54,8 @@ select results_eq(
      where o.name in ('Aurora Home Stores', 'Harbor Sports')
      order by o.name $$,
   $$ values
-    ('Aurora Home Stores', 398::bigint, 340173.48, 22::bigint, 22::bigint, 11674.29, 0::bigint, 144::bigint, 9663500.00),
-    ('Harbor Sports', 246, 208912.00, 11, 16, 8001.83, 0, 96, 5876000.00) $$,
+    ('Aurora Home Stores', 398::bigint, 340173.48, 22::bigint, 22::bigint, 11674.29, 0::bigint, 144::bigint, 9558500.00),
+    ('Harbor Sports', 246, 208912.00, 11, 16, 8001.83, 0, 96, 5766000.00) $$,
   'the data is the one of the seed. If not: Run `npx supabase db reset` first');
 -- With other data, that is the only failure.
 select num_failed() = 0 as is_seed \gset
@@ -134,7 +134,7 @@ update public.sale_returns r set returned_on = r.returned_on - m.days from moved
 -- The expected numbers -------------------------------------------------------
 select pg_temp.act_as_owner('Aurora Home Stores');
 select set_eq($$ select * from pg_temp.numbers('2026-12-01') $$, $$ values
-  ('Company', 156641.25, 7746.10, 148895.15, 177::bigint, 15::bigint, 13::bigint, 175000.00),
+  ('Company', 156641.25, 7746.10, 148895.15, 177::bigint, 15::bigint, 13::bigint, 170000.00),
   ('Dorthy Dibbert', 30240.75, 250.00, 29990.75, 43, 1, 1, 49000),
   ('Hulda Nicolas', 32539.05, 2208.60, 30330.45, 42, 4, 3, 29500),
   ('Alena Boehm', 33139.95, 2885.00, 30254.95, 32, 6, 6, 46500),
@@ -143,7 +143,7 @@ select set_eq($$ select * from pg_temp.numbers('2026-12-01') $$, $$ values
   'Aurora, December 2026');
 select results_eq(
   $$ select sold, returned, sale_count, return_count, goal from pg_temp.numbers('2026-11-01') where name = 'Company' $$,
-  $$ values (161937.00, 3928.19, 199::bigint, 7::bigint, 240000.00) $$, 'Aurora, November 2026');
+  $$ values (161937.00, 3928.19, 199::bigint, 7::bigint, 235000.00) $$, 'Aurora, November 2026');
 select results_eq(
   $$ select pg_temp.net_of(d) from unnest(array['2026-12-05', '2026-12-12', '2026-12-24']::date[]) d $$,
   array[7989.55, 5206.20, 5538.80], 'Aurora, three days');
@@ -171,7 +171,7 @@ select set_eq($$ select * from pg_temp.products('2026-11-01') $$, $$ values
 reset role;
 select pg_temp.act_as_owner('Harbor Sports');
 select set_eq($$ select * from pg_temp.numbers('2026-12-01') $$, $$ values
-  ('Company', 90029.51, 4202.21, 85827.30, 105::bigint, 7::bigint, 4::bigint, 100000.00),
+  ('Company', 90029.51, 4202.21, 85827.30, 105::bigint, 7::bigint, 4::bigint, 95000.00),
   ('Evalyn Schultz', 29860.30, 1945.00, 27915.30, 37, 2, 1, 40500),
   ('Opal Klocko', 30539.47, 1638.40, 28901.07, 39, 1, 1, 32000),
   ('Gerson Hermiston', 29629.74, 618.81, 29010.93, 29, 4, 2, 26000) $$,

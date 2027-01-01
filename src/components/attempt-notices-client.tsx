@@ -2,11 +2,11 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { formatDay } from "@/lib/day";
 import { openLive, type SupabaseAddress } from "@/lib/live";
-import { visibleNotices } from "@/lib/notices";
+import { noticeAfter, visibleNotices } from "@/lib/notices";
 import { answerStatus, type AnswerStatus } from "@/lib/tv-requests";
 import { cn } from "@/lib/utils";
 import type { AttemptNotices, Notice } from "@/server/notices/schema";
@@ -48,6 +48,14 @@ async function sendDismissal({ organizationId, lastAttempt }: Notice) {
   }
 }
 
+/** Where the page starts. Focusable, so that the keyboard goes on from there. */
+function focusMain() {
+  const main = document.querySelector("main");
+  if (!main) return;
+  if (!main.hasAttribute("tabindex")) main.tabIndex = -1;
+  main.focus({ preventScroll: true });
+}
+
 export function AttemptNoticesClient({
   supabase: { url, key },
   isTv,
@@ -57,32 +65,59 @@ export function AttemptNoticesClient({
 }) {
   const [notices, setNotices] = useState<Notice[]>([]);
   const [dismissed, setDismissed] = useState<readonly string[]>([]);
+  const askAgain = useRef<(() => void) | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const shownIds = useRef<string[]>([]);
+  /** The organization of a notice that left the page with the focus. */
+  const leftWithFocus = useRef<string | null>(null);
+  const shown = visibleNotices(notices, dismissed);
 
-  useEffect(
-    () =>
-      openLive<Answer>({
-        supabase: { url, key },
-        request,
-        onAnswer({ status, data }) {
-          if (status === "failed") return null;
-          setNotices(data?.notices ?? []);
-          return data && data.channels.map((channel) => `attempts:${channel}`);
-        },
-        topics: [],
-        asksAtOnce: true,
-      }),
-    [key, url],
-  );
+  useEffect(() => {
+    const live = openLive<Answer>({
+      supabase: { url, key },
+      request,
+      onAnswer({ status, data }) {
+        if (status === "failed") return null;
+        setNotices(data?.notices ?? []);
+        return data && data.channels.map((channel) => `attempts:${channel}`);
+      },
+      topics: [],
+      asksAtOnce: true,
+    });
+    askAgain.current = live.ask;
+    return () => {
+      askAgain.current = null;
+      live.close();
+    };
+  }, [key, url]);
+
+  // After every change. The cleanup of the card that left runs before this.
+  useLayoutEffect(() => {
+    const before = shownIds.current;
+    const left = leftWithFocus.current;
+    shownIds.current = shown.map(({ organizationId }) => organizationId);
+    leftWithFocus.current = null;
+    if (left === null) return;
+    const next = noticeAfter(left, before, shownIds.current);
+    const button = next && list.current?.querySelector<HTMLElement>(`[data-dismiss="${next}"]`);
+    if (button) button.focus();
+    else focusMain();
+  });
 
   async function dismiss(notice: Notice) {
     setDismissed((ids) => [...ids, notice.lastAttempt]);
-    if (await sendDismissal(notice)) return;
+    if (await sendDismissal(notice)) {
+      // An answer from before it was saved also counts the dismissed attempts.
+      askAgain.current?.();
+      return;
+    }
     setDismissed((ids) => ids.filter((id) => id !== notice.lastAttempt));
   }
 
   return (
     // Always present, so that screen readers notice a new card. Each one is read by itself.
     <div
+      ref={list}
       role="status"
       aria-label="Notices"
       aria-atomic="false"
@@ -92,21 +127,49 @@ export function AttemptNoticesClient({
         isTv && "lg:fixed lg:right-0",
       )}
     >
-      {visibleNotices(notices, dismissed).map((notice) => (
-        <NoticeCard key={notice.organizationId} notice={notice} onDismiss={() => dismiss(notice)} />
+      {shown.map((notice) => (
+        <NoticeCard
+          key={notice.organizationId}
+          notice={notice}
+          onDismiss={() => dismiss(notice)}
+          onLeaveWithFocus={(organizationId) => {
+            leftWithFocus.current = organizationId;
+          }}
+        />
       ))}
     </div>
   );
 }
 
-function NoticeCard({ notice, onDismiss }: { notice: Notice; onDismiss: () => Promise<void> }) {
+function NoticeCard({
+  notice,
+  onDismiss,
+  onLeaveWithFocus,
+}: {
+  notice: Notice;
+  onDismiss: () => Promise<void>;
+  /** Called when the card leaves the page with the focus inside. */
+  onLeaveWithFocus: (organizationId: string) => void;
+}) {
   const { organizationId, organizationName, recorded, lastDay, lastTime } = notice;
   const router = useRouter();
-  const auditUrl = `/org/${organizationId}/audit?subject=tv&month=all`;
+  const card = useRef<HTMLDivElement>(null);
+  const auditUrl = `/org/${organizationId}/audit?subject=tv&period=all`;
   const last = `${formatDay(lastDay)} at ${lastTime}`;
+
+  const leave = useRef(onLeaveWithFocus);
+  useLayoutEffect(() => {
+    const element = card.current;
+    const onLeave = leave.current;
+    return () => {
+      // Still in the page here. Right after, the browser forgets where the focus was.
+      if (element?.contains(document.activeElement)) onLeave(organizationId);
+    };
+  }, [organizationId]);
 
   return (
     <div
+      ref={card}
       // globals.css leaves room for it when a field gets the focus.
       data-attempt-notice
       className="grid shrink-0 gap-3 rounded-xl border bg-popover p-4 text-sm text-popover-foreground shadow-lg"
@@ -129,7 +192,11 @@ function NoticeCard({ notice, onDismiss }: { notice: Notice; onDismiss: () => Pr
             onNavigate={(event) => {
               event.preventDefault();
               // First the answer, so that the next page does not show the notice again.
-              void onDismiss().then(() => router.push(auditUrl));
+              const clickedOn = window.location.href;
+              void onDismiss().then(() => {
+                // Not for someone who opened another page while waiting.
+                if (window.location.href === clickedOn) router.push(auditUrl);
+              });
             }}
           >
             See the audit
@@ -139,6 +206,7 @@ function NoticeCard({ notice, onDismiss }: { notice: Notice; onDismiss: () => Pr
           type="button"
           size="sm"
           variant="outline"
+          data-dismiss={organizationId}
           aria-label={`Dismiss the notice of ${organizationName}`}
           onClick={() => void onDismiss()}
         >

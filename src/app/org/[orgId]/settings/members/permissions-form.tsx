@@ -12,6 +12,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { useReportPending, type OnPendingChange } from "@/components/ui/dialog";
+import type { FormState } from "@/lib/form-state";
 import {
   findConflicts,
   PERMISSION_GROUPS,
@@ -27,8 +29,6 @@ const LABELS = new Map<Permission, string>(
 
 /** What a hidden permission would show, inside a sentence. */
 const HIDDEN_DATA: Partial<Record<Permission, string>> = {
-  view_goals: "goals",
-  view_members: "the names of other sellers",
   view_own_progress: "their own numbers",
   view_company_progress: "the company total",
 };
@@ -40,7 +40,7 @@ const listFormat = new Intl.ListFormat("en-GB");
 const listLabels = (permissions: Permission[]) =>
   listFormat.format([...new Set(permissions)].map((permission) => LABELS.get(permission) ?? ""));
 
-/** For each page, a text like "Ranking shows goals and the names of other sellers". */
+/** For each page, a text like "Ranking shows their own numbers". */
 function describeConflicts(conflicts: PermissionConflict[]) {
   return [...new Set(conflicts.map(({ page }) => page))].map((page) => {
     const hidden = conflicts.filter((conflict) => conflict.page === page).map(({ hidden }) => hidden);
@@ -56,12 +56,24 @@ export function PermissionsForm({
   organizationId,
   sellerId,
   granted,
+  onPendingChange,
+  onSaved,
 }: {
   organizationId: string;
   sellerId: string;
   granted: Permission[];
+  onPendingChange?: OnPendingChange;
+  onSaved: () => void;
 }) {
-  const [state, action] = useActionState(savePermissionsAction, {});
+  const [state, action, pending] = useActionState(
+    async (previous: FormState, formData: FormData) => {
+      const result = await savePermissionsAction(previous, formData);
+      if (result.success) onSaved();
+      return result;
+    },
+    {},
+  );
+  useReportPending(pending, onPendingChange);
   const [marked, setMarked] = useState<readonly Permission[]>(granted);
   const [warningOpen, setWarningOpen] = useState(false);
   // Kept after closing, so that the text does not disappear during the animation.
@@ -102,53 +114,55 @@ export function PermissionsForm({
       <input type="hidden" name="organizationId" value={organizationId} />
       <input type="hidden" name="sellerId" value={sellerId} />
       <FormMessage>{state.message}</FormMessage>
-      {PERMISSION_GROUPS.map((group) => {
-        const permissions = group.permissions.map(({ value }) => value);
-        const markedCount = permissions.filter((value) => marked.includes(value)).length;
-        const all = markedCount === permissions.length;
-        return (
-          <fieldset key={group.label} className="grid gap-3">
-            <legend className="mb-3 font-medium">{group.label}</legend>
-            {/* Without a name, so that it is not submitted. */}
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                className="size-4 shrink-0 accent-chart-1"
-                checked={all}
-                ref={(input) => {
-                  if (input) input.indeterminate = markedCount > 0 && !all;
-                }}
-                onChange={(event) => mark(permissions, event.target)}
-              />
-              Everything in {group.label}
-            </label>
-            {group.permissions.map((permission) => {
-              const { value, label } = permission;
-              const note = "note" in permission ? permission.note : null;
-              return (
-                <div key={value} className="ml-6 grid gap-1">
-                  <label className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      className="size-4 shrink-0 accent-chart-1"
-                      name={value}
-                      checked={marked.includes(value)}
-                      onChange={(event) => mark([value], event.target)}
-                      aria-describedby={note ? `${value}-note` : undefined}
-                    />
-                    {label}
-                  </label>
-                  {note && (
-                    <p id={`${value}-note`} className="ml-6 text-muted-foreground">
-                      {note}
-                    </p>
-                  )}
-                </div>
-              );
-            })}
-          </fieldset>
-        );
-      })}
+      <div className="grid items-start gap-6 sm:grid-cols-2">
+        {PERMISSION_GROUPS.map((group) => {
+          const permissions = group.permissions.map(({ value }) => value);
+          const markedCount = permissions.filter((value) => marked.includes(value)).length;
+          const all = markedCount === permissions.length;
+          return (
+            <fieldset key={group.label} className="grid gap-3">
+              <legend className="mb-3 font-medium">{group.label}</legend>
+              {/* Without a name, so that it is not submitted. */}
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  className="size-4 shrink-0 accent-chart-1"
+                  checked={all}
+                  ref={(input) => {
+                    if (input) input.indeterminate = markedCount > 0 && !all;
+                  }}
+                  onChange={(event) => mark(permissions, event.target)}
+                />
+                Everything in {group.label}
+              </label>
+              {group.permissions.map((permission) => {
+                const { value, label } = permission;
+                const note = "note" in permission ? permission.note : null;
+                return (
+                  <div key={value} className="ml-6 grid gap-1">
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        className="size-4 shrink-0 accent-chart-1"
+                        name={value}
+                        checked={marked.includes(value)}
+                        onChange={(event) => mark([value], event.target)}
+                        aria-describedby={note ? `${value}-note` : undefined}
+                      />
+                      {label}
+                    </label>
+                    {note && (
+                      <p id={`${value}-note`} className="ml-6 text-muted-foreground">
+                        {note}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </fieldset>
+          );
+        })}
+      </div>
       {conflicts.length > 0 && (
         <ul className="grid gap-1 rounded-lg border p-3">
           {describeConflicts(conflicts).map(({ page, hidden, text }) => (
@@ -158,7 +172,9 @@ export function PermissionsForm({
           ))}
         </ul>
       )}
-      <SubmitButton className="justify-self-start">Save</SubmitButton>
+      <SubmitButton className="justify-self-start" disabled={pending}>
+        Save
+      </SubmitButton>
       <ConflictDialog
         open={warningOpen}
         onOpenChange={setWarningOpen}
