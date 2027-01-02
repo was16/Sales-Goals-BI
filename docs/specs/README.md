@@ -18,4 +18,4 @@ Index of all stories. Each one has its own folder, `docs/specs/<slug>/`, with th
 | V4: Settings, goals, members, integrations and audit | Done | 2026-12-31 | [Story](v4-settings/story-v4-settings.md) · [Spec](v4-settings/spec-v4-settings.md) |
 | V5: Portuguese, English and the profile page | Done | 2027-01-02 | [Story](v5-language-and-profile/story-v5-language-and-profile.md) · [Spec](v5-language-and-profile/spec-v5-language-and-profile.md) |
 | Notice of every blocked attempt | Done | 2027-01-02 | [Story](blocked-attempts/story-blocked-attempts.md) · [Spec](blocked-attempts/spec-blocked-attempts.md) |
-| Performance | Ready for user review | 2027-01-02 | [Story](performance/story-performance.md) · [Spec](performance/spec-performance.md) |
+| Performance | In progress | 2027-01-02 | [Story](performance/story-performance.md) · [Spec](performance/spec-performance.md) |

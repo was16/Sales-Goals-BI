@@ -1,6 +1,6 @@
 # Story — A faster app
 
-> **Status:** Ready for user review (rev. 4, 2027-01-02). Analysis: GO in round 2, 10/10. [Spec](spec-performance.md) approved in round 2, score 4.9
+> **Status:** In progress (2027-01-02). Rev. 4, accepted by the user. Analysis: GO in round 2, 10/10. [Spec](spec-performance.md) approved in round 2, score 4.9
 > **Branch:** `feat/performance`
 > **Original request:** "fiz o merge, pode iniciar-demanda de performance na branch nova". The need behind it (user, 2026-12-31): "precisamos melhorar esse desempenho do sistema, está muito lento e pesado, fica para uma última etapa". The brief has no story for it yet.
 > **Working rule:** the agent applies migrations to the local Supabase only; remote databases are the user's job; no commit without an explicit request.
