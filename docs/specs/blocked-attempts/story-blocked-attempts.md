@@ -1,6 +1,6 @@
 # Story — Notice of every blocked attempt
 
-> **Status:** Implemented (2027-01-02) and tested by the user. Rev. 5, accepted by the user. Analysis: GO in round 4, 10/10. [Spec](spec-blocked-attempts.md) approved in round 3, score 4.6
+> **Status:** Done (2027-01-02): merged in PR #14. Rev. 5, accepted by the user. Analysis: GO in round 4, 10/10. [Spec](spec-blocked-attempts.md) approved in round 3, score 4.6
 > **Branch (proposed):** `feat/blocked-attempts`
 > **Original request:** "fiz o merge, pode iniciar-demanda dos avisos na branch nova", about the story of `docs/PROJECT_BRIEF.md` §6: "**Notice of every blocked attempt** (after V5) — Owner/manager also gets a notice when someone calls the database directly to do what the app does not let them do, such as a seller who tries to create or change a product. Today only the attempts to see hidden amounts with the TV link give one." The user's rule behind it (2026-12-28): "o bloqueio deve ser sempre em ambos os lugares, n so na tela, na validacao do banco tbm deve ter o bloqueio, se alguem tentar deve bloquear a avisar q teve a tentativa". Names made only of invisible characters were added to this story when V5 was closed.
 > **Working rule:** the agent applies migrations to the local Supabase only; remote databases are the user's job; no commit without an explicit request.
