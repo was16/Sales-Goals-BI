@@ -11,7 +11,7 @@ This is a portfolio project under active development. All companies, people and 
 - Sign-up with email confirmation
 - Organizations with three roles: owner, manager and seller
 - Invitation links that work once, expire after 7 days and only work for the invited email
-- Monthly goals for the company and for each seller, with a record of every change
+- Monthly goals for the company and for each seller, as an amount or as a share of the company goal, with a record of every change. They are saved only when the goals of the sellers reach the one of the company; more is allowed
 - A list of products and services, with a price and a code for each one. The owner and the managers change it, and archive what is no longer sold
 - Sales recorded by hand, with one or more products, whose prices fill in but can change. There are no quantities: a product counts once for each sale that has it. A past sale keeps the names and prices of its day
 - Same-day cancellation, and returns of some or all of the products from the next day on, with a fee when the customer gets less back. A net total per month
@@ -21,15 +21,16 @@ This is a portfolio project under active development. All companies, people and 
 - Working days chosen by the owner and the managers: the days of the week, days off (once or every year) and extra working days
 - A daily goal for each working day: what is left of the month, divided by the working days left, so a bad day makes the next goals higher. The dashboard also forecasts where the month ends at the current rate
 - TV mode for the sales room: a full-screen podium, ranking and company progress that updates by itself and celebrates each goal as it is reached. It opens with a secret link, without an account
-- An audit page for owners and managers: who did what and when, with the values before and after, and filters by subject, month and person
+- An audit page for owners and managers: who did what and when, with the values before and after, and filters by subject, person and any period
 - A notice for owners and managers, on any page, when someone tries to see the amounts that the TV link hides
-- Permissions that decide what each seller can do and see, including each part of the dashboard, with a warning when one page shows what another permission hides
+- Permissions that decide what each seller can do and see, including each part of the dashboard, with a warning when one page shows what another permission hides. Goals, members and the other settings are only for owners and managers
+- Settings in tabs: the company, with its details, region and working calendar; goals; products; members; and integrations
 - Currency (USD, BRL or EUR) and time zone per organization
 - Light and dark themes: each person chooses one in the menu, or follows the system
 - A side menu with only the pages that the person can open, and a list to change between organizations. On narrow screens it opens with a button
 - Tenant isolation enforced by the database and covered by automated tests
 
-**Planned:** settings in tabs, Portuguese and English, and lead distribution.
+**Planned:** Portuguese and English, and lead distribution.
 
 ## Tech stack
 
@@ -59,7 +60,7 @@ The password is `demo-password` for every user. These accounts exist only in the
 | Aurora Home Stores | `owner@aurora.example` | `manager@aurora.example` | `seller1@aurora.example` to `seller5@aurora.example` |
 | Harbor Sports | `owner@harbor.example` | `manager@harbor.example` | `seller1@harbor.example` to `seller3@harbor.example` |
 
-In both organizations, `seller1` can also cancel and return their own sales. The other sellers have the default permissions: record sales, and view goals, members and every part of the dashboard.
+In both organizations, `seller1` can also cancel and return their own sales. The other sellers have the default permissions: record sales, and view every part of the dashboard.
 
 ### Demo products
 
@@ -92,7 +93,7 @@ The demo has 54 days of sales. Loading it moves them by whole days, so that the 
 
 There are two ways to open it:
 
-- **With the secret link.** An owner or a manager creates it in Settings and opens it once on the TV. The link has no account behind it and only shows numbers. What appears is decided in Settings: the ranking, the company progress, the order, and whether amounts of money are shown. There is one link per organization, for any number of TVs. Creating a new one, or turning it off, ends the previous one on every TV.
+- **With the secret link.** An owner or a manager creates it in Settings, under Integrations, and opens it once on the TV. The link has no account behind it and only shows numbers. What appears is decided in the same place: the ranking, the company progress, the order, and whether amounts of money are shown. There is one link per organization, for any number of TVs. Creating a new one, or turning it off, ends the previous one on every TV.
 - **Signed in, from the dashboard.** Each member sees the parts that their permissions allow, and chooses the order and the amounts for themselves.
 
 Amounts start off. While they are off, the database does not send them to the link, only percentages, so they are not in the page or in its data either. If someone with the link asks for them anyway, the request is refused and recorded in `audit_log`. Every owner and manager gets a notice, on any page of the app, which stays until they dismiss it. It leads to the audit page, where they can turn the link off.
@@ -103,13 +104,13 @@ In a hosted Supabase project, Realtime must allow public channels ("Allow public
 
 ## Audit
 
-Owners and managers have an Audit page with everything that `audit_log` records: sales and returns with their products, the list of products, goals, permissions, settings, webhook tokens and the TV link, including the attempts to see hidden amounts. Invitations, new members and signing in are not recorded.
+Owners and managers have an Audit page with everything that `audit_log` records: sales and returns with their products, the list of products, goals, permissions, settings, webhook tokens and the TV link, including the attempts to see hidden amounts. Invitations, new members and signing in are not recorded. They search by subject, person and period: a ready one, such as the last 7 days, or any two days, in the time zone of the organization.
 
 Nobody can change or delete an entry, on the page or through the API. The database gives the name of the author and not the id, and someone who is not a member of the organization stays anonymous.
 
 ## Sales webhook
 
-Another system can record a sale as it happens. The owner of the organization creates a token on the Integrations page, which also has the address, an example call and the code of each seller.
+Another system can record a sale as it happens. The owner of the organization creates a token in Settings, under Integrations, which also has the address, an example call and the code of each seller.
 
 ```http
 POST /api/webhooks/sales
@@ -132,7 +133,7 @@ All the fields are required, and any other field is refused. The amount of the s
 | Field | Value |
 | --- | --- |
 | `external_id` | The id of the sale in the other system: a text from 1 to 100 characters, unique in the organization |
-| `seller_code` | The code of the seller, from the Integrations page |
+| `seller_code` | The code of the seller, from Integrations in Settings |
 | `currency` | The currency of the organization: `USD`, `BRL` or `EUR`. Amounts are never converted |
 | `items` | A list from 1 to 50 items, each one with a different product, with a total of up to 9999999999.99 |
 | `product_code` | The code of a product, from the page of products in Settings. Capital letters do not matter |

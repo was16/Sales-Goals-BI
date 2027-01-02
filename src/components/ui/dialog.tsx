@@ -20,8 +20,12 @@ function DialogTrigger({
 function DialogContent({
   className,
   children,
+  hasClose = true,
   ...props
-}: React.ComponentProps<typeof DialogPrimitive.Content>) {
+}: React.ComponentProps<typeof DialogPrimitive.Content> & {
+  /** Without the button in the corner. */
+  hasClose?: boolean
+}) {
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay
@@ -37,20 +41,81 @@ function DialogContent({
         {...props}
       >
         {children}
-        <DialogPrimitive.Close data-slot="dialog-close" asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            className="absolute top-4 right-3"
-          >
-            <XIcon aria-hidden />
-            <span className="sr-only">Close</span>
-          </Button>
-        </DialogPrimitive.Close>
+        {hasClose && (
+          <DialogPrimitive.Close data-slot="dialog-close" asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="absolute top-4 right-3"
+            >
+              <XIcon aria-hidden />
+              <span className="sr-only">Close</span>
+            </Button>
+          </DialogPrimitive.Close>
+        )}
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
   )
+}
+
+/**
+ * For a dialog with something to lose. A click outside does not close it, and nothing does while
+ * it is saving, because the answer has to find it still there.
+ */
+function FormDialogContent({
+  isBusy,
+  onEscapeKeyDown,
+  ...props
+}: React.ComponentProps<typeof DialogContent> & { isBusy: boolean }) {
+  const content = React.useRef<HTMLDivElement>(null)
+
+  React.useEffect(() => {
+    // The button that saves is off while saving, and would leave the focus outside the dialog. The
+    // browser takes some time to notice it. Without dependencies, for a second form that saves.
+    const focused = document.activeElement
+    if (isBusy && (focused === document.body || focused?.matches(":disabled"))) {
+      content.current?.focus()
+    }
+  })
+
+  return (
+    <DialogContent
+      ref={content}
+      hasClose={!isBusy}
+      onInteractOutside={(event) => event.preventDefault()}
+      onEscapeKeyDown={(event) => {
+        if (isBusy) event.preventDefault()
+        else onEscapeKeyDown?.(event)
+      }}
+      {...props}
+    />
+  )
+}
+
+export type OnPendingChange = (isPending: boolean) => void
+
+/**
+ * Tells the dialog of a form that it is saving, and when it ends. A form that leaves the page while
+ * saving ends too. An idle one says nothing, so that several can be counted.
+ */
+function useReportPending(isPending: boolean, onPendingChange?: OnPendingChange) {
+  // Before the browser paints, so that no key arrives between saving and the dialog knowing it.
+  React.useLayoutEffect(() => {
+    if (!isPending) return
+    onPendingChange?.(true)
+    return () => onPendingChange?.(false)
+  }, [isPending, onPendingChange])
+}
+
+/** For a dialog with several forms: busy while any of them is saving. */
+function useBusyCount() {
+  const [count, setCount] = React.useState(0)
+  const onPendingChange = React.useCallback<OnPendingChange>(
+    (isPending) => setCount((previous) => previous + (isPending ? 1 : -1)),
+    []
+  )
+  return { isBusy: count > 0, onPendingChange }
 }
 
 function DialogTitle({
@@ -82,4 +147,13 @@ function DialogDescription({
   )
 }
 
-export { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger }
+export {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  DialogTrigger,
+  FormDialogContent,
+  useBusyCount,
+  useReportPending,
+}

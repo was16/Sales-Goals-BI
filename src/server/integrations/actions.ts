@@ -16,7 +16,7 @@ export async function createTokenAction(
   if (form.state) return form.state;
 
   const token = await createWebhookToken(form.data);
-  revalidatePath(`/org/${form.data.organizationId}/integrations`);
+  revalidatePath(`/org/${form.data.organizationId}/settings/integrations`);
   return { created: { label: form.data.label, token } };
 }
 
@@ -27,6 +27,6 @@ export async function revokeTokenAction(_: FormState, formData: FormData): Promi
   const { error } = await revokeWebhookToken(form.data);
   if (error) return { message: error, values: form.values };
 
-  revalidatePath(`/org/${form.data.organizationId}/integrations`);
+  revalidatePath(`/org/${form.data.organizationId}/settings/integrations`);
   return {};
 }

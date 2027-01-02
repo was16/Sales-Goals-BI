@@ -7,16 +7,19 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/server/auth/service");
 vi.mock("@/server/supabase/server");
+vi.mock("@/server/tv/service");
 vi.mock("@/server/env", () => ({ env: () => ({ SITE_URL: "https://sales.example" }) }));
 
 import { requireUser } from "@/server/auth/service";
 import {
   createWebhookToken,
+  getIntegrationCards,
   getIntegrations,
   revokeWebhookToken,
 } from "@/server/integrations/service";
 import { createClient } from "@/server/supabase/server";
 import { hashToken } from "@/server/token";
+import { getTvSettings } from "@/server/tv/service";
 
 const organizationId = "3f0f5a0e-6f1b-4c1e-9d38-0a4f7f2f8a11";
 const id = "7b0e4c52-51b5-4f0a-8f3c-2d8f3b6f4a10";
@@ -116,8 +119,8 @@ describe("getIntegrations", () => {
       seller_permissions: permissions.map((permission) => ({ permission })),
     });
     sellers = [
-      seller("Ana", "sel_a", ["view_goals", "record_sales"]),
-      seller("Bia", "sel_b", ["view_goals"]),
+      seller("Ana", "sel_a", ["view_ranking", "record_sales"]),
+      seller("Bia", "sel_b", ["view_ranking"]),
     ];
     expect(await getIntegrations(organizationId)).toEqual({
       currency: "BRL",
@@ -128,6 +131,54 @@ describe("getIntegrations", () => {
         { id: "Ana", name: "Ana", code: "sel_a", canRecord: true },
         { id: "Bia", name: "Bia", code: "sel_b", canRecord: false },
       ],
+    });
+  });
+});
+
+describe("getIntegrationCards", () => {
+  const tv = { showRanking: true, showCompany: true, showAmounts: false, order: "goal" } as const;
+  const token = (revoked_at: string | null) => ({
+    id,
+    label: "Store",
+    created_at: "2026-12-01T10:00:00+00:00",
+    revoked_at,
+  });
+
+  beforeEach(() => {
+    vi.mocked(getTvSettings).mockResolvedValue({ ...tv, linkCreatedOn: null });
+  });
+
+  it("gives a manager only TV mode, without a request about tokens", async () => {
+    role = "manager";
+    const cards = await getIntegrationCards(organizationId);
+    expect(cards).toMatchObject({ webhook: null, tv: { isActive: false, fact: "No link" } });
+    expect(reads.filter((columns) => !columns.startsWith("role,"))).toEqual([]);
+  });
+
+  it("gives a seller the 404 page", async () => {
+    role = "seller";
+    await expect(getIntegrationCards(organizationId)).rejects.toThrow("404");
+    expect(getTvSettings).not.toHaveBeenCalled();
+  });
+
+  it("the webhook is active with a token that was not revoked", async () => {
+    tokens = [token(null), token(null), token("2026-12-05T10:00:00+00:00")];
+    expect((await getIntegrationCards(organizationId)).webhook).toMatchObject({
+      isActive: true,
+      fact: "2 active tokens",
+    });
+    tokens = [token("2026-12-05T10:00:00+00:00")];
+    expect((await getIntegrationCards(organizationId)).webhook).toMatchObject({
+      isActive: false,
+      fact: "No active tokens",
+    });
+  });
+
+  it("TV mode is active with a link", async () => {
+    vi.mocked(getTvSettings).mockResolvedValue({ ...tv, linkCreatedOn: "2026-12-18" });
+    expect((await getIntegrationCards(organizationId)).tv).toMatchObject({
+      isActive: true,
+      fact: "Link created on Dec 18, 2026 (UTC)",
     });
   });
 });

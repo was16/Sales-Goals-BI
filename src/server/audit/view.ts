@@ -2,10 +2,11 @@ import type { z } from "zod";
 import { formatDay } from "@/lib/day";
 import { formatMoney, type Currency } from "@/lib/money";
 import { formatMonth } from "@/lib/month";
-import { PERMISSION_GROUPS, type Permission } from "@/lib/permissions";
+import { shiftDay } from "@/lib/period";
+import { ENDED_PERMISSIONS, PERMISSION_GROUPS } from "@/lib/permissions";
 import { TV_ORDERS } from "@/lib/tv-orders";
 import { WEEKDAYS } from "@/lib/weekdays";
-import { PAYLOADS, type Action, type Payloads } from "./schema";
+import { ACTIONS_BY_SUBJECT, PAYLOADS, type Action, type Payloads, type Subject } from "./schema";
 
 /** What audit_entries returns. The generated types do not say what can be null. */
 export type EntryRow = {
@@ -25,6 +26,10 @@ type Description = { text: string; changes?: Change[] };
 
 export type Entry = {
   id: string;
+  /** Null for an action that the app does not know. */
+  subject: Subject | null;
+  /** An attempt that the app refused. */
+  isBlocked: boolean;
   /** In the time zone of the organization. */
   day: string;
   /** For example, "14:05". */
@@ -37,9 +42,20 @@ export type Entry = {
 const UNKNOWN_PERSON = "Unknown person";
 const NONE = "None";
 
-const permissions: readonly { value: Permission; label: string }[] = PERMISSION_GROUPS.flatMap(
-  (group) => [...group.permissions],
-);
+type AnyPermission = Payloads["permissions.changed"]["old"][number];
+const permissions: readonly { value: AnyPermission; label: string }[] = [
+  ...PERMISSION_GROUPS.flatMap((group) => [...group.permissions]),
+  ...ENDED_PERMISSIONS,
+];
+
+const COMPANY_DETAILS = [
+  ["name", "Company name"],
+  ["legal_name", "Legal name"],
+  ["tax_id", "Tax ID"],
+  ["email", "Contact email"],
+  ["phone", "Phone"],
+  ["website", "Website"],
+] as const;
 
 /** The labels of the chosen options, in the order of the options. */
 function labels<Value>(options: readonly { value: Value; label: string }[], chosen: readonly Value[]) {
@@ -134,6 +150,16 @@ const DESCRIPTIONS: {
       },
     ],
   }),
+  "organization.details_changed": (payload) => ({
+    text: "Changed the company details.",
+    changes: COMPANY_DETAILS.filter(([name]) => name in payload.old || name in payload.new).map(
+      ([name, label]) => ({
+        label,
+        before: payload.old[name] ?? NONE,
+        after: payload.new[name] ?? NONE,
+      }),
+    ),
+  }),
   "organization.currency_changed": (payload) => ({
     text: "Changed the currency.",
     changes: [{ label: "Currency", before: payload.old, after: payload.new }],
@@ -184,6 +210,15 @@ const DESCRIPTIONS: {
 
 const isAction = (action: string): action is Action => Object.hasOwn(PAYLOADS, action);
 
+function subjectOf(action: string): Subject | null {
+  const subjects = Object.keys(ACTIONS_BY_SUBJECT) as Subject[];
+  return (
+    subjects.find((subject) =>
+      ACTIONS_BY_SUBJECT[subject].some((known: string) => known === action),
+    ) ?? null
+  );
+}
+
 /** Null if the payload does not match the action. */
 function describe<Name extends Action>(action: Name, payload: unknown, seller: string) {
   const schemas: { [Key in Action]: z.ZodType<Payloads[Key]> } = PAYLOADS;
@@ -214,10 +249,28 @@ export function toEntry(row: EntryRow): Entry {
     : null;
   return {
     id,
+    subject: subjectOf(action),
+    isBlocked: action === "tv.amounts_refused",
     day,
     time,
     author: toAuthor(row),
     text: description?.text ?? action,
     changes: description?.changes ?? [],
   };
+}
+
+/** The entries under the title of their day, in the order that they came. */
+export function groupByDay(entries: Entry[], today: string) {
+  const days: { day: string; title: string; entries: Entry[] }[] = [];
+  for (const entry of entries) {
+    const last = days.at(-1);
+    if (last?.day === entry.day) last.entries.push(entry);
+    else days.push({ day: entry.day, title: dayTitle(entry.day, today), entries: [entry] });
+  }
+  return days.map(({ title, entries }) => ({ title, entries }));
+}
+
+function dayTitle(day: string, today: string) {
+  if (day === today) return "Today";
+  return day === shiftDay(today, -1) ? "Yesterday" : formatDay(day);
 }

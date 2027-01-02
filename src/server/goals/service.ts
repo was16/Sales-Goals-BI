@@ -1,32 +1,37 @@
 import "server-only";
 import type { z } from "zod";
+import { formatMoney, type Currency } from "@/lib/money";
 import { isMonth } from "@/lib/month";
 import { AMOUNT_MESSAGE } from "@/server/amount";
-import {
-  canManage,
-  listSellers,
-  requireManager,
-  requirePermission,
-} from "@/server/organizations/service";
+import { listSellers, requireManager } from "@/server/organizations/service";
 import { createClient } from "@/server/supabase/server";
-import type { goalFormSchema } from "./schema";
+import type { saveGoalsFormSchema } from "./schema";
 import { summarizeGoals } from "./summary";
 
-type GoalForm = z.infer<typeof goalFormSchema>;
-type SaveGoal = Omit<Extract<GoalForm, { intent: "save" }>, "intent">;
-type RemoveGoal = Omit<Extract<GoalForm, { intent: "remove" }>, "intent">;
+/** `isOutdated` when someone changed what the page shows. */
+type SaveGoalsResult = { error?: string; isOutdated?: boolean };
 
 const firstDay = (month: string) => `${month}-01`;
 
 /** Translates the error codes about goals; rethrows anything else. */
-export function goalError(error: { code: string }) {
+export function goalError(
+  error: { code: string; details?: string | null },
+  currency: Currency,
+): SaveGoalsResult {
   switch (error.code) {
     case "SG003":
-      return "This month is closed, so its goals cannot change.";
+      return { error: "This month is closed, so its goals cannot change." };
     case "SG004":
-      return "This person is not a seller in this organization.";
+      return { error: "This person is not a seller in this organization.", isOutdated: true };
     case "SG005":
-      return AMOUNT_MESSAGE;
+      return { error: AMOUNT_MESSAGE };
+    case "SG042": {
+      const missing = formatMoney(Number(error.details), currency);
+      return {
+        error: `The seller goals are ${missing} below the company goal. Someone may have changed other goals of this month: Cancel shows the current ones.`,
+        isOutdated: true,
+      };
+    }
     default:
       throw error;
   }
@@ -34,7 +39,7 @@ export function goalError(error: { code: string }) {
 
 /** The goals of the requested month, or of the current one if it is missing or invalid. */
 export async function getGoals(organizationId: string, requestedMonth: unknown) {
-  const { role } = await requirePermission(organizationId, "view_goals");
+  await requireManager(organizationId);
   const supabase = await createClient();
 
   // Only the database works out the month, so that the page and the write functions always agree.
@@ -57,39 +62,30 @@ export async function getGoals(organizationId: string, requestedMonth: unknown) 
     ...summarizeGoals(sellers, goals.data),
     month,
     currentMonth,
-    editable: canManage(role) && month >= currentMonth,
+    editable: month >= currentMonth,
   };
 }
 
-export async function setGoal({
+/** Only sends what this person changed, so that the goals that others changed meanwhile stay. */
+export async function saveGoals({
   organizationId,
   month,
-  sellerId,
-  amount,
-}: SaveGoal): Promise<{ error?: string }> {
-  await requireManager(organizationId);
-  const supabase = await createClient();
-  const { error } = await supabase.rpc("set_goal", {
-    organization_id: organizationId,
-    period: firstDay(month),
-    amount,
-    // Left out for the company goal.
-    seller_id: sellerId ?? undefined,
-  });
-  return error ? { error: goalError(error) } : {};
-}
+  goals,
+}: z.infer<typeof saveGoalsFormSchema>): Promise<SaveGoalsResult> {
+  const { currency } = await requireManager(organizationId);
+  const changes = goals
+    .filter(({ before, after }) => before !== after)
+    .map(({ sellerId, after }) => ({
+      seller_id: sellerId,
+      amount: after === null ? null : after / 100,
+    }));
+  if (changes.length === 0) return {};
 
-export async function removeGoal({
-  organizationId,
-  month,
-  sellerId,
-}: RemoveGoal): Promise<{ error?: string }> {
-  await requireManager(organizationId);
   const supabase = await createClient();
-  const { error } = await supabase.rpc("remove_goal", {
+  const { error } = await supabase.rpc("set_goals", {
     organization_id: organizationId,
     period: firstDay(month),
-    seller_id: sellerId ?? undefined,
+    changes,
   });
-  return error ? { error: goalError(error) } : {};
+  return error ? goalError(error, currency) : {};
 }

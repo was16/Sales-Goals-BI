@@ -9,6 +9,7 @@ import type { Database } from "@/types/database";
 import {
   organizationIdSchema,
   TIME_ZONE_MESSAGE,
+  type companyDetailsSchema,
   type createOrganizationSchema,
   type setCurrencySchema,
   type setTimeZoneSchema,
@@ -32,9 +33,14 @@ export const listMyOrganizations = cache(async () => {
     displayName: display_name,
     permissions: canManage(role)
       ? ALL_PERMISSIONS
-      : seller_permissions.map(({ permission }) => permission),
+      : currentPermissions(seller_permissions),
   }));
 });
+
+/** Without the ended ones, which the type of the database still has. */
+export function currentPermissions(rows: { permission: string }[]): Permission[] {
+  return ALL_PERMISSIONS.filter((current) => rows.some(({ permission }) => permission === current));
+}
 
 /**
  * The organization, with the user's role in it. Renders the 404 page for non-members too,
@@ -87,6 +93,9 @@ export function settingsError(error: { code: string }) {
       return "The currency cannot change once there are goals or sales.";
     case "SG007":
       return TIME_ZONE_MESSAGE;
+    // Only if the database refuses what the schema accepted.
+    case "SG043":
+      return "Check the details and try again.";
     default:
       throw error;
   }
@@ -104,6 +113,41 @@ export async function createOrganization(
     time_zone: input.timeZone,
   });
   return error ? { error: settingsError(error) } : { organizationId: data };
+}
+
+/** Null for a detail that is empty. */
+export async function getCompanyDetails(organizationId: string) {
+  await requireManager(organizationId);
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .rpc("get_company_details", { organization_id: organizationId })
+    .single();
+  if (error) throw error;
+  // The generated types do not say what can be null.
+  const { name, legal_name, tax_id, email, phone, website } = data as Record<
+    Exclude<keyof typeof data, "name">,
+    string | null
+  > & { name: string };
+  return { name, legalName: legal_name, taxId: tax_id, email, phone, website };
+}
+
+export async function setCompanyDetails({
+  organizationId,
+  ...details
+}: z.infer<typeof companyDetailsSchema>): Promise<{ error?: string }> {
+  await requireManager(organizationId);
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("set_company_details", {
+    organization_id: organizationId,
+    name: details.name,
+    // The generated types do not accept null. The function turns an empty text into it.
+    legal_name: details.legalName ?? "",
+    tax_id: details.taxId ?? "",
+    email: details.email ?? "",
+    phone: details.phone ?? "",
+    website: details.website ?? "",
+  });
+  return error ? { error: settingsError(error) } : {};
 }
 
 export async function getSettings(organizationId: string) {
@@ -156,7 +200,7 @@ export async function setTimeZone({
 }
 
 export async function listMembers(organizationId: string) {
-  await requirePermission(organizationId, "view_members");
+  await requireManager(organizationId);
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("memberships")

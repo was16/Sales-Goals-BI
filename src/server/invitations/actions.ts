@@ -18,14 +18,14 @@ export async function createInvitationAction(
   if (form.state) return form.state;
 
   const link = await invitations.createInvitation(form.data);
-  revalidatePath(`/org/${form.data.organizationId}/members`);
+  revalidatePath(`/org/${form.data.organizationId}/settings/members`);
   return { invited: { email: form.data.email, link } };
 }
 
 export async function revokeInvitationAction(formData: FormData) {
   const input = revokeInvitationSchema.parse(Object.fromEntries(formData));
   await invitations.revokeInvitation(input);
-  revalidatePath(`/org/${input.organizationId}/members`);
+  revalidatePath(`/org/${input.organizationId}/settings/members`);
 }
 
 export async function acceptInvitationAction(_: FormState, formData: FormData): Promise<FormState> {

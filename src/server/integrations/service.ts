@@ -1,9 +1,12 @@
 import "server-only";
 import type { z } from "zod";
+import { countText } from "@/lib/count";
+import { formatDay } from "@/lib/day";
 import { env } from "@/server/env";
-import { requireOwner } from "@/server/organizations/service";
+import { requireManager, requireOwner } from "@/server/organizations/service";
 import { createClient } from "@/server/supabase/server";
 import { createToken, hashToken } from "@/server/token";
+import { getTvSettings } from "@/server/tv/service";
 import type { createTokenSchema, revokeTokenSchema } from "./schema";
 
 /** The day of an instant in UTC. */
@@ -57,6 +60,33 @@ export async function getIntegrations(organizationId: string) {
       code: seller_codes?.code ?? "",
       canRecord: seller_permissions.some(({ permission }) => permission === "record_sales"),
     })),
+  };
+}
+
+/** What the card of each integration says, with everything that its dialog needs. */
+export async function getIntegrationCards(organizationId: string) {
+  const { role } = await requireManager(organizationId);
+  const [tv, webhook] = await Promise.all([
+    getTvSettings(organizationId),
+    // Only the owner has the webhook, so nobody else causes a request about it.
+    role === "owner" ? getIntegrations(organizationId) : null,
+  ]);
+  const activeTokens = webhook?.tokens.filter(({ revokedOn }) => revokedOn === null).length ?? 0;
+
+  return {
+    webhook: webhook && {
+      ...webhook,
+      isActive: activeTokens > 0,
+      fact: activeTokens > 0 ? countText(activeTokens, "active token") : "No active tokens",
+    },
+    tv: {
+      ...tv,
+      isActive: tv.linkCreatedOn !== null,
+      fact:
+        tv.linkCreatedOn === null
+          ? "No link"
+          : `Link created on ${formatDay(tv.linkCreatedOn)} (UTC)`,
+    },
   };
 }
 

@@ -3,6 +3,16 @@
 import { useActionState, useId, useState } from "react";
 import { FieldError, SelectField, SubmitButton, TextField } from "@/components/form";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogDescription,
+  DialogTitle,
+  DialogTrigger,
+  FormDialogContent,
+  useReportPending,
+  type OnPendingChange,
+} from "@/components/ui/dialog";
 import { formatDay } from "@/lib/day";
 import type { FormState } from "@/lib/form-state";
 import { submitWith } from "@/lib/submit-with";
@@ -75,7 +85,60 @@ export function WorkWeekForm({
   );
 }
 
-export function DateList({
+/** The dates, with the button and the dialog that add one. */
+export function DatesSection({
+  organizationId,
+  dates,
+}: {
+  organizationId: string;
+  dates: CalendarDate[];
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [success, setSuccess] = useState("");
+
+  return (
+    <section className="grid gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h3 className="font-medium">Days off and extra working days</h3>
+        <Dialog
+          open={isOpen}
+          onOpenChange={(open) => {
+            setIsOpen(open);
+            if (open) setSuccess("");
+          }}
+        >
+          <DialogTrigger asChild>
+            <Button type="button" variant="outline" size="sm">
+              Add date
+            </Button>
+          </DialogTrigger>
+          <FormDialogContent isBusy={isSaving}>
+            <DialogTitle>Add a date</DialogTitle>
+            <DialogDescription>
+              A day off, or a day that the team works although it usually would not.
+            </DialogDescription>
+            <AddDateForm
+              organizationId={organizationId}
+              onPendingChange={setIsSaving}
+              onAdded={(message) => {
+                setIsOpen(false);
+                setSuccess(message);
+              }}
+            />
+          </FormDialogContent>
+        </Dialog>
+      </div>
+      {/* Always present, so that screen readers notice when its text changes. */}
+      <p role="status" className="font-medium empty:hidden">
+        {success}
+      </p>
+      <DateList organizationId={organizationId} dates={dates} />
+    </section>
+  );
+}
+
+function DateList({
   organizationId,
   dates,
 }: {
@@ -134,24 +197,27 @@ function RemoveDateForm({
   );
 }
 
-export function AddDateForm({ organizationId }: { organizationId: string }) {
-  // Counts the added dates, so that the fields start again, empty, after each one.
-  const [addedCount, setAddedCount] = useState(0);
+function AddDateForm({
+  organizationId,
+  onPendingChange,
+  onAdded,
+}: {
+  organizationId: string;
+  onPendingChange?: OnPendingChange;
+  /** With the message of the action. */
+  onAdded: (message: string) => void;
+}) {
   const [state, action, pending] = useActionState(async (previous: FormState, formData: FormData) => {
     const result = await addDateAction(previous, formData);
-    if (result.success) setAddedCount((count) => count + 1);
+    if (result.success) onAdded(result.success);
     return result;
   }, {});
+  useReportPending(pending, onPendingChange);
 
   return (
-    <form onSubmit={submitWith(action)} className="grid gap-4 sm:max-w-sm">
+    <form onSubmit={submitWith(action)} className="grid gap-4">
       <input type="hidden" name="organizationId" value={organizationId} />
-      <h3 className="font-medium">Add a date</h3>
-      {/* Always present, so that screen readers notice when its text changes. */}
-      <p role="status" className="font-medium empty:hidden">
-        {state.success}
-      </p>
-      <DateFields key={addedCount} errors={state.errors} />
+      <DateFields errors={state.errors} />
       <SubmitButton className="justify-self-start" disabled={pending}>
         Add date
       </SubmitButton>

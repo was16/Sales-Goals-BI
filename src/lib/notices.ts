@@ -9,3 +9,8 @@ export function visibleNotices<Notice extends { lastAttempt: string }>(
 ) {
   return notices.filter(({ lastAttempt }) => !dismissed.includes(lastAttempt));
 }
+
+/** The first notice after the one that left, among the ones that are still there, or null. */
+export function noticeAfter(left: string, before: readonly string[], now: readonly string[]) {
+  return before.slice(before.indexOf(left) + 1).find((id) => now.includes(id)) ?? null;
+}

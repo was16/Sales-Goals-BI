@@ -78,16 +78,33 @@ describe("server actions stop invalid input before the service", () => {
     expect(organizations.setTimeZone).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ["save", ["organizationId", "month", "sellerId", "amount"]],
-    ["remove", ["organizationId", "month", "sellerId"]],
-    ["other", ["intent"]],
-  ])("goalFormAction with the intent %s", async (intent, fields) => {
-    const input = { intent, organizationId: "1", month: "2026-13", sellerId: "1", amount: "50,000" };
-    const state = await goalActions.goalFormAction({}, form(input));
-    expect(Object.keys(state.errors ?? {})).toEqual(fields);
-    expect(goals.setGoal).not.toHaveBeenCalled();
-    expect(goals.removeGoal).not.toHaveBeenCalled();
+  it("saveGoalsAction", async () => {
+    const input = { organizationId: "1", month: "2026-13", goals: "x" };
+    const state = await goalActions.saveGoalsAction({}, form(input));
+    expect(Object.keys(state.errors ?? {})).toEqual(["organizationId", "month", "goals"]);
+    expect(goals.saveGoals).not.toHaveBeenCalled();
+  });
+
+  it("setCompanyDetailsAction", async () => {
+    const input = {
+      organizationId: "1",
+      name: "A",
+      legalName: "",
+      taxId: "",
+      email: "nope",
+      phone: "--",
+      website: "aurora.example",
+    };
+    const state = await organizationActions.setCompanyDetailsAction({}, form(input));
+    expect(Object.keys(state.errors ?? {})).toEqual([
+      "organizationId",
+      "name",
+      "email",
+      "phone",
+      "website",
+    ]);
+    expect(state.values).toEqual(input);
+    expect(organizations.setCompanyDetails).not.toHaveBeenCalled();
   });
 
   it("createInvitationAction", async () => {
@@ -289,7 +306,7 @@ describe("token actions", () => {
       label: "Store system",
     });
     expect(state).toEqual({ created: { label: "Store system", token: "the-token" } });
-    expect(revalidatePath).toHaveBeenCalledWith(`/org/${organizationId}/integrations`);
+    expect(revalidatePath).toHaveBeenCalledWith(`/org/${organizationId}/settings/integrations`);
   });
 
   it("say when there is no such token", async () => {
@@ -313,7 +330,7 @@ describe("calendar actions", () => {
     const state = await calendarActions[action]({}, form(input));
     expect(state).toEqual(success ? { success } : {});
     expect(service).toHaveBeenCalledOnce();
-    expect(revalidatePath).toHaveBeenCalledWith(`/org/${organizationId}/settings`);
+    expect(revalidatePath).toHaveBeenCalledWith(`/org/${organizationId}/settings/company/calendar`);
   });
 
   it.each(cases)("%s shows an error of the database on its field", async (action, input, service) => {
@@ -325,16 +342,107 @@ describe("calendar actions", () => {
   });
 });
 
+describe("saveGoalsAction", () => {
+  const line = { sellerId: id, before: "100.00", after: "200.00" };
+  const input = (...lines: object[]) => ({
+    organizationId,
+    month: "2026-12",
+    goals: JSON.stringify(lines),
+  });
+  const page = `/org/${organizationId}/settings/goals`;
+
+  it("says that the goals were saved", async () => {
+    vi.mocked(goals.saveGoals).mockResolvedValue({});
+    expect(await goalActions.saveGoalsAction({}, form(input(line)))).toEqual({
+      success: "Goals saved.",
+    });
+    expect(goals.saveGoals).toHaveBeenCalledWith({
+      organizationId,
+      month: "2026-12",
+      goals: [{ sellerId: id, before: 10000, after: 20000 }],
+    });
+    expect(vi.mocked(revalidatePath).mock.calls).toEqual([[page]]);
+  });
+
+  it("keeps the values, and refreshes the page when someone changed it", async () => {
+    vi.mocked(goals.saveGoals).mockResolvedValue({ error: "Below.", isOutdated: true });
+    const values = input(line);
+    expect(await goalActions.saveGoalsAction({}, form(values))).toEqual({
+      message: "Below.",
+      values,
+    });
+    expect(vi.mocked(revalidatePath).mock.calls).toEqual([[page]]);
+  });
+
+  it("does not refresh the page of a month that closed", async () => {
+    vi.mocked(goals.saveGoals).mockResolvedValue({ error: "Closed." });
+    expect(await goalActions.saveGoalsAction({}, form(input(line)))).toMatchObject({
+      message: "Closed.",
+    });
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("says what is wrong with a line as the message of the form", async () => {
+    const values = input(line, { ...line, sellerId: null, after: "1,000" });
+    const state = await goalActions.saveGoalsAction({}, form(values));
+    expect(state).toMatchObject({
+      message: "Enter an amount like 50000.00, without commas.",
+      values,
+    });
+    expect(goals.saveGoals).not.toHaveBeenCalled();
+  });
+});
+
+describe("setCompanyDetailsAction", () => {
+  const input = {
+    organizationId,
+    name: " Aurora Home ",
+    legalName: "",
+    taxId: "",
+    email: "",
+    phone: "",
+    website: "",
+  };
+
+  it("refreshes the whole layout, because the menu has the name", async () => {
+    vi.mocked(organizations.setCompanyDetails).mockResolvedValue({});
+    expect(await organizationActions.setCompanyDetailsAction({}, form(input))).toEqual({
+      success: "Company details saved.",
+    });
+    expect(organizations.setCompanyDetails).toHaveBeenCalledWith({
+      organizationId,
+      name: "Aurora Home",
+      legalName: null,
+      taxId: null,
+      email: null,
+      phone: null,
+      website: null,
+    });
+    expect(revalidatePath).toHaveBeenCalledWith("/org/[orgId]", "layout");
+  });
+
+  it("keeps the values when the database refuses", async () => {
+    vi.mocked(organizations.setCompanyDetails).mockResolvedValue({ error: "Check." });
+    expect(await organizationActions.setCompanyDetailsAction({}, form(input))).toEqual({
+      message: "Check.",
+      values: input,
+    });
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+});
+
 describe("savePermissionsAction", () => {
-  it("saves the marked permissions and goes back to Members", async () => {
+  it("saves the marked permissions and stays on the page", async () => {
     vi.mocked(permissions.setSellerPermissions).mockResolvedValue({});
-    const input = { organizationId, sellerId: id, view_goals: "on" };
-    await permissionActions.savePermissionsAction({}, form(input));
+    const input = { organizationId, sellerId: id, view_ranking: "on" };
+    const state = await permissionActions.savePermissionsAction({}, form(input));
+    expect(state).toEqual({ success: "Permissions saved." });
     expect(permissions.setSellerPermissions).toHaveBeenCalledWith({
       organizationId,
       sellerId: id,
-      permissions: ["view_goals"],
+      permissions: ["view_ranking"],
     });
-    expect(redirect).toHaveBeenCalledWith(`/org/${organizationId}/members`);
+    expect(revalidatePath).toHaveBeenCalledWith(`/org/${organizationId}/settings/members`);
+    expect(redirect).not.toHaveBeenCalled();
   });
 });

@@ -166,8 +166,8 @@ for (const [organizationId, sellerIds] of sellersByOrganization) {
       sellerTotal += amount;
       addGoal(period, sellerId, amount);
     }
-    // Rounded up, so that the demo shows a difference between the two.
-    addGoal(period, null, Math.ceil(sellerTotal / 5000) * 5000);
+    // Rounded down, so that the sellers always reach the company, as the app requires.
+    addGoal(period, null, Math.floor(sellerTotal / 5000) * 5000);
   }
 }
 

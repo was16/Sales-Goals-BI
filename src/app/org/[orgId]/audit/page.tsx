@@ -1,69 +1,82 @@
+import {
+  CircleQuestionMark,
+  Goal,
+  KeyRound,
+  Package,
+  Plug,
+  Receipt,
+  Settings,
+  Tv,
+  type LucideIcon,
+} from "lucide-react";
 import type { Metadata } from "next";
 import Form from "next/form";
 import Link from "next/link";
 import { EndTvLinkForm } from "@/components/end-tv-link-form";
 import { SelectField } from "@/components/form";
-import { MonthNav } from "@/components/month-nav";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatDay } from "@/lib/day";
+import { periodQuery } from "@/lib/period";
+import { cn } from "@/lib/utils";
 import type { Subject } from "@/server/audit/schema";
 import { getAudit } from "@/server/audit/service";
 import type { Entry } from "@/server/audit/view";
 import { getTvSettings } from "@/server/tv/service";
+import { PeriodField } from "./period-field";
 
 export const metadata: Metadata = { title: "Audit" };
 
-const SUBJECTS: { value: Subject; label: string }[] = [
-  { value: "sales", label: "Sales" },
-  { value: "products", label: "Products" },
-  { value: "goals", label: "Goals" },
-  { value: "permissions", label: "Permissions" },
-  { value: "settings", label: "Settings" },
-  { value: "integrations", label: "Integrations" },
-  { value: "tv", label: "TV" },
+const SUBJECTS: { value: Subject; label: string; icon: LucideIcon }[] = [
+  { value: "sales", label: "Sales", icon: Receipt },
+  { value: "products", label: "Products", icon: Package },
+  { value: "goals", label: "Goals", icon: Goal },
+  { value: "permissions", label: "Permissions", icon: KeyRound },
+  { value: "settings", label: "Settings", icon: Settings },
+  { value: "integrations", label: "Integrations", icon: Plug },
+  { value: "tv", label: "TV", icon: Tv },
 ];
 
 export default async function AuditPage({ params, searchParams }: PageProps<"/org/[orgId]/audit">) {
   const { orgId } = await params;
-  const audit = await getAudit(orgId, await searchParams);
-  const { subject, month, person, people, entries, older, isFirstPage } = audit;
+  const requested = await searchParams;
+  const audit = await getAudit(orgId, requested);
+  const { subject, period, person, today, people, days, older, isFirstPage } = audit;
   const pageUrl = `/org/${orgId}/audit`;
 
-  const query = { ...(subject && { subject }), ...(person && { person }) };
+  const query = {
+    ...(subject && { subject }),
+    ...(person && { person }),
+    // As it was asked, so that a relative period stays relative.
+    ...periodQuery(period),
+  };
   const pageLink = (page: { before?: string }) =>
-    `${pageUrl}?${new URLSearchParams({ month, ...query, ...page })}`;
+    `${pageUrl}?${new URLSearchParams({ ...query, ...page })}`;
 
   return (
-    <>
-      <MonthNav
-        month={month === "all" ? null : month}
-        currentMonth={audit.currentMonth}
-        lastMonth={audit.currentMonth}
-        pageUrl={pageUrl}
-        query={query}
-        showAllMonths
-      />
-
-      {subject === "tv" && <TvLinkCard organizationId={orgId} />}
+    <div data-medium className="grid grid-cols-[minmax(0,1fr)] gap-6">
+      <div className="grid gap-1">
+        <h1 className="text-xl font-medium">Audit</h1>
+        <p className="text-sm text-muted-foreground">
+          What people, the webhook and the TV link did. Invitations, new members and signing in are
+          not recorded.
+        </p>
+      </div>
 
       <Card>
-        <CardHeader>
-          <CardTitle>
-            <h2>Audit</h2>
-          </CardTitle>
-          <CardDescription>
-            What people, the webhook and the TV link did. Invitations, new members and signing in are
-            not recorded.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-6">
-          <Form action={pageUrl} className="grid items-end gap-4 sm:grid-cols-[1fr_1fr_auto]">
-            <input type="hidden" name="month" value={month} />
+        <CardContent>
+          <Form
+            action={pageUrl}
+            className="grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto]"
+          >
             <SelectField
               label="Subject"
               name="subject"
-              options={[{ value: "all", label: "All subjects" }, ...SUBJECTS]}
+              options={[
+                { value: "all", label: "All subjects" },
+                // Without the icons, which cannot go to a client component.
+                ...SUBJECTS.map(({ value, label }) => ({ value, label })),
+              ]}
               defaultValue={subject ?? "all"}
             />
             <SelectField
@@ -77,54 +90,88 @@ export default async function AuditPage({ params, searchParams }: PageProps<"/or
               ]}
               defaultValue={person ?? "all"}
             />
+            <PeriodField
+              // Starts again when the address changes.
+              key={JSON.stringify(requested)}
+              period={period}
+              today={today}
+            />
             <Button type="submit" className="justify-self-start">
-              Filter
+              Search
             </Button>
           </Form>
-
-          {entries.length === 0 ? (
-            <p className="text-muted-foreground">Nothing was recorded with these filters.</p>
-          ) : (
-            <ul className="divide-y border-t">
-              {entries.map((entry) => (
-                <EntryItem key={entry.id} entry={entry} />
-              ))}
-            </ul>
-          )}
-
-          {(!isFirstPage || older) && (
-            <nav aria-label="Pages of the audit" className="flex gap-2">
-              {!isFirstPage && (
-                <Button asChild variant="outline" size="sm">
-                  <Link href={pageLink({})}>Newest</Link>
-                </Button>
-              )}
-              {older && (
-                <Button asChild variant="outline" size="sm">
-                  <Link href={pageLink({ before: older })}>Older</Link>
-                </Button>
-              )}
-            </nav>
-          )}
         </CardContent>
       </Card>
-    </>
+
+      {subject === "tv" && <TvLinkCard organizationId={orgId} />}
+
+      {days.length === 0 ? (
+        <p className="text-sm text-muted-foreground">Nothing was recorded with these filters.</p>
+      ) : (
+        days.map(({ title, entries }) => (
+          <section key={title} className="grid gap-2">
+            <h2 className="text-sm font-medium">{title}</h2>
+            <Card>
+              <CardContent>
+                <ul className="divide-y">
+                  {entries.map((entry) => (
+                    <EntryItem key={entry.id} entry={entry} />
+                  ))}
+                </ul>
+              </CardContent>
+            </Card>
+          </section>
+        ))
+      )}
+
+      {(!isFirstPage || older) && (
+        <nav aria-label="Pages of the audit" className="flex gap-2">
+          {!isFirstPage && (
+            <Button asChild variant="outline" size="sm">
+              <Link href={pageLink({})}>Newest</Link>
+            </Button>
+          )}
+          {older && (
+            <Button asChild variant="outline" size="sm">
+              <Link href={pageLink({ before: older })}>Older</Link>
+            </Button>
+          )}
+        </nav>
+      )}
+    </div>
   );
 }
 
-function EntryItem({ entry: { day, time, author, text, changes } }: { entry: Entry }) {
+function EntryItem({
+  entry: { subject, isBlocked, time, author, text, changes },
+}: {
+  entry: Entry;
+}) {
+  const Icon = SUBJECTS.find(({ value }) => value === subject)?.icon ?? CircleQuestionMark;
   return (
-    <li className="grid gap-1 py-3 wrap-anywhere">
-      <p>{text}</p>
-      {changes.map(({ label, before, after }) => (
-        <p key={label}>
-          {label}: {before} <span aria-hidden="true">→</span>
-          <span className="sr-only">to</span> {after}
+    <li className="flex items-start gap-3 py-3 first:pt-0 last:pb-0">
+      <span
+        className={cn(
+          "grid size-8 shrink-0 place-items-center rounded-lg",
+          isBlocked
+            ? "bg-destructive-muted text-destructive"
+            : "bg-tint text-link ring-1 ring-tint-border ring-inset",
+        )}
+      >
+        <Icon aria-hidden className="size-4" />
+      </span>
+      <div className="grid min-w-0 gap-1 wrap-anywhere">
+        <p className={cn(isBlocked && "font-medium text-destructive")}>{text}</p>
+        {changes.map(({ label, before, after }) => (
+          <p key={label}>
+            {label}: {before} <span aria-hidden="true">→</span>
+            <span className="sr-only">to</span> {after}
+          </p>
+        ))}
+        <p className="text-muted-foreground">
+          {author} · {time}
         </p>
-      ))}
-      <p className="text-muted-foreground">
-        {formatDay(day)}, {time} · {author}
-      </p>
+      </div>
     </li>
   );
 }
@@ -146,8 +193,13 @@ async function TvLinkCard({ organizationId }: { organizationId: string }) {
         </p>
         <div className="flex flex-wrap items-center gap-4">
           {linkCreatedOn !== null && <EndTvLinkForm organizationId={organizationId} />}
-          <Link href={`/org/${organizationId}/settings`} className="underline underline-offset-4">
-            {linkCreatedOn === null ? "Create one in Settings" : "Change what it shows in Settings"}
+          <Link
+            href={`/org/${organizationId}/settings/integrations`}
+            className="underline underline-offset-4"
+          >
+            {linkCreatedOn === null
+              ? "Create one in Integrations"
+              : "Change what it shows in Integrations"}
           </Link>
         </div>
       </CardContent>

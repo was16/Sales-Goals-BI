@@ -1,7 +1,6 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import type { FormState } from "@/lib/form-state";
 import { parseForm } from "@/server/form";
 import { permissionsFormSchema } from "./schema";
@@ -14,6 +13,8 @@ export async function savePermissionsAction(_: FormState, formData: FormData): P
   const { error } = await setSellerPermissions(form.data);
   if (error) return { message: error, values: form.values };
 
-  revalidatePath("/org/[orgId]", "layout");
-  redirect(`/org/${form.data.organizationId}/members`);
+  revalidatePath(`/org/${form.data.organizationId}/settings/members`);
+  // The webhook says who cannot record sales.
+  revalidatePath(`/org/${form.data.organizationId}/settings/integrations`);
+  return { success: "Permissions saved." };
 }

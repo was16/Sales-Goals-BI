@@ -1,15 +1,6 @@
 "use client";
 
-import {
-  Goal,
-  LayoutDashboard,
-  Plug,
-  Receipt,
-  ScrollText,
-  Settings,
-  Users,
-  type LucideIcon,
-} from "lucide-react";
+import { LayoutDashboard, Receipt, ScrollText, Settings, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Brand } from "@/components/brand";
@@ -33,9 +24,6 @@ export type MenuProps = {
 const ICONS: Record<MenuLink["section"], LucideIcon> = {
   dashboard: LayoutDashboard,
   sales: Receipt,
-  goals: Goal,
-  members: Users,
-  integrations: Plug,
   audit: ScrollText,
   settings: Settings,
 };
@@ -63,9 +51,9 @@ export function Menu({
         onNavigate={onNavigate}
       />
       <nav aria-label="Organization" className="grid gap-0.5">
-        {links.map(({ section, label, href }) => {
+        {links.map(({ section, label, href, base }) => {
           const Icon = ICONS[section];
-          const isCurrent = isInSection(pathname, href);
+          const isCurrent = isInSection(pathname, base);
           return (
             <Link
               key={section}

@@ -12,22 +12,27 @@ function labels(role: "owner" | "manager" | "seller", permissions: Permission[])
 
 it("gives the owner every link, in order", () => {
   expect(menuLinks({ id: "1", role: "owner", permissions: ALL_PERMISSIONS })).toEqual([
-    { section: "dashboard", label: "Dashboard", href: "/org/1/dashboard" },
-    { section: "sales", label: "Sales", href: "/org/1/sales" },
-    { section: "goals", label: "Goals", href: "/org/1/goals" },
-    { section: "members", label: "Members", href: "/org/1/members" },
-    { section: "integrations", label: "Integrations", href: "/org/1/integrations" },
-    { section: "audit", label: "Audit", href: "/org/1/audit" },
-    { section: "settings", label: "Settings", href: "/org/1/settings" },
+    {
+      section: "dashboard",
+      label: "Dashboard",
+      href: "/org/1/dashboard",
+      base: "/org/1/dashboard",
+    },
+    { section: "sales", label: "Sales", href: "/org/1/sales", base: "/org/1/sales" },
+    { section: "audit", label: "Audit", href: "/org/1/audit", base: "/org/1/audit" },
+    {
+      section: "settings",
+      label: "Settings",
+      href: "/org/1/settings/company",
+      base: "/org/1/settings",
+    },
   ]);
 });
 
-it("gives the manager every link but Integrations", () => {
+it("gives the manager every link", () => {
   expect(labels("manager", ALL_PERMISSIONS)).toEqual([
     "Dashboard",
     "Sales",
-    "Goals",
-    "Members",
     "Audit",
     "Settings",
   ]);
@@ -37,17 +42,13 @@ it("gives a seller without permissions only Sales", () => {
   expect(labels("seller", [])).toEqual(["Sales"]);
 });
 
-it.each<[Permission, string[]]>([
-  ["view_goals", ["Sales", "Goals"]],
-  ["view_members", ["Sales", "Members"]],
-  ...DASHBOARD_PERMISSIONS.map((permission): [Permission, string[]] => [
-    permission,
-    ["Dashboard", "Sales"],
-  ]),
-])("gives a seller with %s the matching link", (permission, links) => {
-  expect(labels("seller", [permission])).toEqual(links);
+it.each(ALL_PERMISSIONS)("gives a seller with only %s the matching links", (permission) => {
+  const parts: readonly Permission[] = DASHBOARD_PERMISSIONS;
+  expect(labels("seller", [permission])).toEqual(
+    parts.includes(permission) ? ["Dashboard", "Sales"] : ["Sales"],
+  );
 });
 
 it("never gives a seller the links of owners and managers", () => {
-  expect(labels("seller", ALL_PERMISSIONS)).toEqual(["Dashboard", "Sales", "Goals", "Members"]);
+  expect(labels("seller", ALL_PERMISSIONS)).toEqual(["Dashboard", "Sales"]);
 });

@@ -1,30 +1,37 @@
 import "server-only";
-import { notFound } from "next/navigation";
-import { z } from "zod";
-import { requireManager } from "@/server/organizations/service";
+import type { z } from "zod";
+import { ALL_PERMISSIONS } from "@/lib/permissions";
+import { currentPermissions, requireManager } from "@/server/organizations/service";
 import { createClient } from "@/server/supabase/server";
 import type { permissionsFormSchema } from "./schema";
 
-/** The seller's name and permissions. Renders the 404 page if there is no such seller. */
-export async function getSellerPermissions(organizationId: string, sellerId: string) {
+/** Everyone, with a summary of what each person can do. */
+export async function getMembers(organizationId: string) {
   await requireManager(organizationId);
-  if (!z.uuid().safeParse(sellerId).success) notFound();
-
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("memberships")
-    .select("display_name, seller_permissions(permission)")
+    .select("id, display_name, role, seller_permissions(permission)")
     .eq("organization_id", organizationId)
-    .eq("id", sellerId)
-    .eq("role", "seller")
-    .maybeSingle();
+    .order("role", { ascending: false })
+    .order("display_name");
   if (error) throw error;
-  if (!data) notFound();
 
-  return {
-    name: data.display_name,
-    permissions: data.seller_permissions.map(({ permission }) => permission),
-  };
+  return data.map(({ id, display_name, role, seller_permissions }) => {
+    const permissions = currentPermissions(seller_permissions);
+    return {
+      id,
+      name: display_name,
+      role,
+      /** Only sellers have them. */
+      permissions,
+      access: {
+        owner: "Everything",
+        manager: "Everything, except invitations and the webhook",
+        seller: `${permissions.length} of ${ALL_PERMISSIONS.length} permissions`,
+      }[role],
+    };
+  });
 }
 
 export async function setSellerPermissions({

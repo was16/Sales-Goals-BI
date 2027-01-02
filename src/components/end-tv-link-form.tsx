@@ -2,10 +2,18 @@
 
 import { useActionState } from "react";
 import { FormMessage, SubmitButton } from "@/components/form";
+import { useReportPending, type OnPendingChange } from "@/components/ui/dialog";
 import { endTvLinkAction } from "@/server/tv/actions";
 
-export function EndTvLinkForm({ organizationId }: { organizationId: string }) {
-  const [ended, end] = useActionState(endTvLinkAction, {});
+export function EndTvLinkForm({
+  organizationId,
+  onPendingChange,
+}: {
+  organizationId: string;
+  onPendingChange?: OnPendingChange;
+}) {
+  const [ended, end, pending] = useActionState(endTvLinkAction, {});
+  useReportPending(pending, onPendingChange);
 
   return (
     <form

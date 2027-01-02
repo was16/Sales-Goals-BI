@@ -40,6 +40,19 @@ create function pg_temp.add_date(day date, name text, kind text default 'day_off
   select public.add_calendar_date('aaaaaaaa-0000-0000-0000-000000000000', day, name, kind::public.calendar_date_kind, repeats);
 $$;
 
+-- The company goal of org A alone, which set_goals refuses while it has a seller. What is tested
+-- here is the history that the triggers of the table write.
+create function pg_temp.write_goal(period date, amount numeric) returns void language plpgsql security definer as $$
+begin
+  update public.goals g set target_amount = amount
+  where g.organization_id = 'aaaaaaaa-0000-0000-0000-000000000000' and g.period = write_goal.period and g.seller_id is null;
+  if not found then
+    insert into public.goals (organization_id, period, target_amount)
+    values ('aaaaaaaa-0000-0000-0000-000000000000', write_goal.period, amount);
+  end if;
+end;
+$$;
+
 insert into auth.users (id, email, email_confirmed_at) values
   ('a0000000-0000-0000-0000-000000000001', 'owner@a.example', now()),
   ('a0000000-0000-0000-0000-000000000002', 'manager@a.example', now()),
@@ -177,11 +190,11 @@ select pg_temp.refused('a member of another organization', 'bbbbbbbb-0000-0000-0
 select pg_temp.refused('an unknown organization', '99999999-0000-0000-0000-000000000000');
 
 -- The history of the goals ---------------------------------------------------
-select lives_ok($$ select public.set_goal('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.month(1), 100) $$, 'a goal of next month');
+select lives_ok($$ select pg_temp.write_goal(pg_temp.month(1), 100) $$, 'a goal of next month');
 select results_eq('select * from pg_temp.goal_versions(pg_temp.month(1))', $$ values (pg_temp.month(1), 100.00) $$, 'counts from the first day of its month');
-select lives_ok($$ select public.set_goal('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.month(), 1000) $$, 'a goal of this month');
+select lives_ok($$ select pg_temp.write_goal(pg_temp.month(), 1000) $$, 'a goal of this month');
 select results_eq('select * from pg_temp.goal_versions(pg_temp.month())', $$ values (pg_temp.today(), 1000.00) $$, 'counts from today');
-select public.set_goal('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.month(), 1100);
+select pg_temp.write_goal(pg_temp.month(), 1100);
 select results_eq('select * from pg_temp.goal_versions(pg_temp.month())', $$ values (pg_temp.today(), 1100.00) $$, 'the last change of a day wins');
 
 reset role;
@@ -190,15 +203,15 @@ select results_eq('select * from pg_temp.goal_versions(pg_temp.month(-1))', $$ v
 update public.goal_versions set effective_from = pg_temp.today() - 1
 where organization_id = 'aaaaaaaa-0000-0000-0000-000000000000' and period = pg_temp.month();
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000001');
-select public.set_goal('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.month(), 1200);
+select pg_temp.write_goal(pg_temp.month(), 1200);
 select results_eq('select * from pg_temp.goal_versions(pg_temp.month())',
   $$ values (pg_temp.today() - 1, 1100.00), (pg_temp.today(), 1200.00) $$, 'a change on another day keeps the old version');
-select public.remove_goal('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.month());
+select public.set_goals('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.month(), '[{"seller_id": null, "amount": null}]');
 select results_eq('select * from pg_temp.goal_versions(pg_temp.month())',
   $$ values (pg_temp.today() - 1, 1100.00), (pg_temp.today(), null) $$, 'and so does removing the goal');
 
 -- The goal of a seller has its own versions.
-select public.set_goal('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.month(), 50, 'a1000000-0000-0000-0000-000000000003');
+select public.set_goals('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.month(), '[{"seller_id": "a1000000-0000-0000-0000-000000000003", "amount": 50}]');
 reset role;
 select results_eq(
   $$ select effective_from, target_amount from public.goal_versions where seller_id = 'a1000000-0000-0000-0000-000000000003' $$,
@@ -226,20 +239,20 @@ create function pg_temp.versions_of_c() returns table (kind text, effective_from
   order by 1, 2;
 $$;
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000001');
-select public.set_goal('cccccccc-0000-0000-0000-000000000000', (select period from zones), 100);
+select public.set_goals('cccccccc-0000-0000-0000-000000000000', (select period from zones), '[{"seller_id": null, "amount": 100}]');
 select public.set_work_week('cccccccc-0000-0000-0000-000000000000', '{1}');
 select results_eq('select * from pg_temp.versions_of_c()',
   $$ select 'goal', first_today, '100.00' from zones union all select 'week', '2000-01-01', '{1,2,3,4,5}' union all select 'week', first_today, '{1}' from zones $$,
   'the changes count from today');
 select public.set_time_zone('cccccccc-0000-0000-0000-000000000000', 'Pacific/Pago_Pago');
-select public.set_goal('cccccccc-0000-0000-0000-000000000000', (select period from zones), 200);
+select public.set_goals('cccccccc-0000-0000-0000-000000000000', (select period from zones), '[{"seller_id": null, "amount": 200}]');
 select public.set_work_week('cccccccc-0000-0000-0000-000000000000', '{2}');
 select results_eq('select * from pg_temp.versions_of_c()',
   $$ select 'goal', greatest(second_today, period), '200.00' from zones union all select 'week', '2000-01-01', '{1,2,3,4,5}' union all select 'week', second_today, '{2}' from zones $$,
   'when today goes back, the last change still wins');
 
 -- Changing the currency ------------------------------------------------------
-select public.remove_goal('cccccccc-0000-0000-0000-000000000000', (select period from zones));
+select public.set_goals('cccccccc-0000-0000-0000-000000000000', (select period from zones), '[{"seller_id": null, "amount": null}]');
 select is((select count(*) from pg_temp.versions_of_c() where kind = 'goal'), 1::bigint, 'a removed goal leaves a version');
 select lives_ok($$ select public.set_currency('cccccccc-0000-0000-0000-000000000000', 'EUR') $$, 'without goals, the currency changes');
 select is((select count(*) from pg_temp.versions_of_c() where kind = 'goal'), 0::bigint, 'and the versions in the old one are deleted');
