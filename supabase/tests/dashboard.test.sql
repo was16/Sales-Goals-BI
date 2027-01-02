@@ -8,6 +8,44 @@ create function pg_temp.act_as(user_id uuid) returns void language sql as $$
          set_config('role', 'authenticated', true);
 $$;
 
+-- Every call of the app has its own transaction, and here all of them share one. So each statement
+-- starts clean: without the answer of the one before, and with its attempts two minutes older.
+create function pg_temp.start_clean() returns void language sql security definer as $$
+  select set_config(s, '', true) from unnest(array['response.status', 'response.headers', 'app.direct_write', 'app.direct_call']) s;
+  select set_config('app.noted_' || replace(o.id::text, '-', ''), '', true) from public.organizations o;
+  update public.audit_log set created_at = created_at - interval '2 minutes' where action = 'access.refused';
+$$;
+-- Changes when any table does. The attempts do not count.
+create function pg_temp.data() returns text language plpgsql security definer as $$
+declare
+  hash text;
+  hashes text := '';
+  t text;
+begin
+  for t in select c.relname from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' order by 1 loop
+    execute format('select sum(hashtextextended(r::text, 0))::text from public.%I r', t)
+      || case t when 'audit_log' then ' where r.action <> ''access.refused''' else '' end into hash;
+    hashes := hashes || coalesce(hash, '-');
+  end loop;
+  return hashes;
+end;
+$$;
+-- Whether the statement raised nothing, answered with a refusal, and changed nothing.
+create function pg_temp.refused(statement text, code text default '42501') returns boolean language plpgsql as $$
+declare
+  before text := pg_temp.data();
+begin
+  perform pg_temp.start_clean();
+  execute statement;
+  return current_setting('response.status') = case code when '42501' then '403' else '400' end
+    and current_setting('response.headers') = format('[{"x-refusal":"%s"}]', code)
+    and pg_temp.data() = before;
+exception when others then
+  raise warning '% raised %: %', statement, sqlstate, sqlerrm;
+  return false;
+end;
+$$;
+
 -- A day of the month that was `months_ago` months before the current one, so that the tests pass on
 -- any date. Org A uses UTC.
 create function pg_temp.day(months_ago int, day_number int default 1) returns date language sql as $$
@@ -285,10 +323,10 @@ select results_eq('select display_name from public.memberships', array['Ana'], '
 select results_eq('select distinct seller_id from public.sales', array['a1000000-0000-0000-0000-000000000003'::uuid], 'and the sales of others');
 
 select pg_temp.act_as_ana_with('{record_sales,cancel_sales,return_sales}');
-select throws_ok('select pg_temp.dashboard()', '42501', 'You do not have permission to do this', 'refused without any of the five');
+select ok(pg_temp.refused('select pg_temp.dashboard()'), 'refused without any of the five');
 select pg_temp.act_as('b0000000-0000-0000-0000-000000000001');
-select throws_ok('select pg_temp.dashboard()', '42501', 'You do not have permission to do this', 'refused for a member of another organization');
-select throws_ok($$ select public.dashboard('99999999-0000-0000-0000-000000000000') $$, '42501', 'You do not have permission to do this', 'refused for an unknown organization');
+select ok(pg_temp.refused('select pg_temp.dashboard()'), 'refused for a member of another organization');
+select ok(pg_temp.refused($$ select public.dashboard('99999999-0000-0000-0000-000000000000') $$), 'refused for an unknown organization');
 
 -- An organization without sellers. Its only date is from another month.
 select is(public.dashboard('bbbbbbbb-0000-0000-0000-000000000000') - 'today' - 'month', '{

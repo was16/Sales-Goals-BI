@@ -8,6 +8,44 @@ create function pg_temp.act_as(user_id uuid) returns void language sql as $$
          set_config('role', 'authenticated', true);
 $$;
 
+-- Every call of the app has its own transaction, and here all of them share one. So each statement
+-- starts clean: without the answer of the one before, and with its attempts two minutes older.
+create function pg_temp.start_clean() returns void language sql security definer as $$
+  select set_config(s, '', true) from unnest(array['response.status', 'response.headers', 'app.direct_write', 'app.direct_call']) s;
+  select set_config('app.noted_' || replace(o.id::text, '-', ''), '', true) from public.organizations o;
+  update public.audit_log set created_at = created_at - interval '2 minutes' where action = 'access.refused';
+$$;
+-- Changes when any table does. The attempts do not count.
+create function pg_temp.data() returns text language plpgsql security definer as $$
+declare
+  hash text;
+  hashes text := '';
+  t text;
+begin
+  for t in select c.relname from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' order by 1 loop
+    execute format('select sum(hashtextextended(r::text, 0))::text from public.%I r', t)
+      || case t when 'audit_log' then ' where r.action <> ''access.refused''' else '' end into hash;
+    hashes := hashes || coalesce(hash, '-');
+  end loop;
+  return hashes;
+end;
+$$;
+-- Whether the statement raised nothing, answered with a refusal, and changed nothing.
+create function pg_temp.refused(statement text, code text default '42501') returns boolean language plpgsql as $$
+declare
+  before text := pg_temp.data();
+begin
+  perform pg_temp.start_clean();
+  execute statement;
+  return current_setting('response.status') = case code when '42501' then '403' else '400' end
+    and current_setting('response.headers') = format('[{"x-refusal":"%s"}]', code)
+    and pg_temp.data() = before;
+exception when others then
+  raise warning '% raised %: %', statement, sqlstate, sqlerrm;
+  return false;
+end;
+$$;
+
 create function pg_temp.open_month() returns date language sql security definer as $$
   select (private.month_at('UTC', now()) + interval '2 months')::date;
 $$;
@@ -94,86 +132,86 @@ select results_eq('select name from public.calendar_dates', array['Date A'], 'A 
 select results_eq('select organization_id from public.tv_settings', array['aaaaaaaa-0000-0000-0000-000000000000'::uuid], 'A sees only its TV settings');
 select throws_ok('select id from public.goal_versions', '42501', null, 'nobody reads the versions of the goals');
 select throws_ok('select member_id from public.attempt_dismissals', '42501', null, 'nobody reads the dismissals');
-select results_eq('select organization_name, recorded from public.tv_attempts()', $$ values ('Org A', 0::bigint) $$, 'tv_attempts: A gets nothing about B');
+select results_eq('select organization_name, recorded from public.attempts()', $$ values ('Org A', 0::bigint) $$, 'attempts: A gets nothing about B');
 select results_eq($$ select action from public.audit_entries('aaaaaaaa-0000-0000-0000-000000000000', 10) $$, array['test.a'], 'audit_entries: A gets only its entries');
 
-select throws_ok($$ insert into public.organizations (name) values ('Direct') $$, '42501', null, 'organizations: no direct insert');
-select throws_ok($$ update public.organizations set name = 'Hacked' where id = 'bbbbbbbb-0000-0000-0000-000000000000' $$, '42501', null, 'organizations: cannot update B');
-select throws_ok($$ delete from public.organizations where id = 'bbbbbbbb-0000-0000-0000-000000000000' $$, '42501', null, 'organizations: cannot delete B');
-select throws_ok($$ insert into public.memberships (organization_id, user_id, role, display_name) values ('bbbbbbbb-0000-0000-0000-000000000000', 'a0000000-0000-0000-0000-000000000001', 'owner', 'Intruder') $$, '42501', null, 'memberships: cannot join B directly');
-select throws_ok($$ update public.memberships set role = 'seller' where organization_id = 'bbbbbbbb-0000-0000-0000-000000000000' $$, '42501', null, 'memberships: cannot update B');
-select throws_ok($$ delete from public.memberships where organization_id = 'bbbbbbbb-0000-0000-0000-000000000000' $$, '42501', null, 'memberships: cannot delete B');
-select throws_ok($$ insert into public.invitations (organization_id, email, role, token_hash) values ('bbbbbbbb-0000-0000-0000-000000000000', 'spy@a.example', 'manager', repeat('c', 64)) $$, '42501', null, 'invitations: cannot invite into B');
-select throws_ok($$ update public.invitations set role = 'manager' where organization_id = 'bbbbbbbb-0000-0000-0000-000000000000' $$, '42501', null, 'invitations: cannot update B');
-select lives_ok($$ delete from public.invitations where id = 'eeeeeeee-0000-0000-0000-00000000000b' $$, 'invitations: deleting from B matches no rows');
+select ok(pg_temp.refused($$ insert into public.organizations (name) values ('Direct') $$), 'organizations: no direct insert');
+select ok(pg_temp.refused($$ update public.organizations set name = 'Hacked' where id = 'bbbbbbbb-0000-0000-0000-000000000000' $$), 'organizations: cannot update B');
+select ok(pg_temp.refused($$ delete from public.organizations where id = 'bbbbbbbb-0000-0000-0000-000000000000' $$), 'organizations: cannot delete B');
+select ok(pg_temp.refused($$ insert into public.memberships (organization_id, user_id, role, display_name) values ('bbbbbbbb-0000-0000-0000-000000000000', 'a0000000-0000-0000-0000-000000000001', 'owner', 'Intruder') $$), 'memberships: cannot join B directly');
+select ok(pg_temp.refused($$ update public.memberships set role = 'seller' where organization_id = 'bbbbbbbb-0000-0000-0000-000000000000' $$), 'memberships: cannot update B');
+select ok(pg_temp.refused($$ delete from public.memberships where organization_id = 'bbbbbbbb-0000-0000-0000-000000000000' $$), 'memberships: cannot delete B');
+select ok(pg_temp.refused($$ insert into public.invitations (organization_id, email, role, token_hash) values ('bbbbbbbb-0000-0000-0000-000000000000', 'spy@a.example', 'manager', repeat('c', 64)) $$), 'invitations: cannot invite into B');
+select ok(pg_temp.refused($$ update public.invitations set role = 'manager' where organization_id = 'bbbbbbbb-0000-0000-0000-000000000000' $$), 'invitations: cannot update B');
+select ok(pg_temp.refused($$ delete from public.invitations where id = 'eeeeeeee-0000-0000-0000-00000000000b' $$), 'invitations: cannot delete from B');
 reset role;
 select is((select count(*) from public.invitations where id = 'eeeeeeee-0000-0000-0000-00000000000b'), 1::bigint, 'invitations: B row is still there');
 
 -- The same error whether the organization exists or not.
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000001');
-select throws_ok($$ select public.set_goals('bbbbbbbb-0000-0000-0000-000000000000', pg_temp.open_month(), '[]') $$, '42501', 'Only owners and managers of this organization can do this', 'set_goals: refused for B');
-select throws_ok($$ select * from public.get_company_details('bbbbbbbb-0000-0000-0000-000000000000') $$, '42501', 'Only owners and managers of this organization can do this', 'get_company_details: refused for B');
-select throws_ok($$ select public.set_company_details('bbbbbbbb-0000-0000-0000-000000000000', 'Hacked', '', '', '', '', '') $$, '42501', 'Only owners and managers of this organization can do this', 'set_company_details: refused for B');
-select throws_ok($$ select public.set_currency('bbbbbbbb-0000-0000-0000-000000000000', 'EUR') $$, '42501', 'Only owners and managers of this organization can do this', 'set_currency: refused for B');
-select throws_ok($$ select public.set_time_zone('bbbbbbbb-0000-0000-0000-000000000000', 'UTC') $$, '42501', 'Only owners and managers of this organization can do this', 'set_time_zone: refused for B');
-select throws_ok($$ select public.get_time_zone('bbbbbbbb-0000-0000-0000-000000000000') $$, '42501', 'Only owners and managers of this organization can do this', 'get_time_zone: refused for B');
-select throws_ok($$ select public.set_goals('99999999-0000-0000-0000-000000000000', pg_temp.open_month(), '[]') $$, '42501', 'Only owners and managers of this organization can do this', 'set_goals: refused for an unknown id');
-select throws_ok($$ select * from public.get_company_details('99999999-0000-0000-0000-000000000000') $$, '42501', 'Only owners and managers of this organization can do this', 'get_company_details: refused for an unknown id');
-select throws_ok($$ select public.set_company_details('99999999-0000-0000-0000-000000000000', 'Hacked', '', '', '', '', '') $$, '42501', 'Only owners and managers of this organization can do this', 'set_company_details: refused for an unknown id');
-select throws_ok($$ select public.set_currency('99999999-0000-0000-0000-000000000000', 'EUR') $$, '42501', 'Only owners and managers of this organization can do this', 'set_currency: refused for an unknown id');
-select throws_ok($$ select public.set_time_zone('99999999-0000-0000-0000-000000000000', 'UTC') $$, '42501', 'Only owners and managers of this organization can do this', 'set_time_zone: refused for an unknown id');
-select throws_ok($$ select public.get_time_zone('99999999-0000-0000-0000-000000000000') $$, '42501', 'Only owners and managers of this organization can do this', 'get_time_zone: refused for an unknown id');
-select throws_ok($$ select public.set_work_week('bbbbbbbb-0000-0000-0000-000000000000', '{1}') $$, '42501', 'Only owners and managers of this organization can do this', 'set_work_week: refused for B');
-select throws_ok($$ select public.add_calendar_date('bbbbbbbb-0000-0000-0000-000000000000', '2099-06-01', 'X', 'day_off', false) $$, '42501', 'Only owners and managers of this organization can do this', 'add_calendar_date: refused for B');
-select throws_ok($$ select public.remove_calendar_date('bbbbbbbb-0000-0000-0000-000000000000', 'b5000000-0000-0000-0000-000000000001') $$, '42501', 'Only owners and managers of this organization can do this', 'remove_calendar_date: refused for B');
-select throws_ok($$ select public.set_work_week('99999999-0000-0000-0000-000000000000', '{1}') $$, '42501', 'Only owners and managers of this organization can do this', 'set_work_week: refused for an unknown id');
-select throws_ok($$ select public.add_calendar_date('99999999-0000-0000-0000-000000000000', '2099-06-01', 'X', 'day_off', false) $$, '42501', 'Only owners and managers of this organization can do this', 'add_calendar_date: refused for an unknown id');
-select throws_ok($$ select public.remove_calendar_date('99999999-0000-0000-0000-000000000000', 'b5000000-0000-0000-0000-000000000001') $$, '42501', 'Only owners and managers of this organization can do this', 'remove_calendar_date: refused for an unknown id');
+select ok(pg_temp.refused($$ select public.set_goals('bbbbbbbb-0000-0000-0000-000000000000', pg_temp.open_month(), '[]') $$), 'set_goals: refused for B');
+select ok(pg_temp.refused($$ select * from public.get_company_details('bbbbbbbb-0000-0000-0000-000000000000') $$), 'get_company_details: refused for B');
+select ok(pg_temp.refused($$ select public.set_company_details('bbbbbbbb-0000-0000-0000-000000000000', 'Hacked', '', '', '', '', '') $$), 'set_company_details: refused for B');
+select ok(pg_temp.refused($$ select public.set_currency('bbbbbbbb-0000-0000-0000-000000000000', 'EUR') $$), 'set_currency: refused for B');
+select ok(pg_temp.refused($$ select public.set_time_zone('bbbbbbbb-0000-0000-0000-000000000000', 'UTC') $$), 'set_time_zone: refused for B');
+select ok(pg_temp.refused($$ select public.get_time_zone('bbbbbbbb-0000-0000-0000-000000000000') $$), 'get_time_zone: refused for B');
+select ok(pg_temp.refused($$ select public.set_goals('99999999-0000-0000-0000-000000000000', pg_temp.open_month(), '[]') $$), 'set_goals: refused for an unknown id');
+select ok(pg_temp.refused($$ select * from public.get_company_details('99999999-0000-0000-0000-000000000000') $$), 'get_company_details: refused for an unknown id');
+select ok(pg_temp.refused($$ select public.set_company_details('99999999-0000-0000-0000-000000000000', 'Hacked', '', '', '', '', '') $$), 'set_company_details: refused for an unknown id');
+select ok(pg_temp.refused($$ select public.set_currency('99999999-0000-0000-0000-000000000000', 'EUR') $$), 'set_currency: refused for an unknown id');
+select ok(pg_temp.refused($$ select public.set_time_zone('99999999-0000-0000-0000-000000000000', 'UTC') $$), 'set_time_zone: refused for an unknown id');
+select ok(pg_temp.refused($$ select public.get_time_zone('99999999-0000-0000-0000-000000000000') $$), 'get_time_zone: refused for an unknown id');
+select ok(pg_temp.refused($$ select public.set_work_week('bbbbbbbb-0000-0000-0000-000000000000', '{1}') $$), 'set_work_week: refused for B');
+select ok(pg_temp.refused($$ select public.add_calendar_date('bbbbbbbb-0000-0000-0000-000000000000', '2099-06-01', 'X', 'day_off', false) $$), 'add_calendar_date: refused for B');
+select ok(pg_temp.refused($$ select public.remove_calendar_date('bbbbbbbb-0000-0000-0000-000000000000', 'b5000000-0000-0000-0000-000000000001') $$), 'remove_calendar_date: refused for B');
+select ok(pg_temp.refused($$ select public.set_work_week('99999999-0000-0000-0000-000000000000', '{1}') $$), 'set_work_week: refused for an unknown id');
+select ok(pg_temp.refused($$ select public.add_calendar_date('99999999-0000-0000-0000-000000000000', '2099-06-01', 'X', 'day_off', false) $$), 'add_calendar_date: refused for an unknown id');
+select ok(pg_temp.refused($$ select public.remove_calendar_date('99999999-0000-0000-0000-000000000000', 'b5000000-0000-0000-0000-000000000001') $$), 'remove_calendar_date: refused for an unknown id');
 select lives_ok($$ select public.remove_calendar_date('aaaaaaaa-0000-0000-0000-000000000000', 'b5000000-0000-0000-0000-000000000001') $$, 'remove_calendar_date: a date of B is not found in A');
 select is(public.current_month('bbbbbbbb-0000-0000-0000-000000000000'), null, 'current_month: null for B');
-select throws_ok($$ select public.record_sale('bbbbbbbb-0000-0000-0000-000000000000', '[{"product_id": "a6000000-0000-0000-0000-000000000001", "price": 1}]', 'b1000000-0000-0000-0000-000000000002') $$, '42501', 'You do not have permission to do this', 'record_sale: refused for B');
-select throws_ok($$ select public.cancel_sale('bbbbbbbb-0000-0000-0000-000000000000', 'b2000000-0000-0000-0000-000000000001') $$, '42501', 'You do not have permission to do this', 'cancel_sale: refused for B');
-select throws_ok($$ select public.return_sale('bbbbbbbb-0000-0000-0000-000000000000', 'b2000000-0000-0000-0000-000000000001', 1) $$, '42501', 'You do not have permission to do this', 'return_sale: refused for B');
-select throws_ok($$ select public.cancel_return('bbbbbbbb-0000-0000-0000-000000000000', 'b3000000-0000-0000-0000-000000000001') $$, '42501', 'You do not have permission to do this', 'cancel_return: refused for B');
-select throws_ok($$ select public.set_seller_permissions('bbbbbbbb-0000-0000-0000-000000000000', 'b1000000-0000-0000-0000-000000000002', '{}') $$, '42501', 'Only owners and managers of this organization can do this', 'set_seller_permissions: refused for B');
-select throws_ok($$ select public.record_sale('99999999-0000-0000-0000-000000000000', '[{"product_id": "a6000000-0000-0000-0000-000000000001", "price": 1}]', 'b1000000-0000-0000-0000-000000000002') $$, '42501', 'You do not have permission to do this', 'record_sale: refused for an unknown id');
-select throws_ok($$ select public.cancel_sale('99999999-0000-0000-0000-000000000000', 'b2000000-0000-0000-0000-000000000001') $$, '42501', 'You do not have permission to do this', 'cancel_sale: refused for an unknown id');
-select throws_ok($$ select public.return_sale('99999999-0000-0000-0000-000000000000', 'b2000000-0000-0000-0000-000000000001', 1) $$, '42501', 'You do not have permission to do this', 'return_sale: refused for an unknown id');
-select throws_ok($$ select public.cancel_return('99999999-0000-0000-0000-000000000000', 'b3000000-0000-0000-0000-000000000001') $$, '42501', 'You do not have permission to do this', 'cancel_return: refused for an unknown id');
-select throws_ok($$ select public.set_seller_permissions('99999999-0000-0000-0000-000000000000', 'b1000000-0000-0000-0000-000000000002', '{}') $$, '42501', 'Only owners and managers of this organization can do this', 'set_seller_permissions: refused for an unknown id');
-select throws_ok($$ select public.create_webhook_token('bbbbbbbb-0000-0000-0000-000000000000', 'Mine', repeat('c', 64)) $$, '42501', 'Only owners of this organization can do this', 'create_webhook_token: refused for B');
-select throws_ok($$ select public.revoke_webhook_token('bbbbbbbb-0000-0000-0000-000000000000', 'b4000000-0000-0000-0000-000000000001') $$, '42501', 'Only owners of this organization can do this', 'revoke_webhook_token: refused for B');
-select throws_ok($$ select public.create_webhook_token('99999999-0000-0000-0000-000000000000', 'Mine', repeat('c', 64)) $$, '42501', 'Only owners of this organization can do this', 'create_webhook_token: refused for an unknown id');
-select throws_ok($$ select public.revoke_webhook_token('99999999-0000-0000-0000-000000000000', 'b4000000-0000-0000-0000-000000000001') $$, '42501', 'Only owners of this organization can do this', 'revoke_webhook_token: refused for an unknown id');
-select throws_ok($$ select public.cancel_sale('aaaaaaaa-0000-0000-0000-000000000000', 'b2000000-0000-0000-0000-000000000001') $$, 'SG008', null, 'cancel_sale: a sale of B is not found in A');
-select throws_ok($$ select public.return_sale('aaaaaaaa-0000-0000-0000-000000000000', 'b2000000-0000-0000-0000-000000000001', 1) $$, 'SG008', null, 'return_sale: a sale of B is not found in A');
-select throws_ok($$ select public.cancel_return('aaaaaaaa-0000-0000-0000-000000000000', 'b3000000-0000-0000-0000-000000000001') $$, 'SG008', null, 'cancel_return: a return of B is not found in A');
-select throws_ok($$ select public.create_product('bbbbbbbb-0000-0000-0000-000000000000', 'X', 1) $$, '42501', 'Only owners and managers of this organization can do this', 'create_product: refused for B');
-select throws_ok($$ select public.update_product('bbbbbbbb-0000-0000-0000-000000000000', 'b6000000-0000-0000-0000-000000000001', 'X', 1, 'X') $$, '42501', 'Only owners and managers of this organization can do this', 'update_product: refused for B');
-select throws_ok($$ select public.set_product_archived('bbbbbbbb-0000-0000-0000-000000000000', 'b6000000-0000-0000-0000-000000000001', true) $$, '42501', 'Only owners and managers of this organization can do this', 'set_product_archived: refused for B');
-select throws_ok($$ select public.create_product('99999999-0000-0000-0000-000000000000', 'X', 1) $$, '42501', 'Only owners and managers of this organization can do this', 'create_product: refused for an unknown id');
-select throws_ok($$ select public.update_product('99999999-0000-0000-0000-000000000000', 'b6000000-0000-0000-0000-000000000001', 'X', 1, 'X') $$, '42501', 'Only owners and managers of this organization can do this', 'update_product: refused for an unknown id');
-select throws_ok($$ select public.set_product_archived('99999999-0000-0000-0000-000000000000', 'b6000000-0000-0000-0000-000000000001', true) $$, '42501', 'Only owners and managers of this organization can do this', 'set_product_archived: refused for an unknown id');
+select ok(pg_temp.refused($$ select public.record_sale('bbbbbbbb-0000-0000-0000-000000000000', '[{"product_id": "a6000000-0000-0000-0000-000000000001", "price": 1}]', 'b1000000-0000-0000-0000-000000000002') $$), 'record_sale: refused for B');
+select ok(pg_temp.refused($$ select public.cancel_sale('bbbbbbbb-0000-0000-0000-000000000000', 'b2000000-0000-0000-0000-000000000001') $$), 'cancel_sale: refused for B');
+select ok(pg_temp.refused($$ select public.return_sale('bbbbbbbb-0000-0000-0000-000000000000', 'b2000000-0000-0000-0000-000000000001', 1) $$), 'return_sale: refused for B');
+select ok(pg_temp.refused($$ select public.cancel_return('bbbbbbbb-0000-0000-0000-000000000000', 'b3000000-0000-0000-0000-000000000001') $$), 'cancel_return: refused for B');
+select ok(pg_temp.refused($$ select public.set_seller_permissions('bbbbbbbb-0000-0000-0000-000000000000', 'b1000000-0000-0000-0000-000000000002', '{}') $$), 'set_seller_permissions: refused for B');
+select ok(pg_temp.refused($$ select public.record_sale('99999999-0000-0000-0000-000000000000', '[{"product_id": "a6000000-0000-0000-0000-000000000001", "price": 1}]', 'b1000000-0000-0000-0000-000000000002') $$), 'record_sale: refused for an unknown id');
+select ok(pg_temp.refused($$ select public.cancel_sale('99999999-0000-0000-0000-000000000000', 'b2000000-0000-0000-0000-000000000001') $$), 'cancel_sale: refused for an unknown id');
+select ok(pg_temp.refused($$ select public.return_sale('99999999-0000-0000-0000-000000000000', 'b2000000-0000-0000-0000-000000000001', 1) $$), 'return_sale: refused for an unknown id');
+select ok(pg_temp.refused($$ select public.cancel_return('99999999-0000-0000-0000-000000000000', 'b3000000-0000-0000-0000-000000000001') $$), 'cancel_return: refused for an unknown id');
+select ok(pg_temp.refused($$ select public.set_seller_permissions('99999999-0000-0000-0000-000000000000', 'b1000000-0000-0000-0000-000000000002', '{}') $$), 'set_seller_permissions: refused for an unknown id');
+select ok(pg_temp.refused($$ select public.create_webhook_token('bbbbbbbb-0000-0000-0000-000000000000', 'Mine', repeat('c', 64)) $$), 'create_webhook_token: refused for B');
+select ok(pg_temp.refused($$ select public.revoke_webhook_token('bbbbbbbb-0000-0000-0000-000000000000', 'b4000000-0000-0000-0000-000000000001') $$), 'revoke_webhook_token: refused for B');
+select ok(pg_temp.refused($$ select public.create_webhook_token('99999999-0000-0000-0000-000000000000', 'Mine', repeat('c', 64)) $$), 'create_webhook_token: refused for an unknown id');
+select ok(pg_temp.refused($$ select public.revoke_webhook_token('99999999-0000-0000-0000-000000000000', 'b4000000-0000-0000-0000-000000000001') $$), 'revoke_webhook_token: refused for an unknown id');
+select ok(pg_temp.refused($$ select public.cancel_sale('aaaaaaaa-0000-0000-0000-000000000000', 'b2000000-0000-0000-0000-000000000001') $$, 'SG008'), 'cancel_sale: a sale of B is not found in A');
+select ok(pg_temp.refused($$ select public.return_sale('aaaaaaaa-0000-0000-0000-000000000000', 'b2000000-0000-0000-0000-000000000001', 1) $$, 'SG008'), 'return_sale: a sale of B is not found in A');
+select ok(pg_temp.refused($$ select public.cancel_return('aaaaaaaa-0000-0000-0000-000000000000', 'b3000000-0000-0000-0000-000000000001') $$, 'SG008'), 'cancel_return: a return of B is not found in A');
+select ok(pg_temp.refused($$ select public.create_product('bbbbbbbb-0000-0000-0000-000000000000', 'X', 1) $$), 'create_product: refused for B');
+select ok(pg_temp.refused($$ select public.update_product('bbbbbbbb-0000-0000-0000-000000000000', 'b6000000-0000-0000-0000-000000000001', 'X', 1, 'X') $$), 'update_product: refused for B');
+select ok(pg_temp.refused($$ select public.set_product_archived('bbbbbbbb-0000-0000-0000-000000000000', 'b6000000-0000-0000-0000-000000000001', true) $$), 'set_product_archived: refused for B');
+select ok(pg_temp.refused($$ select public.create_product('99999999-0000-0000-0000-000000000000', 'X', 1) $$), 'create_product: refused for an unknown id');
+select ok(pg_temp.refused($$ select public.update_product('99999999-0000-0000-0000-000000000000', 'b6000000-0000-0000-0000-000000000001', 'X', 1, 'X') $$), 'update_product: refused for an unknown id');
+select ok(pg_temp.refused($$ select public.set_product_archived('99999999-0000-0000-0000-000000000000', 'b6000000-0000-0000-0000-000000000001', true) $$), 'set_product_archived: refused for an unknown id');
 select throws_ok($$ select public.update_product('aaaaaaaa-0000-0000-0000-000000000000', 'b6000000-0000-0000-0000-000000000001', 'X', 1, 'X') $$, 'SG038', null, 'update_product: a product of B is not found in A');
 select throws_ok($$ select public.set_product_archived('aaaaaaaa-0000-0000-0000-000000000000', 'b6000000-0000-0000-0000-000000000001', true) $$, 'SG038', null, 'set_product_archived: a product of B is not found in A');
 select throws_ok($$ select public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', '[{"product_id": "b6000000-0000-0000-0000-000000000001", "price": 1}]', 'a1000000-0000-0000-0000-000000000002') $$, 'SG029', null, 'record_sale: a product of B is not found in A');
 select is(public.current_day('bbbbbbbb-0000-0000-0000-000000000000'), null, 'current_day: null for B');
 select is(public.sales_total('bbbbbbbb-0000-0000-0000-000000000000', date_trunc('month', current_date)::date), 0::numeric, 'sales_total: 0 for B');
-select throws_ok($$ select public.dashboard('bbbbbbbb-0000-0000-0000-000000000000') $$, '42501', 'You do not have permission to do this', 'dashboard: refused for B');
-select throws_ok($$ select public.dashboard('99999999-0000-0000-0000-000000000000') $$, '42501', 'You do not have permission to do this', 'dashboard: refused for an unknown id');
-select throws_ok($$ select public.set_tv_settings('bbbbbbbb-0000-0000-0000-000000000000', true, true, true, 'net') $$, '42501', 'Only owners and managers of this organization can do this', 'set_tv_settings: refused for B');
-select throws_ok($$ select public.create_tv_link('bbbbbbbb-0000-0000-0000-000000000000', repeat('c', 64)) $$, '42501', 'Only owners and managers of this organization can do this', 'create_tv_link: refused for B');
-select throws_ok($$ select public.end_tv_link('bbbbbbbb-0000-0000-0000-000000000000') $$, '42501', 'Only owners and managers of this organization can do this', 'end_tv_link: refused for B');
-select throws_ok($$ select public.tv('bbbbbbbb-0000-0000-0000-000000000000', true, 'net') $$, '42501', 'You do not have permission to do this', 'tv: refused for B');
-select throws_ok($$ select public.set_tv_settings('99999999-0000-0000-0000-000000000000', true, true, true, 'net') $$, '42501', 'Only owners and managers of this organization can do this', 'set_tv_settings: refused for an unknown id');
-select throws_ok($$ select public.create_tv_link('99999999-0000-0000-0000-000000000000', repeat('c', 64)) $$, '42501', 'Only owners and managers of this organization can do this', 'create_tv_link: refused for an unknown id');
-select throws_ok($$ select public.end_tv_link('99999999-0000-0000-0000-000000000000') $$, '42501', 'Only owners and managers of this organization can do this', 'end_tv_link: refused for an unknown id');
-select throws_ok($$ select public.tv('99999999-0000-0000-0000-000000000000', true, 'net') $$, '42501', 'You do not have permission to do this', 'tv: refused for an unknown id');
-select throws_ok($$ select public.dismiss_tv_attempts('bbbbbbbb-0000-0000-0000-000000000000', 'eb000000-0000-0000-0000-000000000001') $$, '42501', 'Only owners and managers of this organization can do this', 'dismiss_tv_attempts: refused for B');
-select throws_ok($$ select * from public.audit_entries('bbbbbbbb-0000-0000-0000-000000000000', 10) $$, '42501', 'Only owners and managers of this organization can do this', 'audit_entries: refused for B');
-select throws_ok($$ select public.dismiss_tv_attempts('99999999-0000-0000-0000-000000000000', 'eb000000-0000-0000-0000-000000000001') $$, '42501', 'Only owners and managers of this organization can do this', 'dismiss_tv_attempts: refused for an unknown id');
-select throws_ok($$ select * from public.audit_entries('99999999-0000-0000-0000-000000000000', 10) $$, '42501', 'Only owners and managers of this organization can do this', 'audit_entries: refused for an unknown id');
-select lives_ok($$ select public.dismiss_tv_attempts('aaaaaaaa-0000-0000-0000-000000000000', 'eb000000-0000-0000-0000-000000000001') $$, 'dismiss_tv_attempts: an attempt of B is not found in A');
+select ok(pg_temp.refused($$ select public.dashboard('bbbbbbbb-0000-0000-0000-000000000000') $$), 'dashboard: refused for B');
+select ok(pg_temp.refused($$ select public.dashboard('99999999-0000-0000-0000-000000000000') $$), 'dashboard: refused for an unknown id');
+select ok(pg_temp.refused($$ select public.set_tv_settings('bbbbbbbb-0000-0000-0000-000000000000', true, true, true, 'net') $$), 'set_tv_settings: refused for B');
+select ok(pg_temp.refused($$ select public.create_tv_link('bbbbbbbb-0000-0000-0000-000000000000', repeat('c', 64)) $$), 'create_tv_link: refused for B');
+select ok(pg_temp.refused($$ select public.end_tv_link('bbbbbbbb-0000-0000-0000-000000000000') $$), 'end_tv_link: refused for B');
+select ok(pg_temp.refused($$ select public.tv('bbbbbbbb-0000-0000-0000-000000000000', true, 'net') $$), 'tv: refused for B');
+select ok(pg_temp.refused($$ select public.set_tv_settings('99999999-0000-0000-0000-000000000000', true, true, true, 'net') $$), 'set_tv_settings: refused for an unknown id');
+select ok(pg_temp.refused($$ select public.create_tv_link('99999999-0000-0000-0000-000000000000', repeat('c', 64)) $$), 'create_tv_link: refused for an unknown id');
+select ok(pg_temp.refused($$ select public.end_tv_link('99999999-0000-0000-0000-000000000000') $$), 'end_tv_link: refused for an unknown id');
+select ok(pg_temp.refused($$ select public.tv('99999999-0000-0000-0000-000000000000', true, 'net') $$), 'tv: refused for an unknown id');
+select ok(pg_temp.refused($$ select public.dismiss_attempts('bbbbbbbb-0000-0000-0000-000000000000', 'eb000000-0000-0000-0000-000000000001') $$), 'dismiss_attempts: refused for B');
+select ok(pg_temp.refused($$ select * from public.audit_entries('bbbbbbbb-0000-0000-0000-000000000000', 10) $$), 'audit_entries: refused for B');
+select ok(pg_temp.refused($$ select public.dismiss_attempts('99999999-0000-0000-0000-000000000000', 'eb000000-0000-0000-0000-000000000001') $$), 'dismiss_attempts: refused for an unknown id');
+select ok(pg_temp.refused($$ select * from public.audit_entries('99999999-0000-0000-0000-000000000000', 10) $$), 'audit_entries: refused for an unknown id');
+select lives_ok($$ select public.dismiss_attempts('aaaaaaaa-0000-0000-0000-000000000000', 'eb000000-0000-0000-0000-000000000001') $$, 'dismiss_attempts: an attempt of B is not found in A');
 select throws_ok('select sale_count from public.organizations', '42501', null, 'nobody reads the number of sales');
 select throws_ok($$ select private.writable_sale('aaaaaaaa-0000-0000-0000-000000000000', 'a2000000-0000-0000-0000-000000000001') $$, '42501', null, 'internal functions are not callable');
 select throws_ok($$ select * from public.record_webhook_sale('token') $$, '42501', 'permission denied for function record_webhook_sale', 'signed-in users cannot call the webhook function');
@@ -201,55 +239,55 @@ select throws_ok($$ insert into public.seller_codes (organization_id, seller_id,
 
 -- Nobody writes memberships directly, not even inside their own organization.
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000001');
-select throws_ok($$ update public.memberships set role = 'manager' where organization_id = 'aaaaaaaa-0000-0000-0000-000000000000' $$, '42501', null, 'owner cannot change roles directly');
-select throws_ok($$ insert into public.sales (organization_id, number, seller_id, amount, sold_on) values ('aaaaaaaa-0000-0000-0000-000000000000', 9, 'a1000000-0000-0000-0000-000000000002', 1, current_date) $$, '42501', null, 'sales: no direct insert');
-select throws_ok($$ update public.sales set amount = 1 $$, '42501', null, 'sales: no direct update');
-select throws_ok($$ delete from public.sales $$, '42501', null, 'sales: no direct delete');
-select throws_ok($$ insert into public.sale_returns (organization_id, sale_id, amount, returned_on) values ('aaaaaaaa-0000-0000-0000-000000000000', 'a2000000-0000-0000-0000-000000000001', 1, current_date) $$, '42501', null, 'sale_returns: no direct insert');
-select throws_ok($$ update public.sale_returns set amount = 1 $$, '42501', null, 'sale_returns: no direct update');
-select throws_ok($$ delete from public.sale_returns $$, '42501', null, 'sale_returns: no direct delete');
-select throws_ok($$ insert into public.products (organization_id, name, code, price) values ('aaaaaaaa-0000-0000-0000-000000000000', 'X', 'X', 1) $$, '42501', null, 'products: no direct insert');
-select throws_ok($$ update public.products set price = 1 $$, '42501', null, 'products: no direct update');
-select throws_ok($$ delete from public.products $$, '42501', null, 'products: no direct delete');
-select throws_ok($$ insert into public.sale_items (organization_id, sale_id, position, product_id, name, code, list_price, price) values ('aaaaaaaa-0000-0000-0000-000000000000', 'a2000000-0000-0000-0000-000000000001', 2, 'a6000000-0000-0000-0000-000000000001', 'X', 'X', 1, 1) $$, '42501', null, 'sale_items: no direct insert');
-select throws_ok($$ update public.sale_items set price = 1 $$, '42501', null, 'sale_items: no direct update');
-select throws_ok($$ delete from public.sale_items $$, '42501', null, 'sale_items: no direct delete');
-select throws_ok($$ insert into public.sale_return_items (organization_id, return_id, sale_item_id) values ('aaaaaaaa-0000-0000-0000-000000000000', 'a3000000-0000-0000-0000-000000000001', 'a7000000-0000-0000-0000-000000000001') $$, '42501', null, 'sale_return_items: no direct insert');
-select throws_ok($$ update public.sale_return_items set return_id = 'a3000000-0000-0000-0000-000000000001' $$, '42501', null, 'sale_return_items: no direct update');
-select throws_ok($$ delete from public.sale_return_items $$, '42501', null, 'sale_return_items: no direct delete');
-select throws_ok($$ insert into public.seller_permissions (organization_id, seller_id, permission) values ('aaaaaaaa-0000-0000-0000-000000000000', 'a1000000-0000-0000-0000-000000000002', 'cancel_sales') $$, '42501', null, 'seller_permissions: no direct insert');
-select throws_ok($$ update public.seller_permissions set permission = 'cancel_sales' $$, '42501', null, 'seller_permissions: no direct update');
-select throws_ok($$ delete from public.seller_permissions $$, '42501', null, 'seller_permissions: no direct delete');
-select throws_ok($$ insert into public.webhook_tokens (organization_id, label, token_hash) values ('aaaaaaaa-0000-0000-0000-000000000000', 'Direct', repeat('c', 64)) $$, '42501', null, 'webhook_tokens: no direct insert');
-select throws_ok($$ update public.webhook_tokens set revoked_at = null $$, '42501', null, 'webhook_tokens: no direct update');
-select throws_ok($$ delete from public.webhook_tokens $$, '42501', null, 'webhook_tokens: no direct delete');
-select throws_ok($$ insert into public.seller_codes (organization_id, seller_id, code) values ('aaaaaaaa-0000-0000-0000-000000000000', 'a1000000-0000-0000-0000-000000000002', 'sel_x') $$, '42501', null, 'seller_codes: no direct insert');
-select throws_ok($$ update public.seller_codes set code = 'sel_x' $$, '42501', null, 'seller_codes: no direct update');
-select throws_ok($$ delete from public.seller_codes $$, '42501', null, 'seller_codes: no direct delete');
-select throws_ok($$ insert into public.work_weeks (organization_id, effective_from, weekdays) values ('aaaaaaaa-0000-0000-0000-000000000000', '2020-01-01', '{1}') $$, '42501', null, 'work_weeks: no direct insert');
-select throws_ok($$ update public.work_weeks set weekdays = '{1}' $$, '42501', null, 'work_weeks: no direct update');
-select throws_ok($$ delete from public.work_weeks $$, '42501', null, 'work_weeks: no direct delete');
-select throws_ok($$ insert into public.calendar_dates (organization_id, day, name, kind, repeats, effective_from) values ('aaaaaaaa-0000-0000-0000-000000000000', '2099-06-01', 'X', 'day_off', false, '2020-01-01') $$, '42501', null, 'calendar_dates: no direct insert');
-select throws_ok($$ update public.calendar_dates set name = 'X' $$, '42501', null, 'calendar_dates: no direct update');
-select throws_ok($$ delete from public.calendar_dates $$, '42501', null, 'calendar_dates: no direct delete');
-select throws_ok($$ insert into public.goal_versions (organization_id, period, effective_from, target_amount) values ('aaaaaaaa-0000-0000-0000-000000000000', '2020-01-01', '2020-01-01', 1) $$, '42501', null, 'goal_versions: no direct insert');
-select throws_ok($$ update public.goal_versions set target_amount = 1 $$, '42501', null, 'goal_versions: no direct update');
-select throws_ok($$ delete from public.goal_versions $$, '42501', null, 'goal_versions: no direct delete');
-select throws_ok($$ insert into public.tv_settings (organization_id) values ('aaaaaaaa-0000-0000-0000-000000000000') $$, '42501', null, 'tv_settings: no direct insert');
-select throws_ok($$ update public.tv_settings set show_amounts = true $$, '42501', null, 'tv_settings: no direct update');
-select throws_ok($$ delete from public.tv_settings $$, '42501', null, 'tv_settings: no direct delete');
-select throws_ok($$ insert into public.attempt_dismissals (organization_id, member_id, dismissed_until) values ('aaaaaaaa-0000-0000-0000-000000000000', 'a1000000-0000-0000-0000-000000000002', now()) $$, '42501', null, 'attempt_dismissals: no direct insert');
-select throws_ok($$ update public.attempt_dismissals set dismissed_until = now() $$, '42501', null, 'attempt_dismissals: no direct update');
-select throws_ok($$ delete from public.attempt_dismissals $$, '42501', null, 'attempt_dismissals: no direct delete');
+select ok(pg_temp.refused($$ update public.memberships set role = 'manager' where organization_id = 'aaaaaaaa-0000-0000-0000-000000000000' $$), 'owner cannot change roles directly');
+select ok(pg_temp.refused($$ insert into public.sales (organization_id, number, seller_id, amount, sold_on) values ('aaaaaaaa-0000-0000-0000-000000000000', 9, 'a1000000-0000-0000-0000-000000000002', 1, current_date) $$), 'sales: no direct insert');
+select ok(pg_temp.refused($$ update public.sales set amount = 1 $$), 'sales: no direct update');
+select ok(pg_temp.refused($$ delete from public.sales $$), 'sales: no direct delete');
+select ok(pg_temp.refused($$ insert into public.sale_returns (organization_id, sale_id, amount, returned_on) values ('aaaaaaaa-0000-0000-0000-000000000000', 'a2000000-0000-0000-0000-000000000001', 1, current_date) $$), 'sale_returns: no direct insert');
+select ok(pg_temp.refused($$ update public.sale_returns set amount = 1 $$), 'sale_returns: no direct update');
+select ok(pg_temp.refused($$ delete from public.sale_returns $$), 'sale_returns: no direct delete');
+select ok(pg_temp.refused($$ insert into public.products (organization_id, name, code, price) values ('aaaaaaaa-0000-0000-0000-000000000000', 'X', 'X', 1) $$), 'products: no direct insert');
+select ok(pg_temp.refused($$ update public.products set price = 1 $$), 'products: no direct update');
+select ok(pg_temp.refused($$ delete from public.products $$), 'products: no direct delete');
+select ok(pg_temp.refused($$ insert into public.sale_items (organization_id, sale_id, position, product_id, name, code, list_price, price) values ('aaaaaaaa-0000-0000-0000-000000000000', 'a2000000-0000-0000-0000-000000000001', 2, 'a6000000-0000-0000-0000-000000000001', 'X', 'X', 1, 1) $$), 'sale_items: no direct insert');
+select ok(pg_temp.refused($$ update public.sale_items set price = 1 $$), 'sale_items: no direct update');
+select ok(pg_temp.refused($$ delete from public.sale_items $$), 'sale_items: no direct delete');
+select ok(pg_temp.refused($$ insert into public.sale_return_items (organization_id, return_id, sale_item_id) values ('aaaaaaaa-0000-0000-0000-000000000000', 'a3000000-0000-0000-0000-000000000001', 'a7000000-0000-0000-0000-000000000001') $$), 'sale_return_items: no direct insert');
+select ok(pg_temp.refused($$ update public.sale_return_items set return_id = 'a3000000-0000-0000-0000-000000000001' $$), 'sale_return_items: no direct update');
+select ok(pg_temp.refused($$ delete from public.sale_return_items $$), 'sale_return_items: no direct delete');
+select ok(pg_temp.refused($$ insert into public.seller_permissions (organization_id, seller_id, permission) values ('aaaaaaaa-0000-0000-0000-000000000000', 'a1000000-0000-0000-0000-000000000002', 'cancel_sales') $$), 'seller_permissions: no direct insert');
+select ok(pg_temp.refused($$ update public.seller_permissions set permission = 'cancel_sales' $$), 'seller_permissions: no direct update');
+select ok(pg_temp.refused($$ delete from public.seller_permissions $$), 'seller_permissions: no direct delete');
+select ok(pg_temp.refused($$ insert into public.webhook_tokens (organization_id, label, token_hash) values ('aaaaaaaa-0000-0000-0000-000000000000', 'Direct', repeat('c', 64)) $$), 'webhook_tokens: no direct insert');
+select ok(pg_temp.refused($$ update public.webhook_tokens set revoked_at = null $$), 'webhook_tokens: no direct update');
+select ok(pg_temp.refused($$ delete from public.webhook_tokens $$), 'webhook_tokens: no direct delete');
+select ok(pg_temp.refused($$ insert into public.seller_codes (organization_id, seller_id, code) values ('aaaaaaaa-0000-0000-0000-000000000000', 'a1000000-0000-0000-0000-000000000002', 'sel_x') $$), 'seller_codes: no direct insert');
+select ok(pg_temp.refused($$ update public.seller_codes set code = 'sel_x' $$), 'seller_codes: no direct update');
+select ok(pg_temp.refused($$ delete from public.seller_codes $$), 'seller_codes: no direct delete');
+select ok(pg_temp.refused($$ insert into public.work_weeks (organization_id, effective_from, weekdays) values ('aaaaaaaa-0000-0000-0000-000000000000', '2020-01-01', '{1}') $$), 'work_weeks: no direct insert');
+select ok(pg_temp.refused($$ update public.work_weeks set weekdays = '{1}' $$), 'work_weeks: no direct update');
+select ok(pg_temp.refused($$ delete from public.work_weeks $$), 'work_weeks: no direct delete');
+select ok(pg_temp.refused($$ insert into public.calendar_dates (organization_id, day, name, kind, repeats, effective_from) values ('aaaaaaaa-0000-0000-0000-000000000000', '2099-06-01', 'X', 'day_off', false, '2020-01-01') $$), 'calendar_dates: no direct insert');
+select ok(pg_temp.refused($$ update public.calendar_dates set name = 'X' $$), 'calendar_dates: no direct update');
+select ok(pg_temp.refused($$ delete from public.calendar_dates $$), 'calendar_dates: no direct delete');
+select ok(pg_temp.refused($$ insert into public.goal_versions (organization_id, period, effective_from, target_amount) values ('aaaaaaaa-0000-0000-0000-000000000000', '2020-01-01', '2020-01-01', 1) $$), 'goal_versions: no direct insert');
+select ok(pg_temp.refused($$ update public.goal_versions set target_amount = 1 $$), 'goal_versions: no direct update');
+select ok(pg_temp.refused($$ delete from public.goal_versions $$), 'goal_versions: no direct delete');
+select ok(pg_temp.refused($$ insert into public.tv_settings (organization_id) values ('aaaaaaaa-0000-0000-0000-000000000000') $$), 'tv_settings: no direct insert');
+select ok(pg_temp.refused($$ update public.tv_settings set show_amounts = true $$), 'tv_settings: no direct update');
+select ok(pg_temp.refused($$ delete from public.tv_settings $$), 'tv_settings: no direct delete');
+select ok(pg_temp.refused($$ insert into public.attempt_dismissals (organization_id, member_id, dismissed_until) values ('aaaaaaaa-0000-0000-0000-000000000000', 'a1000000-0000-0000-0000-000000000002', now()) $$), 'attempt_dismissals: no direct insert');
+select ok(pg_temp.refused($$ update public.attempt_dismissals set dismissed_until = now() $$), 'attempt_dismissals: no direct update');
+select ok(pg_temp.refused($$ delete from public.attempt_dismissals $$), 'attempt_dismissals: no direct delete');
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000002');
-select throws_ok($$ update public.memberships set role = 'owner' where user_id = 'a0000000-0000-0000-0000-000000000002' $$, '42501', null, 'seller cannot promote themselves');
-select throws_ok($$ insert into public.memberships (organization_id, user_id, role, display_name) values ('aaaaaaaa-0000-0000-0000-000000000000', 'c0000000-0000-0000-0000-000000000001', 'seller', 'Friend') $$, '42501', null, 'seller cannot add members');
+select ok(pg_temp.refused($$ update public.memberships set role = 'owner' where user_id = 'a0000000-0000-0000-0000-000000000002' $$), 'seller cannot promote themselves');
+select ok(pg_temp.refused($$ insert into public.memberships (organization_id, user_id, role, display_name) values ('aaaaaaaa-0000-0000-0000-000000000000', 'c0000000-0000-0000-0000-000000000001', 'seller', 'Friend') $$), 'seller cannot add members');
 select is_empty('select 1 from public.work_weeks', 'seller cannot read the working days');
 select is_empty('select 1 from public.calendar_dates', 'seller cannot read the dates');
 select throws_ok('select id from public.goal_versions', '42501', null, 'seller cannot read the versions of the goals');
 select is_empty('select organization_id from public.tv_settings', 'seller cannot read the TV settings');
 select throws_ok('select member_id from public.attempt_dismissals', '42501', null, 'seller cannot read the dismissals');
-select is_empty('select * from public.tv_attempts()', 'seller gets no attempts');
+select is_empty('select * from public.attempts()', 'seller gets no attempts');
 -- A colleague has the same sale and return.
 reset role;
 insert into auth.users (id, email, email_confirmed_at) values ('a0000000-0000-0000-0000-000000000003', 'colleague@a.example', now());
@@ -285,7 +323,7 @@ select is_empty('select code from public.seller_codes', 'outsider sees no seller
 select is_empty('select 1 from public.work_weeks', 'outsider sees no working days');
 select is_empty('select 1 from public.calendar_dates', 'outsider sees no dates');
 select is_empty('select organization_id from public.tv_settings', 'outsider sees no TV settings');
-select is_empty('select * from public.tv_attempts()', 'outsider gets no attempts');
+select is_empty('select * from public.attempts()', 'outsider gets no attempts');
 
 -- Not signed in.
 reset role;
@@ -339,8 +377,8 @@ select throws_ok($$ select public.set_tv_settings('aaaaaaaa-0000-0000-0000-00000
 select throws_ok($$ select public.create_tv_link('aaaaaaaa-0000-0000-0000-000000000000', repeat('c', 64)) $$, '42501', 'permission denied for function create_tv_link', 'anon cannot call create_tv_link');
 select throws_ok($$ select public.end_tv_link('aaaaaaaa-0000-0000-0000-000000000000') $$, '42501', 'permission denied for function end_tv_link', 'anon cannot call end_tv_link');
 select throws_ok($$ select public.tv('aaaaaaaa-0000-0000-0000-000000000000', false, 'net') $$, '42501', 'permission denied for function tv', 'anon cannot call tv');
-select throws_ok($$ select * from public.tv_attempts() $$, '42501', 'permission denied for function tv_attempts', 'anon cannot call tv_attempts');
-select throws_ok($$ select public.dismiss_tv_attempts('aaaaaaaa-0000-0000-0000-000000000000', 'eb000000-0000-0000-0000-000000000001') $$, '42501', 'permission denied for function dismiss_tv_attempts', 'anon cannot call dismiss_tv_attempts');
+select throws_ok($$ select * from public.attempts() $$, '42501', 'permission denied for function attempts', 'anon cannot call attempts');
+select throws_ok($$ select public.dismiss_attempts('aaaaaaaa-0000-0000-0000-000000000000', 'eb000000-0000-0000-0000-000000000001') $$, '42501', 'permission denied for function dismiss_attempts', 'anon cannot call dismiss_attempts');
 select throws_ok($$ select * from public.audit_entries('aaaaaaaa-0000-0000-0000-000000000000', 10) $$, '42501', 'permission denied for function audit_entries', 'anon cannot call audit_entries');
 select is(public.tv_by_link('tv-a'), '{"status": "unknown"}'::jsonb, 'anon can call tv_by_link, which gives nothing without a link');
 select is(public.tv_by_link('tv-b') ->> 'organization', 'Org B', 'and only the organization of the link');

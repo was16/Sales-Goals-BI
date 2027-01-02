@@ -1,7 +1,7 @@
 # Spec — Notice of every blocked attempt
 
 > **Story:** [story-blocked-attempts.md](story-blocked-attempts.md) (approved by analysis, rev. 5)
-> **Status:** APPROVED (rev. 4, score 4.6, 2027-01-02). Approved in round 3; rev. 4 only settles its LOW findings
+> **Status:** IMPLEMENTED (2027-01-02). Approved: rev. 4, score 4.6. Approved in round 3; rev. 4 only settles its LOW findings
 > **Branch:** `feat/blocked-attempts`
 > **Complexity:** COMPLEX. 1 migration (28 functions, 18 tables), no new route, no new dependency, 1 card and 1 page changed.
 

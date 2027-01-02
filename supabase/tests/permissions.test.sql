@@ -8,6 +8,44 @@ create function pg_temp.act_as(user_id uuid) returns void language sql as $$
          set_config('role', 'authenticated', true);
 $$;
 
+-- Every call of the app has its own transaction, and here all of them share one. So each statement
+-- starts clean: without the answer of the one before, and with its attempts two minutes older.
+create function pg_temp.start_clean() returns void language sql security definer as $$
+  select set_config(s, '', true) from unnest(array['response.status', 'response.headers', 'app.direct_write', 'app.direct_call']) s;
+  select set_config('app.noted_' || replace(o.id::text, '-', ''), '', true) from public.organizations o;
+  update public.audit_log set created_at = created_at - interval '2 minutes' where action = 'access.refused';
+$$;
+-- Changes when any table does. The attempts do not count.
+create function pg_temp.data() returns text language plpgsql security definer as $$
+declare
+  hash text;
+  hashes text := '';
+  t text;
+begin
+  for t in select c.relname from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' order by 1 loop
+    execute format('select sum(hashtextextended(r::text, 0))::text from public.%I r', t)
+      || case t when 'audit_log' then ' where r.action <> ''access.refused''' else '' end into hash;
+    hashes := hashes || coalesce(hash, '-');
+  end loop;
+  return hashes;
+end;
+$$;
+-- Whether the statement raised nothing, answered with a refusal, and changed nothing.
+create function pg_temp.refused(statement text, code text default '42501') returns boolean language plpgsql as $$
+declare
+  before text := pg_temp.data();
+begin
+  perform pg_temp.start_clean();
+  execute statement;
+  return current_setting('response.status') = case code when '42501' then '403' else '400' end
+    and current_setting('response.headers') = format('[{"x-refusal":"%s"}]', code)
+    and pg_temp.data() = before;
+exception when others then
+  raise warning '% raised %: %', statement, sqlstate, sqlerrm;
+  return false;
+end;
+$$;
+
 -- Who did an entry of the log. Members cannot read actor_id, so it is read as postgres.
 create function pg_temp.author(entry_id uuid) returns uuid language sql security definer as $$
   select l.actor_id from public.audit_log l where l.id = entry_id;
@@ -84,8 +122,8 @@ select results_eq(
   $$ select permission::text from public.seller_permissions where seller_id = 'a1000000-0000-0000-0000-000000000004' order by permission $$,
   array['record_sales', 'view_charts', 'view_company_progress', 'view_own_progress', 'view_ranking', 'view_top_products'], 'and the seller keeps the old ones');
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000003');
-select throws_ok($$ select public.set_seller_permissions('aaaaaaaa-0000-0000-0000-000000000000', 'a1000000-0000-0000-0000-000000000004', '{}') $$, '42501', null, 'a seller cannot change a colleague');
-select throws_ok($$ select public.set_seller_permissions('aaaaaaaa-0000-0000-0000-000000000000', 'a1000000-0000-0000-0000-000000000003', '{record_sales}') $$, '42501', null, 'nor themselves');
+select ok(pg_temp.refused($$ select public.set_seller_permissions('aaaaaaaa-0000-0000-0000-000000000000', 'a1000000-0000-0000-0000-000000000004', '{}') $$), 'a seller cannot change a colleague');
+select ok(pg_temp.refused($$ select public.set_seller_permissions('aaaaaaaa-0000-0000-0000-000000000000', 'a1000000-0000-0000-0000-000000000003', '{record_sales}') $$), 'nor themselves');
 
 -- The change and its entry succeed or fail together --------------------------
 reset role;

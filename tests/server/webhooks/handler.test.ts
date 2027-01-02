@@ -10,6 +10,7 @@ vi.mock("@/server/env", () => ({
 
 import { createClient } from "@supabase/supabase-js";
 import { POST } from "@/app/api/webhooks/sales/route";
+import { fetchWithRefusals } from "@/server/supabase/refusal";
 
 // Built here, so that no text in the repository looks like a real token.
 const token = `sgb_${"x".repeat(43)}`;
@@ -76,6 +77,7 @@ describe("a valid delivery", () => {
   it("uses a client without a session, which leaves no timer running", async () => {
     await post(JSON.stringify(sale));
     expect(createClient).toHaveBeenCalledWith("http://localhost:54321", "publishable-key", {
+      global: { fetch: fetchWithRefusals },
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     });
   });

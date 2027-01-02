@@ -11,6 +11,44 @@ create function pg_temp.act_as_anon() returns void language sql as $$
   select set_config('request.jwt.claims', '{"role":"anon"}', true), set_config('role', 'anon', true);
 $$;
 
+-- Every call of the app has its own transaction, and here all of them share one. So each statement
+-- starts clean: without the answer of the one before, and with its attempts two minutes older.
+create function pg_temp.start_clean() returns void language sql security definer as $$
+  select set_config(s, '', true) from unnest(array['response.status', 'response.headers', 'app.direct_write', 'app.direct_call']) s;
+  select set_config('app.noted_' || replace(o.id::text, '-', ''), '', true) from public.organizations o;
+  update public.audit_log set created_at = created_at - interval '2 minutes' where action = 'access.refused';
+$$;
+-- Changes when any table does. The attempts do not count.
+create function pg_temp.data() returns text language plpgsql security definer as $$
+declare
+  hash text;
+  hashes text := '';
+  t text;
+begin
+  for t in select c.relname from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' order by 1 loop
+    execute format('select sum(hashtextextended(r::text, 0))::text from public.%I r', t)
+      || case t when 'audit_log' then ' where r.action <> ''access.refused''' else '' end into hash;
+    hashes := hashes || coalesce(hash, '-');
+  end loop;
+  return hashes;
+end;
+$$;
+-- Whether the statement raised nothing, answered with a refusal, and changed nothing.
+create function pg_temp.refused(statement text, code text default '42501') returns boolean language plpgsql as $$
+declare
+  before text := pg_temp.data();
+begin
+  perform pg_temp.start_clean();
+  execute statement;
+  return current_setting('response.status') = case code when '42501' then '403' else '400' end
+    and current_setting('response.headers') = format('[{"x-refusal":"%s"}]', code)
+    and pg_temp.data() = before;
+exception when others then
+  raise warning '% raised %: %', statement, sqlstate, sqlerrm;
+  return false;
+end;
+$$;
+
 -- CI has no Realtime service. The announcements go to a table, and everything before them is real.
 create temp table sent (channel uuid);
 create or replace function private.send_to_tv(channel uuid) returns void language sql
@@ -100,24 +138,24 @@ select is(pg_temp.sent_to(), '{}'::text[], 'nor tells a TV');
 select is_empty($$ select 1 from public.audit_log where action = 'member.name_changed' and organization_id = 'aaaaaaaa-0000-0000-0000-000000000000' $$, 'as a seller of A, the person does not read the entry of A');
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000003');
 select is_empty($$ select 1 from public.audit_log $$, 'nor does another seller');
-select throws_ok($$ select * from public.audit_entries('aaaaaaaa-0000-0000-0000-000000000000', 10, array['member.name_changed']) $$, '42501', null, 'not even through the function');
+select ok(pg_temp.refused($$ select * from public.audit_entries('aaaaaaaa-0000-0000-0000-000000000000', 10, array['member.name_changed']) $$), 'not even through the function');
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000001');
 select results_eq($$ select organization_id from public.audit_log where action = 'member.name_changed' $$, array['aaaaaaaa-0000-0000-0000-000000000000'::uuid], 'the owner of A reads the one of A, and not the one of B');
 select results_eq($$ select author_kind, author_name, payload ->> 'old' from public.audit_entries('aaaaaaaa-0000-0000-0000-000000000000', 10, array['member.name_changed']) $$,
   $$ values ('member'::text, 'Bruno Lima'::text, 'Bruno in A'::text) $$, 'and the audit gives the current name of who did it');
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000002');
 select results_eq($$ select organization_id from public.audit_log where action = 'member.name_changed' $$, array['aaaaaaaa-0000-0000-0000-000000000000'::uuid], 'so does the manager of A');
-select throws_ok($$ select * from public.audit_entries('bbbbbbbb-0000-0000-0000-000000000000', 10, array['member.name_changed']) $$, '42501', null, 'who cannot ask for the ones of B');
+select ok(pg_temp.refused($$ select * from public.audit_entries('bbbbbbbb-0000-0000-0000-000000000000', 10, array['member.name_changed']) $$), 'who cannot ask for the ones of B');
 
 -- Only the own name ----------------------------------------------------------
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000001');
 select lives_ok($$ select public.set_my_name('Olga Prado') $$, 'the owner of A changes the own name');
 select is(pg_temp.names(), array['Olga Prado', 'Marta', 'Ana', 'Bruno Lima', 'Oscar', 'Bruno Lima', 'Bruno Lima'], 'and the other members keep theirs');
-select throws_ok($$ update public.memberships set display_name = 'Taken' where id = 'a1000000-0000-0000-0000-000000000003' $$, '42501', null, 'the owner cannot write the name of a seller in the table');
-select throws_ok($$ update public.memberships set display_name = 'Mine' where id = 'a1000000-0000-0000-0000-000000000001' $$, '42501', null, 'nor the own one');
+select ok(pg_temp.refused($$ update public.memberships set display_name = 'Taken' where id = 'a1000000-0000-0000-0000-000000000003' $$), 'the owner cannot write the name of a seller in the table');
+select ok(pg_temp.refused($$ update public.memberships set display_name = 'Mine' where id = 'a1000000-0000-0000-0000-000000000001' $$), 'nor the own one');
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000003');
-select throws_ok($$ update public.memberships set display_name = 'Taken' where id = 'a1000000-0000-0000-0000-000000000001' $$, '42501', null, 'a seller cannot write the name of the owner');
-select throws_ok($$ update public.memberships set display_name = 'Mine' where id = 'a1000000-0000-0000-0000-000000000003' $$, '42501', null, 'nor the own one');
+select ok(pg_temp.refused($$ update public.memberships set display_name = 'Taken' where id = 'a1000000-0000-0000-0000-000000000001' $$), 'a seller cannot write the name of the owner');
+select ok(pg_temp.refused($$ update public.memberships set display_name = 'Mine' where id = 'a1000000-0000-0000-0000-000000000003' $$), 'nor the own one');
 select lives_ok($$ select public.set_my_name('An') $$, '2 characters are accepted');
 select lives_ok($$ select public.set_my_name(repeat('ã', 80)) $$, 'and so are 80, counted as characters and not as bytes');
 select is((select display_name from public.memberships where id = 'a1000000-0000-0000-0000-000000000003'), repeat('ã', 80), 'which are saved');

@@ -1,15 +1,18 @@
 import { z } from "zod";
 import { CURRENCIES } from "@/lib/money";
 import { say } from "@/lib/say";
+import { hasVisibleText } from "@/lib/visible";
 import type { Message } from "@/texts/messages";
 
 export const TIME_ZONE_MESSAGE = say("Choose a time zone from the list.");
+export const VISIBLE_MESSAGE = say("Use at least one visible character.");
 
 const nameSchema = z
   .string()
   .trim()
   .min(2, say("Use at least 2 characters."))
-  .max(80, say("Use at most 80 characters."));
+  .max(80, say("Use at most 80 characters."))
+  .refine(hasVisibleText, VISIBLE_MESSAGE);
 
 export const organizationIdSchema = z.uuid();
 export const displayNameSchema = nameSchema;

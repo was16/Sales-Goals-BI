@@ -8,6 +8,44 @@ create function pg_temp.act_as(user_id uuid) returns void language sql as $$
          set_config('role', 'authenticated', true);
 $$;
 
+-- Every call of the app has its own transaction, and here all of them share one. So each statement
+-- starts clean: without the answer of the one before, and with its attempts two minutes older.
+create function pg_temp.start_clean() returns void language sql security definer as $$
+  select set_config(s, '', true) from unnest(array['response.status', 'response.headers', 'app.direct_write', 'app.direct_call']) s;
+  select set_config('app.noted_' || replace(o.id::text, '-', ''), '', true) from public.organizations o;
+  update public.audit_log set created_at = created_at - interval '2 minutes' where action = 'access.refused';
+$$;
+-- Changes when any table does. The attempts do not count.
+create function pg_temp.data() returns text language plpgsql security definer as $$
+declare
+  hash text;
+  hashes text := '';
+  t text;
+begin
+  for t in select c.relname from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' order by 1 loop
+    execute format('select sum(hashtextextended(r::text, 0))::text from public.%I r', t)
+      || case t when 'audit_log' then ' where r.action <> ''access.refused''' else '' end into hash;
+    hashes := hashes || coalesce(hash, '-');
+  end loop;
+  return hashes;
+end;
+$$;
+-- Whether the statement raised nothing, answered with a refusal, and changed nothing.
+create function pg_temp.refused(statement text, code text default '42501') returns boolean language plpgsql as $$
+declare
+  before text := pg_temp.data();
+begin
+  perform pg_temp.start_clean();
+  execute statement;
+  return current_setting('response.status') = case code when '42501' then '403' else '400' end
+    and current_setting('response.headers') = format('[{"x-refusal":"%s"}]', code)
+    and pg_temp.data() = before;
+exception when others then
+  raise warning '% raised %: %', statement, sqlstate, sqlerrm;
+  return false;
+end;
+$$;
+
 -- Who did an entry of the log. Members cannot read actor_id, so it is read as postgres.
 create function pg_temp.author(entry_id uuid) returns uuid language sql security definer as $$
   select l.actor_id from public.audit_log l where l.id = entry_id;
@@ -89,9 +127,9 @@ select throws_ok($$ select public.set_currency('aaaaaaaa-0000-0000-0000-00000000
 
 -- Seller ---------------------------------------------------------------------
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000003');
-select throws_ok($$ select public.set_currency('aaaaaaaa-0000-0000-0000-000000000000', 'BRL') $$, '42501', null, 'seller cannot change the currency');
-select throws_ok($$ select public.set_time_zone('aaaaaaaa-0000-0000-0000-000000000000', 'UTC') $$, '42501', null, 'seller cannot change the time zone');
-select throws_ok($$ select public.get_time_zone('aaaaaaaa-0000-0000-0000-000000000000') $$, '42501', null, 'seller cannot read the time zone');
+select ok(pg_temp.refused($$ select public.set_currency('aaaaaaaa-0000-0000-0000-000000000000', 'BRL') $$), 'seller cannot change the currency');
+select ok(pg_temp.refused($$ select public.set_time_zone('aaaaaaaa-0000-0000-0000-000000000000', 'UTC') $$), 'seller cannot change the time zone');
+select ok(pg_temp.refused($$ select public.get_time_zone('aaaaaaaa-0000-0000-0000-000000000000') $$), 'seller cannot read the time zone');
 select throws_ok('select time_zone from public.organizations', '42501', null, 'nor from the table');
 select results_eq('select currency::text from public.organizations', array['USD'], 'seller reads the currency');
 select is(public.current_month('aaaaaaaa-0000-0000-0000-000000000000'), to_char(now() at time zone 'UTC', 'YYYY-MM-01')::date, 'seller gets the current month');
@@ -99,7 +137,7 @@ select pg_temp.act_as('a0000000-0000-0000-0000-000000000002');
 select throws_ok('select time_zone from public.organizations', '42501', null, 'manager reads the time zone only through the function');
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000001');
 select throws_ok('select time_zone from public.organizations', '42501', null, 'and so does the owner');
-select throws_ok($$ update public.organizations set time_zone = 'UTC' $$, '42501', null, 'no direct update');
+select ok(pg_temp.refused($$ update public.organizations set time_zone = 'UTC' $$), 'no direct update');
 
 -- Details of the company -----------------------------------------------------
 reset role;
@@ -140,17 +178,19 @@ from (values
 create temporary table details_before as select pg_temp.details() as value;
 select throws_ok(format('select pg_temp.save(%L)', jsonb_build_object(v.field, v.value)), 'SG043', 'Invalid company details', 'refused: ' || v.field || ', ' || v.name)
 from (values
-  ('name', 'missing', null), ('name', 'empty', ''), ('name', 'only spaces', '   '), ('name', '1 character', 'a'), ('name', '81 characters', repeat('a', 81)),
+  ('name', 'missing', null), ('name', '1 character', 'a'), ('name', '81 characters', repeat('a', 81)),
   ('legal_name', '121 characters', repeat('a', 121)), ('tax_id', '41 characters', repeat('a', 41)),
   ('email', '255 characters', repeat('a', 245) || '@b.example'), ('email', 'no at sign', 'aurora.example'), ('email', 'no dot', 'a@aurora'), ('email', 'a space', 'a b@aurora.example'),
   ('phone', '31 characters', repeat('1', 31)), ('phone', 'letters', '555 ext 1'), ('phone', 'no digit', '+ ()'),
   ('website', '201 characters', 'https://' || repeat('a', 193)), ('website', 'no protocol', 'aurora.example'), ('website', 'another protocol', 'javascript:alert(1)'), ('website', 'a space', 'https://a.example/a b')
 ) as v (field, name, value);
+select throws_ok(format('select pg_temp.save(%L)', jsonb_build_object('name', v.value)), 'SG045', 'The name needs a visible character', 'refused: name, ' || v.name)
+from (values ('empty', ''), ('only spaces', '   ')) as v (name, value);
 select is(pg_temp.details(), (select value from details_before), 'nothing that was refused changed anything');
 
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000003');
-select throws_ok('select pg_temp.details()', '42501', 'Only owners and managers of this organization can do this', 'seller cannot read the details');
-select throws_ok($$ select public.set_company_details('aaaaaaaa-0000-0000-0000-000000000000', 'Mine', '', '', '', '', '') $$, '42501', 'Only owners and managers of this organization can do this', 'nor change them');
+select ok(pg_temp.refused('select pg_temp.details()'), 'seller cannot read the details');
+select ok(pg_temp.refused($$ select public.set_company_details('aaaaaaaa-0000-0000-0000-000000000000', 'Mine', '', '', '', '', '') $$), 'nor change them');
 select throws_ok('select legal_name from public.organizations', '42501', null, 'nor read them from the table');
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000001');
 select throws_ok(format('select %I from public.organizations', v.field), '42501', null, 'not even the owner reads it from the table: ' || v.field)

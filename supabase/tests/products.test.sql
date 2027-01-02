@@ -8,6 +8,44 @@ create function pg_temp.act_as(user_id uuid) returns void language sql as $$
          set_config('role', 'authenticated', true);
 $$;
 
+-- Every call of the app has its own transaction, and here all of them share one. So each statement
+-- starts clean: without the answer of the one before, and with its attempts two minutes older.
+create function pg_temp.start_clean() returns void language sql security definer as $$
+  select set_config(s, '', true) from unnest(array['response.status', 'response.headers', 'app.direct_write', 'app.direct_call']) s;
+  select set_config('app.noted_' || replace(o.id::text, '-', ''), '', true) from public.organizations o;
+  update public.audit_log set created_at = created_at - interval '2 minutes' where action = 'access.refused';
+$$;
+-- Changes when any table does. The attempts do not count.
+create function pg_temp.data() returns text language plpgsql security definer as $$
+declare
+  hash text;
+  hashes text := '';
+  t text;
+begin
+  for t in select c.relname from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' order by 1 loop
+    execute format('select sum(hashtextextended(r::text, 0))::text from public.%I r', t)
+      || case t when 'audit_log' then ' where r.action <> ''access.refused''' else '' end into hash;
+    hashes := hashes || coalesce(hash, '-');
+  end loop;
+  return hashes;
+end;
+$$;
+-- Whether the statement raised nothing, answered with a refusal, and changed nothing.
+create function pg_temp.refused(statement text, code text default '42501') returns boolean language plpgsql as $$
+declare
+  before text := pg_temp.data();
+begin
+  perform pg_temp.start_clean();
+  execute statement;
+  return current_setting('response.status') = case code when '42501' then '403' else '400' end
+    and current_setting('response.headers') = format('[{"x-refusal":"%s"}]', code)
+    and pg_temp.data() = before;
+exception when others then
+  raise warning '% raised %: %', statement, sqlstate, sqlerrm;
+  return false;
+end;
+$$;
+
 -- Who did an entry of the log. Members cannot read actor_id, so it is read as postgres.
 create function pg_temp.author(entry_id uuid) returns uuid language sql security definer as $$
   select l.actor_id from public.audit_log l where l.id = entry_id;
@@ -114,22 +152,22 @@ select is((select price from public.products where id = 'a6000000-0000-0000-0000
 
 -- Who can write and read -----------------------------------------------------
 select pg_temp.act_as('c0000000-0000-0000-0000-000000000001');
-select throws_ok(v.call, '42501', 'Only owners and managers of this organization can do this', 'an outsider cannot call ' || v.name)
+select ok(pg_temp.refused(v.call), 'an outsider cannot call ' || v.name)
 from (values
   ('create_product', $$ select public.create_product('aaaaaaaa-0000-0000-0000-000000000000', 'New', 1) $$),
   ('update_product', $$ select public.update_product('aaaaaaaa-0000-0000-0000-000000000000', 'a6000000-0000-0000-0000-000000000001', 'New', 1, 'NEW') $$),
   ('set_product_archived', $$ select public.set_product_archived('aaaaaaaa-0000-0000-0000-000000000000', 'a6000000-0000-0000-0000-000000000001', false) $$)
 ) as v (name, call);
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000003');
-select throws_ok(v.call, '42501', 'Only owners and managers of this organization can do this', 'a seller cannot call ' || v.name)
+select ok(pg_temp.refused(v.call), 'a seller cannot call ' || v.name)
 from (values
   ('create_product', $$ select public.create_product('aaaaaaaa-0000-0000-0000-000000000000', 'New', 1) $$),
   ('update_product', $$ select public.update_product('aaaaaaaa-0000-0000-0000-000000000000', 'a6000000-0000-0000-0000-000000000001', 'New', 1, 'NEW') $$),
   ('set_product_archived', $$ select public.set_product_archived('aaaaaaaa-0000-0000-0000-000000000000', 'a6000000-0000-0000-0000-000000000001', false) $$)
 ) as v (name, call);
-select throws_ok($$ insert into public.products (organization_id, name, code, price) values ('aaaaaaaa-0000-0000-0000-000000000000', 'New', 'NEW', 1) $$, '42501', null, 'a seller cannot insert');
-select throws_ok($$ update public.products set price = 1 $$, '42501', null, 'nor update');
-select throws_ok($$ delete from public.products $$, '42501', null, 'nor delete');
+select ok(pg_temp.refused($$ insert into public.products (organization_id, name, code, price) values ('aaaaaaaa-0000-0000-0000-000000000000', 'New', 'NEW', 1) $$), 'a seller cannot insert');
+select ok(pg_temp.refused($$ update public.products set price = 1 $$), 'nor update');
+select ok(pg_temp.refused($$ delete from public.products $$), 'nor delete');
 select is((select count(*) from public.products), 3::bigint, 'a seller who can record sales reads the products');
 reset role;
 delete from public.seller_permissions where seller_id = 'a1000000-0000-0000-0000-000000000003' and permission = 'record_sales';

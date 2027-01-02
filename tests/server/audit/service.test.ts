@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/server/supabase/server");
@@ -116,7 +117,7 @@ describe("getAudit", () => {
     });
   });
 
-  it.each(["webhook", "tv"])("finds what no person did, by %s, in all time", async (person) => {
+  it.each(["webhook", "tv", "outsider"])("finds what no member did, by %s, in all time", async (person) => {
     expect(await getAudit(organizationId, { period: "all", person }, "en")).toMatchObject({
       period: { option: "all" },
       person,
@@ -125,6 +126,19 @@ describe("getAudit", () => {
       from_day: undefined,
       to_day: undefined,
       done_by: person,
+    });
+  });
+
+  it("finds the blocked attempts, as the notice opens it", async () => {
+    const source = readFileSync("src/components/attempt-notices-client.tsx", "utf8");
+    const query = source.match(/\/org\/\$\{organizationId\}\/audit\?([^`]+)`/)?.[1];
+    const requested = Object.fromEntries(new URLSearchParams(query));
+    const audit = await getAudit(organizationId, requested, "en");
+    expect(audit).toMatchObject({ subject: "attempts", period: { option: "all" }, person: null });
+    expect(readEntries.mock.calls[0][1]).toMatchObject({
+      actions: ["access.refused", "tv.amounts_refused"],
+      from_day: undefined,
+      to_day: undefined,
     });
   });
 

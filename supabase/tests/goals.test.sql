@@ -15,6 +15,44 @@ create function pg_temp.act_as(user_id uuid) returns void language sql as $$
          set_config('role', 'authenticated', true);
 $$;
 
+-- Every call of the app has its own transaction, and here all of them share one. So each statement
+-- starts clean: without the answer of the one before, and with its attempts two minutes older.
+create function pg_temp.start_clean() returns void language sql security definer as $$
+  select set_config(s, '', true) from unnest(array['response.status', 'response.headers', 'app.direct_write', 'app.direct_call']) s;
+  select set_config('app.noted_' || replace(o.id::text, '-', ''), '', true) from public.organizations o;
+  update public.audit_log set created_at = created_at - interval '2 minutes' where action = 'access.refused';
+$$;
+-- Changes when any table does. The attempts do not count.
+create function pg_temp.data() returns text language plpgsql security definer as $$
+declare
+  hash text;
+  hashes text := '';
+  t text;
+begin
+  for t in select c.relname from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' order by 1 loop
+    execute format('select sum(hashtextextended(r::text, 0))::text from public.%I r', t)
+      || case t when 'audit_log' then ' where r.action <> ''access.refused''' else '' end into hash;
+    hashes := hashes || coalesce(hash, '-');
+  end loop;
+  return hashes;
+end;
+$$;
+-- Whether the statement raised nothing, answered with a refusal, and changed nothing.
+create function pg_temp.refused(statement text, code text default '42501') returns boolean language plpgsql as $$
+declare
+  before text := pg_temp.data();
+begin
+  perform pg_temp.start_clean();
+  execute statement;
+  return current_setting('response.status') = case code when '42501' then '403' else '400' end
+    and current_setting('response.headers') = format('[{"x-refusal":"%s"}]', code)
+    and pg_temp.data() = before;
+exception when others then
+  raise warning '% raised %: %', statement, sqlstate, sqlerrm;
+  return false;
+end;
+$$;
+
 -- Who did an entry of the log. Members cannot read actor_id, so it is read as postgres.
 create function pg_temp.author(entry_id uuid) returns uuid language sql security definer as $$
   select l.actor_id from public.audit_log l where l.id = entry_id;
@@ -268,12 +306,12 @@ drop trigger refuse_audit on public.audit_log;
 
 -- No direct writes, not even for the owner -----------------------------------
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000001');
-select throws_ok($$ insert into public.goals (organization_id, period, target_amount) values ('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.month(9), 1) $$, '42501', null, 'goals: no direct insert');
-select throws_ok('update public.goals set target_amount = 1', '42501', null, 'goals: no direct update');
-select throws_ok('delete from public.goals', '42501', null, 'goals: no direct delete');
-select throws_ok($$ insert into public.audit_log (organization_id, actor_id, action, entity, entity_id, payload) values ('aaaaaaaa-0000-0000-0000-000000000000', 'a0000000-0000-0000-0000-000000000001', 'goal.created', 'goal', gen_random_uuid(), '{}') $$, '42501', null, 'audit_log: no direct insert');
-select throws_ok($$ update public.audit_log set payload = '{}' $$, '42501', null, 'audit_log: no direct update');
-select throws_ok('delete from public.audit_log', '42501', null, 'audit_log: no direct delete');
+select ok(pg_temp.refused($$ insert into public.goals (organization_id, period, target_amount) values ('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.month(9), 1) $$), 'goals: no direct insert');
+select ok(pg_temp.refused('update public.goals set target_amount = 1'), 'goals: no direct update');
+select ok(pg_temp.refused('delete from public.goals'), 'goals: no direct delete');
+select ok(pg_temp.refused($$ insert into public.audit_log (organization_id, actor_id, action, entity, entity_id, payload) values ('aaaaaaaa-0000-0000-0000-000000000000', 'a0000000-0000-0000-0000-000000000001', 'goal.created', 'goal', gen_random_uuid(), '{}') $$), 'audit_log: no direct insert');
+select ok(pg_temp.refused($$ update public.audit_log set payload = '{}' $$), 'audit_log: no direct update');
+select ok(pg_temp.refused('delete from public.audit_log'), 'audit_log: no direct delete');
 select throws_ok($$ select private.write_audit('aaaaaaaa-0000-0000-0000-000000000000', 'goal.created', 'goal', gen_random_uuid(), '{}') $$, '42501', null, 'audit_log: the internal function is not callable');
 
 -- Reading, and who cannot ----------------------------------------------------
@@ -286,9 +324,9 @@ select isnt_empty('select id from public.goals', 'and the goals');
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000003');
 select is_empty('select id from public.audit_log', 'seller cannot read the audit log');
 select is_empty('select id from public.goals', 'nor any goal, not even their own');
-select throws_ok($$ select pg_temp.save(0, 'ana', '1') $$, '42501', 'Only owners and managers of this organization can do this', 'seller cannot save goals');
+select ok(pg_temp.refused($$ select pg_temp.save(0, 'ana', '1') $$), 'seller cannot save goals');
 select pg_temp.act_as('b0000000-0000-0000-0000-000000000001');
-select throws_ok($$ select pg_temp.save(0, 'ana', '1') $$, '42501', 'Only owners and managers of this organization can do this', 'nor can someone of another organization');
+select ok(pg_temp.refused($$ select pg_temp.save(0, 'ana', '1') $$), 'nor can someone of another organization');
 select set_config('request.jwt.claims', '{"role":"anon"}', true), set_config('role', 'anon', true);
 select throws_ok($$ select public.set_goals('aaaaaaaa-0000-0000-0000-000000000000', '2099-01-01', '[]') $$, '42501', 'permission denied for function set_goals', 'nor someone signed out');
 

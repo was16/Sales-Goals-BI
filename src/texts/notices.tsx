@@ -1,13 +1,11 @@
 import type { ReactNode } from "react";
 import { defineTexts } from "@/lib/texts";
 
-/** About attempts to see the amounts that the TV link hides. */
+/** About blocked attempts. Who and what come from the texts of the audit, already as sentences. */
 export const noticesTexts = defineTexts({
   en: {
     title: "Notices",
-    attempt: (organization: ReactNode) => (
-      <>Someone tried to see the hidden amounts on the TV of {organization}. It was blocked.</>
-    ),
+    attempt: (organization: ReactNode) => <>Blocked attempt in {organization}</>,
     recorded: (count: number, text: string, day: string, time: string) =>
       count === 1
         ? `Recorded on ${day} at ${time}.`
@@ -18,11 +16,7 @@ export const noticesTexts = defineTexts({
   },
   "pt-BR": {
     title: "Avisos",
-    attempt: (organization) => (
-      <>
-        Alguém tentou ver os valores ocultos na TV de {organization}. A tentativa foi bloqueada.
-      </>
-    ),
+    attempt: (organization) => <>Tentativa bloqueada em {organization}</>,
     recorded: (count, text, day, time) =>
       count === 1
         ? `Registrada em ${day}, às ${time}.`

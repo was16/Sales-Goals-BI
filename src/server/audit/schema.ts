@@ -18,7 +18,9 @@ export const ACTIONS_BY_SUBJECT = {
     "calendar_date.removed",
   ],
   integrations: ["token.created", "token.revoked"],
-  tv: ["tv.settings_changed", "tv.link_created", "tv.link_ended", "tv.amounts_refused"],
+  tv: ["tv.settings_changed", "tv.link_created", "tv.link_ended"],
+  // What was refused, of any subject.
+  attempts: ["access.refused", "tv.amounts_refused"],
 } as const;
 
 export type Subject = keyof typeof ACTIONS_BY_SUBJECT;
@@ -121,6 +123,11 @@ export const PAYLOADS = {
   "tv.settings_changed": change(tvSettingsSchema),
   "tv.link_created": z.object({ replaced: z.boolean() }),
   "tv.link_ended": z.object({}),
+  /** The target is a function, or a table with what was tried straight in it. */
+  "access.refused": z.object({
+    target: z.string(),
+    operation: z.enum(["insert", "update", "delete"]).optional(),
+  }),
   "tv.amounts_refused": z.object({}),
 } satisfies Record<Action, z.ZodType>;
 

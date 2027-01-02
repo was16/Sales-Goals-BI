@@ -8,6 +8,44 @@ create function pg_temp.act_as(user_id uuid) returns void language sql as $$
          set_config('role', 'authenticated', true);
 $$;
 
+-- Every call of the app has its own transaction, and here all of them share one. So each statement
+-- starts clean: without the answer of the one before, and with its attempts two minutes older.
+create function pg_temp.start_clean() returns void language sql security definer as $$
+  select set_config(s, '', true) from unnest(array['response.status', 'response.headers', 'app.direct_write', 'app.direct_call']) s;
+  select set_config('app.noted_' || replace(o.id::text, '-', ''), '', true) from public.organizations o;
+  update public.audit_log set created_at = created_at - interval '2 minutes' where action = 'access.refused';
+$$;
+-- Changes when any table does. The attempts do not count.
+create function pg_temp.data() returns text language plpgsql security definer as $$
+declare
+  hash text;
+  hashes text := '';
+  t text;
+begin
+  for t in select c.relname from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' order by 1 loop
+    execute format('select sum(hashtextextended(r::text, 0))::text from public.%I r', t)
+      || case t when 'audit_log' then ' where r.action <> ''access.refused''' else '' end into hash;
+    hashes := hashes || coalesce(hash, '-');
+  end loop;
+  return hashes;
+end;
+$$;
+-- Whether the statement raised nothing, answered with a refusal, and changed nothing.
+create function pg_temp.refused(statement text, code text default '42501') returns boolean language plpgsql as $$
+declare
+  before text := pg_temp.data();
+begin
+  perform pg_temp.start_clean();
+  execute statement;
+  return current_setting('response.status') = case code when '42501' then '403' else '400' end
+    and current_setting('response.headers') = format('[{"x-refusal":"%s"}]', code)
+    and pg_temp.data() = before;
+exception when others then
+  raise warning '% raised %: %', statement, sqlstate, sqlerrm;
+  return false;
+end;
+$$;
+
 -- Who did an entry of the log. Members cannot read actor_id, so it is read as postgres.
 create function pg_temp.author(entry_id uuid) returns uuid language sql security definer as $$
   select l.actor_id from public.audit_log l where l.id = entry_id;
@@ -104,7 +142,7 @@ select results_eq(
   $$ values ('a1000000-0000-0000-0000-000000000003'::uuid, 100.50, pg_temp.day(0), now(), null::timestamptz) $$,
   'a seller records in their own name, today');
 select is(public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.items(50), 'a1000000-0000-0000-0000-000000000003'), 2, 'the next one has number 2, and a seller can name themselves');
-select throws_ok($$ select public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.items(50), 'a1000000-0000-0000-0000-000000000004') $$, '42501', null, 'a seller cannot record for a colleague');
+select ok(pg_temp.refused($$ select public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.items(50), 'a1000000-0000-0000-0000-000000000004') $$), 'a seller cannot record for a colleague');
 select pg_temp.act_as('b0000000-0000-0000-0000-000000000002');
 select is(public.record_sale('bbbbbbbb-0000-0000-0000-000000000000', pg_temp.items(10, 'b6000000-0000-0000-0000-000000000001')), 1, 'another organization has its own numbers');
 
@@ -251,7 +289,7 @@ select is_empty(
   $$ select l.id from public.audit_log l where l.entity = 'sale_return'
      and not exists (select 1 from public.sale_returns r where r.id = l.entity_id) $$,
   'each entry about a return points to it');
-select is((select count(*) from public.audit_log), 11::bigint, 'one entry for each write, and none for refused ones');
+select is((select count(*) from public.audit_log where action <> 'access.refused'), 11::bigint, 'one entry for each write, and none for refused ones');
 
 -- Permissions ----------------------------------------------------------------
 -- Bia has a sale of today (3) and one of yesterday with a return of today.
@@ -261,22 +299,22 @@ insert into public.sales (organization_id, number, seller_id, amount, sold_on) v
 insert into public.sale_returns (organization_id, sale_id, amount, returned_on) values
   ('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.sale(1005), 30, pg_temp.day(0));
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000004');
-select throws_ok($$ select public.cancel_sale('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.sale(3)) $$, '42501', null, 'without permission, a seller cannot cancel their own sale');
-select throws_ok($$ select public.return_sale('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.sale(1005), 1) $$, '42501', null, 'nor return it');
-select throws_ok($$ select public.cancel_return('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.return_of(1005)) $$, '42501', null, 'nor cancel its return');
+select ok(pg_temp.refused($$ select public.cancel_sale('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.sale(3)) $$), 'without permission, a seller cannot cancel their own sale');
+select ok(pg_temp.refused($$ select public.return_sale('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.sale(1005), 1) $$), 'nor return it');
+select ok(pg_temp.refused($$ select public.cancel_return('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.return_of(1005)) $$), 'nor cancel its return');
 
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000003');
-select throws_ok($$ select public.cancel_sale('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.sale(3)) $$, 'SG008', 'Sale not found', 'a seller cannot cancel the sale of a colleague');
-select throws_ok($$ select public.cancel_sale('aaaaaaaa-0000-0000-0000-000000000000', '99999999-0000-0000-0000-000000000001') $$, 'SG008', 'Sale not found', 'with the same error as for an unknown sale');
-select throws_ok($$ select public.return_sale('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.sale(1005), 1) $$, 'SG008', 'Sale not found', 'a seller cannot return the sale of a colleague');
-select throws_ok($$ select public.return_sale('aaaaaaaa-0000-0000-0000-000000000000', '99999999-0000-0000-0000-000000000001', 1) $$, 'SG008', 'Sale not found', 'with the same error as for an unknown sale');
-select throws_ok($$ select public.cancel_return('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.return_of(1005)) $$, 'SG008', 'Sale not found', 'a seller cannot cancel the return of a colleague');
-select throws_ok($$ select public.cancel_return('aaaaaaaa-0000-0000-0000-000000000000', '99999999-0000-0000-0000-000000000001') $$, 'SG008', 'Sale not found', 'with the same error as for an unknown return');
+select ok(pg_temp.refused($$ select public.cancel_sale('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.sale(3)) $$, 'SG008'), 'a seller cannot cancel the sale of a colleague');
+select ok(pg_temp.refused($$ select public.cancel_sale('aaaaaaaa-0000-0000-0000-000000000000', '99999999-0000-0000-0000-000000000001') $$, 'SG008'), 'with the same error as for an unknown sale');
+select ok(pg_temp.refused($$ select public.return_sale('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.sale(1005), 1) $$, 'SG008'), 'a seller cannot return the sale of a colleague');
+select ok(pg_temp.refused($$ select public.return_sale('aaaaaaaa-0000-0000-0000-000000000000', '99999999-0000-0000-0000-000000000001', 1) $$, 'SG008'), 'with the same error as for an unknown sale');
+select ok(pg_temp.refused($$ select public.cancel_return('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.return_of(1005)) $$, 'SG008'), 'a seller cannot cancel the return of a colleague');
+select ok(pg_temp.refused($$ select public.cancel_return('aaaaaaaa-0000-0000-0000-000000000000', '99999999-0000-0000-0000-000000000001') $$, 'SG008'), 'with the same error as for an unknown return');
 
 reset role;
 delete from public.seller_permissions where seller_id = 'a1000000-0000-0000-0000-000000000004';
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000004');
-select throws_ok($$ select public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.items(1)) $$, '42501', null, 'without permission, a seller cannot record');
+select ok(pg_temp.refused($$ select public.record_sale('aaaaaaaa-0000-0000-0000-000000000000', pg_temp.items(1)) $$), 'without permission, a seller cannot record');
 
 -- Reading --------------------------------------------------------------------
 select set_eq('select number from public.sales', array[3, 1005], 'a seller always reads their own sales, and no others');

@@ -95,6 +95,12 @@ function salesMessage(error: { code: string }): Message {
   }
 }
 
+/**
+ * For who lost the permission with the page open. Without a call, it is not recorded as an attempt to
+ * get around the app. The database checks it again.
+ */
+const REFUSED = { error: salesError({ code: "42501" }) };
+
 /** Only the database works out the day, so that the pages and the write functions always agree. */
 async function getToday(organizationId: string) {
   const supabase = await createClient();
@@ -317,7 +323,8 @@ export async function recordSale({
 }: z.infer<typeof recordSaleSchema>): Promise<
   { number: number; error?: never } | { error: Problem }
 > {
-  await requireOrganization(organizationId);
+  const { permissions } = await requireOrganization(organizationId);
+  if (!permissions.includes("record_sales")) return REFUSED;
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("record_sale", {
     organization_id: organizationId,
@@ -331,7 +338,8 @@ export async function cancelSale({
   organizationId,
   saleId,
 }: z.infer<typeof cancelSaleSchema>): Promise<{ error?: Problem }> {
-  await requireOrganization(organizationId);
+  const { permissions } = await requireOrganization(organizationId);
+  if (!permissions.includes("cancel_sales")) return REFUSED;
   const supabase = await createClient();
   const { error } = await supabase.rpc("cancel_sale", {
     organization_id: organizationId,
@@ -346,7 +354,8 @@ export async function returnSale({
   amount,
   items,
 }: z.infer<typeof returnSaleSchema>): Promise<{ error?: Problem }> {
-  await requireOrganization(organizationId);
+  const { permissions } = await requireOrganization(organizationId);
+  if (!permissions.includes("return_sales")) return REFUSED;
   const supabase = await createClient();
   const { error } = await supabase.rpc("return_sale", {
     organization_id: organizationId,
@@ -363,7 +372,8 @@ export async function cancelReturn({
   organizationId,
   returnId,
 }: z.infer<typeof cancelReturnSchema>): Promise<{ error?: Problem }> {
-  await requireOrganization(organizationId);
+  const { permissions } = await requireOrganization(organizationId);
+  if (!permissions.includes("return_sales")) return REFUSED;
   const supabase = await createClient();
   const { error } = await supabase.rpc("cancel_return", {
     organization_id: organizationId,

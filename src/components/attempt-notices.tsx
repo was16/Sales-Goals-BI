@@ -15,8 +15,8 @@ async function managesAnOrganization() {
 }
 
 /**
- * Tells owners and managers about attempts to see hidden amounts. Goes last in the page, inside a
- * Suspense without a fallback, so that the page does not wait for it.
+ * Tells owners and managers about blocked attempts. Goes last in the page, inside a Suspense without
+ * a fallback, so that the page does not wait for it.
  */
 export async function AttemptNotices({ isTv }: { isTv?: boolean }) {
   if (!(await managesAnOrganization())) return null;

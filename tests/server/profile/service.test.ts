@@ -71,10 +71,13 @@ describe("saveProfile", () => {
     );
   });
 
-  it("stops at a name that the database refuses", async () => {
-    answers.rpc.mockReturnValue({ error: { code: "SG044" } });
+  it.each([
+    ["SG044", "Use 2 to 80 characters."],
+    ["SG045", "Use at least one visible character."],
+  ])("stops at a name that the database refuses with %s", async (code, message) => {
+    answers.rpc.mockReturnValue({ error: { code } });
     const { error, savedName } = await save("Ana Souza");
-    expect(inEnglish(error)).toEqual({ errors: { name: ["Use 2 to 80 characters."] } });
+    expect(inEnglish(error)).toEqual({ errors: { name: [message] } });
     expect(savedName).toBeUndefined();
     expect(calls).toEqual([NAME_CALL]);
   });

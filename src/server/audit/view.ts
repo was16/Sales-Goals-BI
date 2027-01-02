@@ -223,6 +223,7 @@ const DESCRIPTIONS: {
   },
   "tv.link_created": (link, { texts }) => ({ text: texts.sentences["tv.link_created"](link) }),
   "tv.link_ended": (_, { texts }) => ({ text: texts.sentences["tv.link_ended"]() }),
+  "access.refused": (attempt, { texts }) => ({ text: refusedText(attempt, texts.refused) }),
   "tv.amounts_refused": (_, { texts }) => ({ text: texts.sentences["tv.amounts_refused"]() }),
 };
 
@@ -233,6 +234,17 @@ function describeDate(
 ): Description {
   const date = { name, day: format.day(day), isDayOff: kind === "day_off", repeats };
   return { text: texts.sentences[action](date) };
+}
+
+/** A target that the app does not know has its technical name. */
+function refusedText(
+  { target, operation }: Payloads["access.refused"],
+  texts: Context["texts"]["refused"],
+) {
+  const nameIn = (names: Record<string, string>) =>
+    Object.hasOwn(names, target) ? names[target] : undefined;
+  if (operation === undefined) return nameIn(texts.calls) ?? texts.call(target);
+  return texts.writes[operation](nameIn(texts.tables) ?? target);
 }
 
 const isAction = (action: string): action is Action => Object.hasOwn(PAYLOADS, action);
@@ -285,7 +297,7 @@ export function toEntry(row: EntryRow, language: Language): Entry {
   return {
     id,
     subject: subjectOf(action),
-    isBlocked: action === "tv.amounts_refused",
+    isBlocked: ACTIONS_BY_SUBJECT.attempts.some((blocked: string) => blocked === action),
     day,
     time,
     author: toAuthor(row, context),

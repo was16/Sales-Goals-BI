@@ -10,6 +10,7 @@ import type { Database } from "@/types/database";
 import {
   organizationIdSchema,
   TIME_ZONE_MESSAGE,
+  VISIBLE_MESSAGE,
   type companyDetailsSchema,
   type createOrganizationSchema,
   type setCurrencySchema,
@@ -88,7 +89,7 @@ export async function requireAnyPermission(
 }
 
 /** Translates the error codes about settings; rethrows anything else. */
-export function settingsError(error: { code: string }): Problem {
+export function settingsError(error: { code: string; details?: string | null }): Problem {
   switch (error.code) {
     case "SG006":
       return {
@@ -101,6 +102,11 @@ export function settingsError(error: { code: string }): Problem {
     // Only if the database refuses what the schema accepted.
     case "SG043":
       return { message: { sentence: "Check the details and try again." } };
+    // Creating an organization sends two names, so the database says which one.
+    case "SG045": {
+      const field = error.details === "display_name" ? "displayName" : "name";
+      return { errors: { [field]: [{ sentence: VISIBLE_MESSAGE }] } };
+    }
     default:
       throw error;
   }

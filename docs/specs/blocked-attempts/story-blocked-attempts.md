@@ -1,6 +1,6 @@
 # Story — Notice of every blocked attempt
 
-> **Status:** In progress (2027-01-02). Rev. 5, accepted by the user. Analysis: GO in round 4, 10/10. [Spec](spec-blocked-attempts.md) approved in round 3, score 4.6
+> **Status:** Implemented (2027-01-02) and tested by the user. Rev. 5, accepted by the user. Analysis: GO in round 4, 10/10. [Spec](spec-blocked-attempts.md) approved in round 3, score 4.6
 > **Branch (proposed):** `feat/blocked-attempts`
 > **Original request:** "fiz o merge, pode iniciar-demanda dos avisos na branch nova", about the story of `docs/PROJECT_BRIEF.md` §6: "**Notice of every blocked attempt** (after V5) — Owner/manager also gets a notice when someone calls the database directly to do what the app does not let them do, such as a seller who tries to create or change a product. Today only the attempts to see hidden amounts with the TV link give one." The user's rule behind it (2026-12-28): "o bloqueio deve ser sempre em ambos os lugares, n so na tela, na validacao do banco tbm deve ter o bloqueio, se alguem tentar deve bloquear a avisar q teve a tentativa". Names made only of invisible characters were added to this story when V5 was closed.
 > **Working rule:** the agent applies migrations to the local Supabase only; remote databases are the user's job; no commit without an explicit request.
@@ -80,39 +80,47 @@ The story also closes a gap that the validation of V5 found: a direct call can s
 
 ## 4. Acceptance criteria
 
-- [ ] **AC1** Given a seller, when they call the function that creates a product, or insert a row in the products, or change or delete an existing one straight in the table, then nothing changes, the answer is 403, and the audit has one entry for each, with their name and what they tried.
-- [ ] **AC2** The same holds, with `POST`, for every function that refuses by role or permission, and for the insert, update and delete of every table. The test takes every table of `public` and every function of `public` that `authenticated` can call, except a list with a reason for each one, so that a new one cannot be forgotten. Inserting an organization is one of them, because there is no organization to record it in.
-- [ ] **AC3** No call that works today is refused, and no call that is refused today works, for owner, manager, seller and non-member. The exception is writing straight to `invitations` (D15). Nothing that the app does leaves an entry of an attempt, also for the owner of one organization who is a seller in another and creates and revokes invitations.
-- [ ] **AC4** An attempt of a seller, or of someone outside, gives a notice to the owner and the managers of that organization, without reloading. One of a manager gives it only to the owner, and not to other managers. One of the owner gives none. A manager does not find their own attempts in the audit, neither on the page nor reading the function or the table directly, and no announcement reaches them. The owner and the other managers find them.
-- [ ] **AC5** Someone outside appears as "Someone outside the organization" in the notice and in the audit, can be found with the filter, and nothing that owners or managers can read, also with a direct call, identifies them. This stays so after they join.
-- [ ] **AC6** Sellers and non-members get no notice, and the answer that they get does not say that the attempt was recorded.
-- [ ] **AC7** A seller who uses the id of a sale or return of another seller gets the same status, headers and body as for an id that does not exist. The first is recorded, and the second is not. The same goes for the id of an organization that exists and one that does not.
-- [ ] **AC8** Repeating the same attempt within a minute is refused and adds no entry. A different one adds another, up to 10 a minute for a person in an organization.
-- [ ] **AC9** The notice counts both kinds of attempt in one card for each organization, describes the last one, opens the audit with the subject "Blocked attempts" and all periods, and comes back after a dismissal only with a later attempt.
-- [ ] **AC10** That subject lists both kinds, also the ones from before this story, and has the button that turns the TV link off. Old addresses with the subject TV still work.
-- [ ] **AC11** Someone in two organizations who changes or deletes rows straight in a table, by their id or by the organization, is recorded only in the organization of the rows, also when they cannot read them. The answer never has data of a hidden row, and its status, headers and body do not tell whether there was one. This includes a filter or a value that fails, the rows asked back, their count and related tables.
-- [ ] **AC12** Refusals by a rule (D3), 404 pages of the app and reading tables leave no entry.
-- [ ] **AC13** With the record or the announcement failing, the action is still refused.
-- [ ] **AC14** When the permission of a person is removed while they use the app, the app shows the same messages as today, never a success for something that was refused, and leaves no entry of an attempt, also when recording, canceling or returning a sale.
-- [ ] **AC15** A name of a person or of an organization made only of spaces, tabs, zero-width or other invisible characters is refused on the page, with a message in the language of the person, and in the database. `José`, `李雷` and names with an emoji are accepted. An organization that already has such a name still records sales, and its company details are refused until the name is visible. The same goes for the profile of a person with such a name, also when only the language changes. The same examples run on the page and in the database.
-- [ ] **AC16** Notice and audit are in both languages. The webhook and the TV link answer exactly as before.
-- [ ] **AC17** Lint, typecheck, build, `npm test`, `test:db` and `test:parity` are green, with new tests for the criteria above.
+- [x] **AC1** Given a seller, when they call the function that creates a product, or insert a row in the products, or change or delete an existing one straight in the table, then nothing changes, the answer is 403, and the audit has one entry for each, with their name and what they tried.
+- [x] **AC2** The same holds, with `POST`, for every function that refuses by role or permission, and for the insert, update and delete of every table. The test takes every table of `public` and every function of `public` that `authenticated` can call, except a list with a reason for each one, so that a new one cannot be forgotten. Inserting an organization is one of them, because there is no organization to record it in.
+- [x] **AC3** No call that works today is refused, and no call that is refused today works, for owner, manager, seller and non-member. The exception is writing straight to `invitations` (D15). Nothing that the app does leaves an entry of an attempt, also for the owner of one organization who is a seller in another and creates and revokes invitations.
+- [x] **AC4** An attempt of a seller, or of someone outside, gives a notice to the owner and the managers of that organization, without reloading. One of a manager gives it only to the owner, and not to other managers. One of the owner gives none. A manager does not find their own attempts in the audit, neither on the page nor reading the function or the table directly, and no announcement reaches them. The owner and the other managers find them.
+- [x] **AC5** Someone outside appears as "Someone outside the organization" in the notice and in the audit, can be found with the filter, and nothing that owners or managers can read, also with a direct call, identifies them. This stays so after they join.
+- [x] **AC6** Sellers and non-members get no notice, and the answer that they get does not say that the attempt was recorded.
+- [x] **AC7** A seller who uses the id of a sale or return of another seller gets the same status, headers and body as for an id that does not exist. The first is recorded, and the second is not. The same goes for the id of an organization that exists and one that does not.
+- [x] **AC8** Repeating the same attempt within a minute is refused and adds no entry. A different one adds another, up to 10 a minute for a person in an organization.
+- [x] **AC9** The notice counts both kinds of attempt in one card for each organization, describes the last one, opens the audit with the subject "Blocked attempts" and all periods, and comes back after a dismissal only with a later attempt.
+- [x] **AC10** That subject lists both kinds, also the ones from before this story, and has the button that turns the TV link off. Old addresses with the subject TV still work.
+- [x] **AC11** Someone in two organizations who changes or deletes rows straight in a table, by their id or by the organization, is recorded only in the organization of the rows, also when they cannot read them. The answer never has data of a hidden row, and its status, headers and body do not tell whether there was one. This includes a filter or a value that fails, the rows asked back, their count and related tables.
+- [x] **AC12** Refusals by a rule (D3), 404 pages of the app and reading tables leave no entry.
+- [x] **AC13** With the record or the announcement failing, the action is still refused.
+- [x] **AC14** When the permission of a person is removed while they use the app, the app shows the same messages as today, never a success for something that was refused, and leaves no entry of an attempt, also when recording, canceling or returning a sale.
+- [x] **AC15** A name of a person or of an organization made only of spaces, tabs, zero-width or other invisible characters is refused on the page, with a message in the language of the person, and in the database. `José`, `李雷` and names with an emoji are accepted. An organization that already has such a name still records sales, and its company details are refused until the name is visible. The same goes for the profile of a person with such a name, also when only the language changes. The same examples run on the page and in the database.
+- [x] **AC16** Notice and audit are in both languages. The webhook and the TV link answer exactly as before.
+- [x] **AC17** Lint, typecheck, build, `npm test`, `test:db` and `test:parity` are green, with new tests for the criteria above.
 
 ## 5. Tasks
 
-- [ ] Migration — refusals of the functions and of the tables, record, recipients, announcement, audit, rule of the names; with the rollback SQL in the spec. Applied locally by the agent, remotely by the user
-- [ ] Generated types
-- [ ] `src/server/supabase/` — a refused call is always an error with its code
-- [ ] `src/server/sales/`, `src/server/invitations/` — check first (D16), functions for invitations (D15)
-- [ ] `src/server/notices/`, `/notices`, notice card and its texts
-- [ ] `src/server/audit/`, audit page and its texts
-- [ ] `src/server/organizations/schema.ts` — visible characters
-- [ ] Database tests — the answer of a refusal changes in all files, plus new tests
-- [ ] Unit tests
-- [ ] Documentation — README (notices, audit), `docs/PROJECT_BRIEF.md` (§5 and the story)
-- [ ] Manual test (spec §5)
+- [x] Migration — refusals of the functions and of the tables, record, recipients, announcement, audit, rule of the names; with the rollback SQL in the spec. Applied locally by the agent, remotely by the user
+- [x] Generated types
+- [x] `src/server/supabase/` — a refused call is always an error with its code
+- [x] `src/server/sales/`, `src/server/invitations/` — check first (D16), functions for invitations (D15)
+- [x] `src/server/notices/`, `/notices`, notice card and its texts
+- [x] `src/server/audit/`, audit page and its texts
+- [x] `src/server/organizations/schema.ts` — visible characters
+- [x] Database tests — the answer of a refusal changes in all files, plus new tests
+- [x] Unit tests
+- [x] Documentation — README (notices, audit), `docs/PROJECT_BRIEF.md` (§5 and the story)
+- [x] Manual test (spec §5), by the user
 
-**File List:** *(filled in during implementation)*
+**File List:**
+
+- New: `supabase/migrations/20270106120000_blocked_attempts.sql`, `supabase/tests/attempts.test.sql`, `src/server/supabase/refusal.ts`, `src/lib/visible.ts`, `tests/visible-names.json`, `tests/lib/visible.test.ts`, `tests/server/supabase/refusal.test.ts`
+- Generated: `src/types/database.ts`
+- Server: `src/server/supabase/{server,public}.ts`, `src/server/sales/service.ts`, `src/server/invitations/{service,actions}.ts`, `src/server/notices/{schema,service}.ts`, `src/server/audit/{schema,service,view}.ts`, `src/server/organizations/{schema,service}.ts`, `src/server/profile/service.ts`
+- Pages and texts: `src/app/org/[orgId]/audit/page.tsx`, `src/app/notices/route.ts` (a comment), `src/components/attempt-notices-client.tsx`, `src/components/attempt-notices.tsx` (a comment), `src/texts/{audit,messages}.ts`, `src/texts/notices.tsx`
+- Database tests: `supabase/tests/{audit,calendar,dashboard,goals,invitations,permissions,products,profile,sales,settings,tenant_isolation,tv,webhook}.test.sql`
+- Unit tests: `tests/server/actions.test.ts`, `tests/server/audit/{schema,service,view}.test.ts`, `tests/server/invitations/invitations.test.ts`, `tests/server/notices/service.test.ts`, `tests/server/organizations/service.test.ts`, `tests/server/profile/service.test.ts`, `tests/server/sales/service.test.ts`, `tests/server/webhooks/handler.test.ts`
+- Documentation: `README.md`, `docs/PROJECT_BRIEF.md`, this story
 
 ## 6. Out of scope
 
