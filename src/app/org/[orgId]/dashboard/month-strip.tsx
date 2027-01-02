@@ -2,55 +2,47 @@ import { Check } from "lucide-react";
 import type { ComponentProps } from "react";
 import { ProgressBar } from "@/components/progress-bar";
 import { Card } from "@/components/ui/card";
-import { countText } from "@/lib/count";
-import { formatMoney, formatPercent, type Currency } from "@/lib/money";
+import type { Format } from "@/lib/format";
+import type { Currency } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import type { Summary, Today } from "@/server/dashboard/view";
+import { getFormat, getTexts } from "@/server/language";
+import { commonTexts } from "@/texts/common";
+import { dashboardTexts } from "@/texts/dashboard";
 
-function workingDaysLeftText({ workingDaysLeft, isWorkingDay }: Today) {
-  if (workingDaysLeft === 0) return "No more working days this month";
-  if (!isWorkingDay) return `${countText(workingDaysLeft, "working day")} left`;
-  if (workingDaysLeft === 1) return "Today is the last working day";
-  return `${countText(workingDaysLeft, "working day")} left, including today`;
+type Words = { texts: (typeof dashboardTexts)["en"]; format: Format };
+
+function workingDaysLeftText({ workingDaysLeft, isWorkingDay }: Today, { texts, format }: Words) {
+  const count = format.count(workingDaysLeft);
+  if (workingDaysLeft === 0) return texts.noDaysLeft;
+  if (!isWorkingDay) return texts.daysLeft(workingDaysLeft, count);
+  if (workingDaysLeft === 1) return texts.lastDay;
+  return texts.daysLeftWithToday(workingDaysLeft, count);
 }
 
 /** The lines of the block "Today". */
-function describeStatus(today: Today, currency: Currency) {
+function describeStatus(today: Today, currency: Currency, words: Words) {
+  const { texts, format } = words;
   const { isWorkingDay, net, status, dailyGoal } = today;
-  const netText = `${formatMoney(net, currency)} today`;
-  const daysLeftText = workingDaysLeftText(today);
-  const dayOff = isWorkingDay ? [] : ["Today is a day off."];
+  const netText = texts.netToday(format.money(net, currency));
+  const daysLeftText = workingDaysLeftText(today, words);
+  const dayOff = isWorkingDay ? [] : [texts.todayIsDayOff];
 
   switch (status) {
     case "open": {
-      const goalText = formatMoney(dailyGoal ?? 0, currency);
+      const goalText = format.money(dailyGoal ?? 0, currency);
       return isWorkingDay
-        ? [`Today's goal: ${goalText}`, netText, daysLeftText]
-        : [
-            ...dayOff,
-            netText,
-            `Goal for each of the next working days: ${goalText}`,
-            daysLeftText,
-          ];
+        ? [texts.todayGoal(goalText), netText, daysLeftText]
+        : [...dayOff, netText, texts.nextDaysGoal(goalText), daysLeftText];
     }
     case "reached_before":
-      return [...dayOff, "The goal of the month was reached before today.", netText, daysLeftText];
+      return [...dayOff, texts.reachedBefore, netText, daysLeftText];
     case "reached_today":
-      return [...dayOff, "The goal of the month was reached today.", netText, daysLeftText];
+      return [...dayOff, texts.reachedToday, netText, daysLeftText];
     case "reopened":
-      return [
-        ...dayOff,
-        "Returns of today brought the month below its goal. Daily goals start again on the next working day.",
-        netText,
-        daysLeftText,
-      ];
+      return [...dayOff, texts.reopened, netText, daysLeftText];
     case "no_days_left":
-      return [
-        isWorkingDay
-          ? "Returns of today brought the month below its goal, and today is the last working day."
-          : "No more working days this month.",
-        netText,
-      ];
+      return [isWorkingDay ? texts.reopenedOnLastDay : texts.monthIsOver, netText];
     case "no_goal":
       return [...dayOff, netText, daysLeftText];
   }
@@ -88,16 +80,26 @@ export function MonthStrip({
 
 const CELL = "min-w-0 bg-card p-4 leading-snug";
 
-function GoalCell({ title, goalLabel, summary, currency }: ComponentProps<typeof MonthStrip>) {
+async function GoalCell({
+  title,
+  goalLabel,
+  summary,
+  currency,
+}: ComponentProps<typeof MonthStrip>) {
+  const [texts, common, format] = await Promise.all([
+    getTexts(dashboardTexts),
+    getTexts(commonTexts),
+    getFormat(),
+  ]);
   const { net, goal, percent, difference, today } = summary;
 
   if (goal === null || percent === null || difference === null) {
     return (
       <div className={CELL}>
         <p className="text-muted-foreground">{title}</p>
-        <p className="font-heading text-3xl font-medium text-heading">{formatMoney(net, currency)}</p>
-        <p className="text-muted-foreground">Net amount</p>
-        <p>No goal for this month.</p>
+        <p className="font-heading text-3xl font-medium text-heading">{format.money(net, currency)}</p>
+        <p className="text-muted-foreground">{texts.netAmount}</p>
+        <p>{texts.noGoalThisMonth}</p>
       </div>
     );
   }
@@ -107,40 +109,46 @@ function GoalCell({ title, goalLabel, summary, currency }: ComponentProps<typeof
       <div className="flex flex-wrap justify-between gap-x-4 text-muted-foreground">
         <p>{goalLabel}</p>
         <p>
-          Net <span className="font-medium text-foreground">{formatMoney(net, currency)}</span> of{" "}
-          {formatMoney(goal, currency)}
+          {texts.netOfGoal(
+            <span className="font-medium text-foreground">{format.money(net, currency)}</span>,
+            format.money(goal, currency),
+          )}
         </p>
       </div>
       <div className="flex flex-wrap items-baseline gap-x-3">
-        <p className="font-heading text-3xl font-medium text-heading">{formatPercent(percent)}</p>
+        <p className="font-heading text-3xl font-medium text-heading">{format.percent(percent)}</p>
         {difference < 0 ? (
-          <p>{formatMoney(-difference, currency)} left</p>
+          <p>{texts.left(format.money(-difference, currency))}</p>
         ) : (
           <p className="flex flex-wrap items-center gap-x-2">
             <span className="flex items-center gap-1 font-medium">
               <Check aria-hidden className="size-4" />
-              Goal reached
+              {common.goalReached}
             </span>
-            {difference > 0 && <span>{formatMoney(difference, currency)} above the goal</span>}
+            {difference > 0 && <span>{texts.aboveGoal(format.money(difference, currency))}</span>}
           </p>
         )}
       </div>
       <ProgressBar percent={percent} mark={today?.daysPassedPercent ?? undefined} />
       {today && today.daysPassedPercent !== null && (
         <p className="mt-0.5 text-xs text-muted-foreground">
-          {formatPercent(today.daysPassedPercent)} of the working days passed
-          {today.isWorkingDay && ", with today"}
+          {(today.isWorkingDay ? texts.daysPassedWithToday : texts.daysPassed)(
+            format.percent(today.daysPassedPercent),
+          )}
         </p>
       )}
     </div>
   );
 }
 
-function TodayCell({ today, currency }: { today: Today; currency: Currency }) {
-  const [first, ...others] = describeStatus(today, currency);
+async function TodayCell({ today, currency }: { today: Today; currency: Currency }) {
+  const [texts, format] = await Promise.all([getTexts(dashboardTexts), getFormat()]);
+  const [first, ...others] = describeStatus(today, currency, { texts, format });
   return (
     <div className={CELL}>
-      <h3 className="font-sans text-sm font-normal tracking-normal text-muted-foreground">Today</h3>
+      <h3 className="font-sans text-sm font-normal tracking-normal text-muted-foreground">
+        {texts.today}
+      </h3>
       <p className="text-base font-medium">{first}</p>
       {others.map((line) => (
         <p key={line} className="text-[13px]">
@@ -151,35 +159,45 @@ function TodayCell({ today, currency }: { today: Today; currency: Currency }) {
   );
 }
 
-function ForecastCell({ today, currency }: { today: Today; currency: Currency }) {
+async function ForecastCell({ today, currency }: { today: Today; currency: Currency }) {
+  const [texts, format] = await Promise.all([getTexts(dashboardTexts), getFormat()]);
   const { forecast, workingDaysLeft } = today;
   return (
     <div className={CELL}>
-      <h3 className="font-sans text-sm font-normal tracking-normal text-muted-foreground">Forecast</h3>
+      <h3 className="font-sans text-sm font-normal tracking-normal text-muted-foreground">
+        {texts.forecast}
+      </h3>
       {forecast ? (
         <>
           <p className="font-heading text-xl font-medium text-heading">
-            {formatMoney(forecast.amount, currency)}
+            {format.money(forecast.amount, currency)}
           </p>
-          <p className="text-[13px] text-muted-foreground">At the current rate</p>
+          <p className="text-[13px] text-muted-foreground">{texts.currentRate}</p>
           {forecast.percent !== null && (
-            <p className="text-[13px]">{formatPercent(forecast.percent)} of the goal</p>
+            <p className="text-[13px]">{texts.ofGoal(format.percent(forecast.percent))}</p>
           )}
         </>
       ) : (
-        <p>
-          {workingDaysLeft === 0 ? "The working days of the month are over" : "No forecast yet"}
-        </p>
+        <p>{workingDaysLeft === 0 ? texts.daysAreOver : texts.noForecast}</p>
       )}
     </div>
   );
 }
 
-function TotalsCell({ summary, currency }: { summary: Summary; currency: Currency }) {
+async function TotalsCell({ summary, currency }: { summary: Summary; currency: Currency }) {
+  const [texts, common, format] = await Promise.all([
+    getTexts(dashboardTexts),
+    getTexts(commonTexts),
+    getFormat(),
+  ]);
   const { sold, returned, saleCount, returnCount, fullReturnCount } = summary;
   const totals = [
-    { label: "Sold", amount: sold, count: countText(saleCount, "sale") },
-    { label: "Returned", amount: returned, count: countText(returnCount, "return") },
+    { label: texts.sold, amount: sold, count: common.sales(saleCount, format.count(saleCount)) },
+    {
+      label: texts.returned,
+      amount: returned,
+      count: texts.returns(returnCount, format.count(returnCount)),
+    },
   ];
   return (
     <div className={CELL}>
@@ -189,7 +207,7 @@ function TotalsCell({ summary, currency }: { summary: Summary; currency: Currenc
             <dt className="text-muted-foreground">{label}</dt>
             <dd className="flex flex-wrap items-baseline gap-x-2">
               <span className="font-heading text-lg leading-tight font-medium text-heading">
-                {formatMoney(amount, currency)}
+                {format.money(amount, currency)}
               </span>
               <span className="text-[13px] text-muted-foreground">{count}</span>
             </dd>
@@ -197,7 +215,7 @@ function TotalsCell({ summary, currency }: { summary: Summary; currency: Currenc
         ))}
       </dl>
       {fullReturnCount > 0 && (
-        <p className="mt-1 text-xs text-muted-foreground">Sales returned in full do not count.</p>
+        <p className="mt-1 text-xs text-muted-foreground">{texts.fullReturns}</p>
       )}
     </div>
   );

@@ -25,7 +25,11 @@ const post = (body: string, type: string | null = "application/json") =>
 
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.mocked(getUser).mockResolvedValue({ id: "u1", email: "ana@example.com" });
+  vi.mocked(getUser).mockResolvedValue({
+    id: "u1",
+    email: "ana@example.com",
+    language: null,
+  });
 });
 
 describe("GET /notices", () => {

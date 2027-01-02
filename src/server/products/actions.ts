@@ -2,7 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import type { FormState } from "@/lib/form-state";
-import { parseForm } from "@/server/form";
+import { parseForm, tell } from "@/server/form";
+import { getLanguage } from "@/server/language";
+import { productsTexts } from "@/texts/products";
 import { archiveProductSchema, createProductSchema, updateProductSchema } from "./schema";
 import { archiveProduct, createProduct, updateProduct } from "./service";
 
@@ -13,34 +15,38 @@ function revalidateProducts(organizationId: string) {
 }
 
 export async function createProductAction(_: FormState, formData: FormData): Promise<FormState> {
-  const form = parseForm(createProductSchema, formData);
+  const language = await getLanguage();
+  const form = parseForm(createProductSchema, formData, language);
   if (form.state) return form.state;
 
-  const refused = await createProduct(form.data);
-  if (refused) return { ...refused, values: form.values };
+  const { error } = await createProduct(form.data);
+  if (error) return { ...tell(error, language), values: form.values };
 
   revalidateProducts(form.data.organizationId);
-  return { success: `${form.data.name} created.` };
+  return { success: productsTexts[language].created(form.data.name) };
 }
 
 export async function updateProductAction(_: FormState, formData: FormData): Promise<FormState> {
-  const form = parseForm(updateProductSchema, formData);
+  const language = await getLanguage();
+  const form = parseForm(updateProductSchema, formData, language);
   if (form.state) return form.state;
 
-  const refused = await updateProduct(form.data);
-  if (refused) return { ...refused, values: form.values };
+  const { error } = await updateProduct(form.data);
+  if (error) return { ...tell(error, language), values: form.values };
 
   revalidateProducts(form.data.organizationId);
-  return { success: `${form.data.name} saved.` };
+  return { success: productsTexts[language].saved(form.data.name) };
 }
 
 export async function archiveProductAction(_: FormState, formData: FormData): Promise<FormState> {
-  const form = parseForm(archiveProductSchema, formData);
+  const language = await getLanguage();
+  const form = parseForm(archiveProductSchema, formData, language);
   if (form.state) return form.state;
 
-  const refused = await archiveProduct(form.data);
-  if (refused) return { ...refused, values: form.values };
+  const { error } = await archiveProduct(form.data);
+  if (error) return { ...tell(error, language), values: form.values };
 
   revalidateProducts(form.data.organizationId);
-  return { success: form.data.archived ? "Product archived." : "Product restored." };
+  const texts = productsTexts[language];
+  return { success: form.data.archived ? texts.archived : texts.restored };
 }

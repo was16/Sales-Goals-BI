@@ -28,6 +28,9 @@ describe("parseGoal", () => {
 
   it.each([
     ["50,000", AMOUNT],
+    ["50000,00", AMOUNT],
+    ["50.000,00", AMOUNT],
+    ["50.000", AMOUNT],
     ["1.005", AMOUNT],
     ["-1", AMOUNT],
     ["abc", AMOUNT],
@@ -36,7 +39,7 @@ describe("parseGoal", () => {
     ["10000000000.00", "Enter an amount up to 9999999999.99."],
     ["9".repeat(400), "Enter an amount up to 9999999999.99."],
   ])("%j is refused", (text, error) => {
-    expect(parseGoal(text)).toEqual({ error });
+    expect(parseGoal(text)).toEqual({ error: { sentence: error } });
   });
 });
 
@@ -52,7 +55,7 @@ describe("parsePercent", () => {
   });
 
   it.each(["33,33", "33.333", "-1", "abc", "25%", "9".repeat(400)])("%j is refused", (text) => {
-    expect(parsePercent(text)).toEqual({ error: PERCENT });
+    expect(parsePercent(text)).toEqual({ error: { sentence: PERCENT } });
   });
 });
 

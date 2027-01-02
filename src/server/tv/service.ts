@@ -1,6 +1,7 @@
 import "server-only";
 import { notFound } from "next/navigation";
 import type { z } from "zod";
+import type { Problem } from "@/lib/form-state";
 import { TV_PERMISSIONS } from "@/lib/permissions";
 import { env } from "@/server/env";
 import { requireAnyPermission, requireManager } from "@/server/organizations/service";
@@ -48,7 +49,7 @@ export async function saveTvSettings({
   showCompany,
   showAmounts,
   order,
-}: z.infer<typeof tvSettingsFormSchema>): Promise<{ error?: string }> {
+}: z.infer<typeof tvSettingsFormSchema>): Promise<{ error?: Problem }> {
   await requireManager(organizationId);
   const supabase = await createClient();
   const { error } = await supabase.rpc("set_tv_settings", {
@@ -58,7 +59,7 @@ export async function saveTvSettings({
     show_amounts: showAmounts,
     ranking_order: order,
   });
-  if (error?.code === "SG026") return { error: PARTS_MESSAGE };
+  if (error?.code === "SG026") return { error: { errors: { parts: [{ sentence: PARTS_MESSAGE }] } } };
   if (error) throw error;
   return {};
 }

@@ -1,4 +1,10 @@
+<!-- The app always sends a redirect URL that already has a query string. -->
+{{ if eq (printf "%v" .Data.email_language) "pt-BR" }}
+<h2>Confirme seu email</h2>
+<p>Abra este link para terminar de criar sua conta no Sales Goals BI:</p>
+<p><a href="{{ .RedirectTo }}&token_hash={{ .TokenHash }}&type=email">Confirmar email</a></p>
+{{ else }}
 <h2>Confirm your email</h2>
 <p>Follow this link to finish creating your Sales Goals BI account:</p>
-<!-- The app always sends a redirect URL that already has a query string. -->
 <p><a href="{{ .RedirectTo }}&token_hash={{ .TokenHash }}&type=email">Confirm email</a></p>
+{{ end }}

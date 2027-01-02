@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("@/server/language", () => ({ getLanguage: vi.fn() }));
 vi.mock("@/server/tv/service");
 
 import { revalidatePath } from "next/cache";
+import { getLanguage } from "@/server/language";
 import { createTvLinkAction, endTvLinkAction, saveTvSettingsAction } from "@/server/tv/actions";
 import { createTvLink, endTvLink, saveTvSettings } from "@/server/tv/service";
 
@@ -17,7 +19,10 @@ function form(values: Record<string, string>) {
   return data;
 }
 
-beforeEach(() => vi.resetAllMocks());
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(getLanguage).mockResolvedValue("en");
+});
 
 describe("invalid input stops before the service", () => {
   it("saveTvSettingsAction", async () => {
@@ -59,9 +64,24 @@ describe("saveTvSettingsAction", () => {
   });
 
   it("shows an error of the database", async () => {
-    vi.mocked(saveTvSettings).mockResolvedValue({ error: "No." });
-    expect(await saveTvSettingsAction({}, form(input))).toEqual({ errors: { parts: ["No."] }, values: input });
+    const sentence = "Show the ranking, the company, or both.";
+    vi.mocked(saveTvSettings).mockResolvedValue({ error: { errors: { parts: [{ sentence }] } } });
+    expect(await saveTvSettingsAction({}, form(input))).toEqual({
+      errors: { parts: [sentence] },
+      values: input,
+    });
     expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("answers in Portuguese", async () => {
+    vi.mocked(getLanguage).mockResolvedValue("pt-BR");
+    vi.mocked(saveTvSettings).mockResolvedValue({});
+    expect(await saveTvSettingsAction({}, form(input))).toEqual({
+      success: "Configurações da TV salvas.",
+    });
+    expect(await saveTvSettingsAction({}, form({ organizationId, order: "goal" }))).toMatchObject({
+      errors: { parts: ["Mostre o ranking, a empresa ou os dois."] },
+    });
   });
 });
 

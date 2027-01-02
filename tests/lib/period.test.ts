@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createFormat } from "@/lib/format";
 import {
   chosenPeriod,
   isDay,
@@ -8,6 +9,7 @@ import {
   readPeriod,
   type PeriodOption,
 } from "@/lib/period";
+import { periodTexts } from "@/texts/period";
 
 const today = "2026-12-28";
 
@@ -102,17 +104,24 @@ describe("readPeriod", () => {
 
 describe("periodText and periodQuery", () => {
   it.each([
-    [{ period: "last-7-days" }, "Last 7 days", { period: "last-7-days" }],
-    [{ period: "all" }, "All time", { period: "all" }],
-    [{ from: "2026-12-01" }, "Dec 1, 2026", { from: "2026-12-01", to: "2026-12-01" }],
+    [{ period: "last-7-days" }, "Last 7 days", "Últimos 7 dias", { period: "last-7-days" }],
+    [{ period: "all" }, "All time", "Todo o período", { period: "all" }],
+    [
+      { from: "2026-12-01" },
+      "Dec 1, 2026",
+      "1 de dez. de 2026",
+      { from: "2026-12-01", to: "2026-12-01" },
+    ],
     [
       { from: "2026-12-01", to: "2026-12-05" },
       "Dec 1, 2026 to Dec 5, 2026",
+      "1 de dez. de 2026 a 5 de dez. de 2026",
       { from: "2026-12-01", to: "2026-12-05" },
     ],
-  ])("%j is %s, and stays as it was asked", (query, text, kept) => {
+  ])("%j is %s, and stays as it was asked", (query, english, portuguese, kept) => {
     const period = readPeriod(query, today);
-    expect(periodText(period)).toBe(text);
+    expect(periodText(period, periodTexts.en, createFormat("en"))).toBe(english);
+    expect(periodText(period, periodTexts["pt-BR"], createFormat("pt-BR"))).toBe(portuguese);
     expect(periodQuery(period)).toEqual(kept);
     expect(readPeriod(periodQuery(period), today)).toEqual(period);
   });

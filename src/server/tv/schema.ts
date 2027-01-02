@@ -1,10 +1,11 @@
 import { z } from "zod";
+import { say } from "@/lib/say";
 import { currencySchema, organizationIdSchema } from "@/server/organizations/schema";
 
-export const PARTS_MESSAGE = "Show the ranking, the company, or both.";
+export const PARTS_MESSAGE = say("Show the ranking, the company, or both.");
 
 /** Must match the tv_order type in the database. */
-const orderSchema = z.enum(["goal", "net", "sales"], "Choose an order.");
+const orderSchema = z.enum(["goal", "net", "sales"], say("Choose an order."));
 export type TvOrder = z.infer<typeof orderSchema>;
 
 // Browsers only send the checkboxes that are marked.

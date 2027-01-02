@@ -4,8 +4,8 @@ import { startTransition, useActionState, useId, useState } from "react";
 import { CopyField } from "@/components/copy-field";
 import { EndTvLinkForm } from "@/components/end-tv-link-form";
 import { FieldError, FormMessage, SelectField, SubmitButton } from "@/components/form";
+import { useFormat, useTexts } from "@/components/language";
 import { useReportPending, type OnPendingChange } from "@/components/ui/dialog";
-import { formatDay } from "@/lib/day";
 import { TV_ORDERS } from "@/lib/tv-orders";
 import {
   createTvLinkAction,
@@ -13,18 +13,12 @@ import {
   type TvLinkFormState,
 } from "@/server/tv/actions";
 import type { TvOrder } from "@/server/tv/schema";
+import { commonTexts } from "@/texts/common";
+import { integrationsTexts } from "@/texts/integrations";
 
-const CHECKBOXES = [
-  { name: "showRanking", label: "Ranking" },
-  { name: "showCompany", label: "Company progress" },
-  {
-    name: "showAmounts",
-    label: "Show amounts of money",
-    note: "Off, the link gets only percentages.",
-  },
-] as const;
+const PARTS = ["showRanking", "showCompany", "showAmounts"] as const;
 
-type Marks = Record<(typeof CHECKBOXES)[number]["name"], boolean>;
+type Marks = Record<(typeof PARTS)[number], boolean>;
 
 export function TvSettingsForm({
   organizationId,
@@ -32,6 +26,8 @@ export function TvSettingsForm({
   onPendingChange,
   ...saved
 }: Marks & { organizationId: string; order: TvOrder; onPendingChange?: OnPendingChange }) {
+  const texts = useTexts(integrationsTexts);
+  const common = useTexts(commonTexts);
   const [state, action, pending] = useActionState(saveTvSettingsAction, {});
   useReportPending(pending, onPendingChange);
   const [marks, setMarks] = useState<Marks>(saved);
@@ -53,9 +49,9 @@ export function TvSettingsForm({
         {state.success}
       </p>
       <fieldset aria-describedby={errors ? errorId : undefined}>
-        <legend className="mb-3 font-medium">What the TV of the link shows</legend>
+        <legend className="mb-3 font-medium">{texts.whatTvShows}</legend>
         <div className="grid gap-3">
-          {CHECKBOXES.map(({ name, label, ...rest }) => (
+          {PARTS.map((name) => (
             <div key={name}>
               <label className="flex w-fit items-center gap-2">
                 <input
@@ -63,14 +59,14 @@ export function TvSettingsForm({
                   className="size-4 shrink-0 accent-chart-1"
                   name={name}
                   checked={marks[name]}
-                  aria-describedby={"note" in rest ? `${errorId}-${name}` : undefined}
+                  aria-describedby={name === "showAmounts" ? `${errorId}-${name}` : undefined}
                   onChange={(event) => setMarks({ ...marks, [name]: event.target.checked })}
                 />
-                {label}
+                {texts.parts[name]}
               </label>
-              {"note" in rest && (
+              {name === "showAmounts" && (
                 <p id={`${errorId}-${name}`} className="pl-6 text-muted-foreground">
-                  {rest.note}
+                  {texts.amountsNote}
                 </p>
               )}
             </div>
@@ -80,15 +76,19 @@ export function TvSettingsForm({
       </fieldset>
       <div className="sm:max-w-sm">
         <SelectField
-          label="Order of the ranking"
+          label={texts.orderOfRanking}
           name="order"
-          options={TV_ORDERS}
+          options={TV_ORDERS.map((value) => ({ value, label: common.orders[value] }))}
           defaultValue={order}
           errors={state.errors?.order}
         />
       </div>
-      <SubmitButton className="justify-self-start" disabled={pending} aria-label="Save the TV settings">
-        Save
+      <SubmitButton
+        className="justify-self-start"
+        disabled={pending}
+        aria-label={texts.saveTvSettings}
+      >
+        {common.save}
       </SubmitButton>
     </form>
   );
@@ -104,6 +104,8 @@ export function TvLinkForms({
   createdOn: string | null;
   onPendingChange?: OnPendingChange;
 }) {
+  const texts = useTexts(integrationsTexts);
+  const format = useFormat();
   const [created, create, pending] = useActionState(
     async (previous: TvLinkFormState, formData: FormData): Promise<TvLinkFormState> => {
       // Without the previous state, which would send the link back to the server.
@@ -118,18 +120,16 @@ export function TvLinkForms({
 
   return (
     <div className="grid gap-4">
-      <p>{hasLink ? `Link created on ${formatDay(createdOn)} (UTC).` : "There is no link."}</p>
+      <p>{hasLink ? texts.linkCreatedOn(format.day(createdOn)) : texts.thereIsNoLink}</p>
       {hasLink && created.link && (
         <div role="status" className="grid gap-2 rounded-lg border bg-muted/50 p-4">
           <CopyField
             key={created.link}
-            label="New TV link"
+            label={texts.newTvLink}
             value={created.link}
-            copyLabel="the new TV link"
+            copyLabel={texts.theNewTvLink}
           />
-          <p className="text-muted-foreground">
-            Copy it now: it will not be shown again. Anyone with it can open the TV.
-          </p>
+          <p className="text-muted-foreground">{texts.copyLinkNow}</p>
         </div>
       )}
       <FormMessage>{created.message}</FormMessage>
@@ -137,13 +137,12 @@ export function TvLinkForms({
         <form
           action={create}
           onSubmit={(event) => {
-            const question = "Create a new link? The current one stops working on every TV.";
-            if (hasLink && !window.confirm(question)) event.preventDefault();
+            if (hasLink && !window.confirm(texts.replaceQuestion)) event.preventDefault();
           }}
         >
           <input type="hidden" name="organizationId" value={organizationId} />
           <SubmitButton variant={hasLink ? "outline" : "default"}>
-            {hasLink ? "Create a new link" : "Create link"}
+            {hasLink ? texts.replaceLink : texts.createLink}
           </SubmitButton>
         </form>
         {hasLink && (

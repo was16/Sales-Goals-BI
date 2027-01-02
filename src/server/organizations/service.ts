@@ -2,6 +2,7 @@ import "server-only";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import type { z } from "zod";
+import type { Problem } from "@/lib/form-state";
 import { ALL_PERMISSIONS, type Permission } from "@/lib/permissions";
 import { requireUser } from "@/server/auth/service";
 import { createClient } from "@/server/supabase/server";
@@ -87,15 +88,19 @@ export async function requireAnyPermission(
 }
 
 /** Translates the error codes about settings; rethrows anything else. */
-export function settingsError(error: { code: string }) {
+export function settingsError(error: { code: string }): Problem {
   switch (error.code) {
     case "SG006":
-      return "The currency cannot change once there are goals or sales.";
+      return {
+        errors: {
+          currency: [{ sentence: "The currency cannot change once there are goals or sales." }],
+        },
+      };
     case "SG007":
-      return TIME_ZONE_MESSAGE;
+      return { errors: { timeZone: [{ sentence: TIME_ZONE_MESSAGE }] } };
     // Only if the database refuses what the schema accepted.
     case "SG043":
-      return "Check the details and try again.";
+      return { message: { sentence: "Check the details and try again." } };
     default:
       throw error;
   }
@@ -103,7 +108,7 @@ export function settingsError(error: { code: string }) {
 
 export async function createOrganization(
   input: z.infer<typeof createOrganizationSchema>,
-): Promise<{ organizationId: string; error?: never } | { error: string }> {
+): Promise<{ organizationId: string; error?: never } | { error: Problem }> {
   await requireUser();
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("create_organization", {
@@ -134,7 +139,7 @@ export async function getCompanyDetails(organizationId: string) {
 export async function setCompanyDetails({
   organizationId,
   ...details
-}: z.infer<typeof companyDetailsSchema>): Promise<{ error?: string }> {
+}: z.infer<typeof companyDetailsSchema>): Promise<{ error?: Problem }> {
   await requireManager(organizationId);
   const supabase = await createClient();
   const { error } = await supabase.rpc("set_company_details", {
@@ -176,7 +181,7 @@ export async function getSettings(organizationId: string) {
 export async function setCurrency({
   organizationId,
   currency,
-}: z.infer<typeof setCurrencySchema>): Promise<{ error?: string }> {
+}: z.infer<typeof setCurrencySchema>): Promise<{ error?: Problem }> {
   await requireManager(organizationId);
   const supabase = await createClient();
   const { error } = await supabase.rpc("set_currency", {
@@ -189,7 +194,7 @@ export async function setCurrency({
 export async function setTimeZone({
   organizationId,
   timeZone,
-}: z.infer<typeof setTimeZoneSchema>): Promise<{ error?: string }> {
+}: z.infer<typeof setTimeZoneSchema>): Promise<{ error?: Problem }> {
   await requireManager(organizationId);
   const supabase = await createClient();
   const { error } = await supabase.rpc("set_time_zone", {

@@ -1,4 +1,7 @@
 import { Brand } from "@/components/brand";
+import { LanguageProvider } from "@/components/language";
+import { getLanguage } from "@/server/language";
+import { authTexts } from "@/texts/auth";
 
 const BAR_HEIGHTS = [150, 210, 185, 270, 245, 330, 390, 360, 470];
 
@@ -34,19 +37,22 @@ function Drawing() {
   );
 }
 
-export default function AuthLayout({ children }: LayoutProps<"/">) {
+export default async function AuthLayout({ children }: LayoutProps<"/">) {
+  const language = await getLanguage();
   return (
-    <div className="grid flex-1 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-      <div className="relative hidden flex-col justify-end overflow-hidden bg-panel p-12 text-panel-foreground lg:flex">
-        <Drawing />
-        <p className="relative max-w-md font-heading text-5xl leading-tight font-medium tracking-tight">
-          Every sale, closer to the goal.
-        </p>
+    <LanguageProvider language={language} setsPage>
+      <div className="grid flex-1 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+        <div className="relative hidden flex-col justify-end overflow-hidden bg-panel p-12 text-panel-foreground lg:flex">
+          <Drawing />
+          <p className="relative max-w-md font-heading text-5xl leading-tight font-medium tracking-tight">
+            {authTexts[language].slogan}
+          </p>
+        </div>
+        <div className="flex min-w-0 flex-col gap-8 p-4 sm:p-8">
+          <Brand />
+          <main className="m-auto w-full max-w-90">{children}</main>
+        </div>
       </div>
-      <div className="flex min-w-0 flex-col gap-8 p-4 sm:p-8">
-        <Brand />
-        <main className="m-auto w-full max-w-90">{children}</main>
-      </div>
-    </div>
+    </LanguageProvider>
   );
 }

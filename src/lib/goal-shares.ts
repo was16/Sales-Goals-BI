@@ -1,17 +1,21 @@
 // The goals of a month: what is typed, the share of each seller and the rule of the total.
 // The page uses it while typing, and the server uses the same functions.
 import { AMOUNT_MESSAGE, MAX_MESSAGE } from "@/lib/amount";
+import type { Untold } from "@/lib/form-state";
+import type { AmountMessage } from "@/texts/amounts";
 
-export const PERCENT_MESSAGE = "Enter a percentage like 25.00, without commas.";
+export const PERCENT_MESSAGE =
+  "Enter a percentage like 25.00, without commas." satisfies AmountMessage;
 
 const MAX_CENTS = 999_999_999_999;
 /** Longer text could overflow to Infinity. */
 const MAX_LENGTH = 13;
 const TWO_DECIMALS = /^\d+(\.\d{1,2})?$/;
 
+/** The error still has to be said in the language of the person. */
 type Parsed<Value> =
   | (Value & { error?: never })
-  | ({ [Key in keyof Value]?: never } & { error: string });
+  | ({ [Key in keyof Value]?: never } & { error: Untold<AmountMessage> });
 
 /** Two decimals as a whole number, or null for zero and for an empty text. */
 function readHundredths(text: string) {
@@ -21,16 +25,18 @@ function readHundredths(text: string) {
 /** An amount as typed. An empty one, or zero, means no goal. */
 export function parseGoal(text: string): Parsed<{ cents: number | null }> {
   const amount = text.trim();
-  if (amount !== "" && !TWO_DECIMALS.test(amount)) return { error: AMOUNT_MESSAGE };
+  if (amount !== "" && !TWO_DECIMALS.test(amount)) return { error: { sentence: AMOUNT_MESSAGE } };
   const cents = amount.length > MAX_LENGTH ? Infinity : readHundredths(amount);
-  return cents !== null && cents > MAX_CENTS ? { error: MAX_MESSAGE } : { cents };
+  return cents !== null && cents > MAX_CENTS ? { error: { sentence: MAX_MESSAGE } } : { cents };
 }
 
 /** A percentage as typed. An empty one, or zero, means no goal. */
 export function parsePercent(text: string): Parsed<{ percent: number | null }> {
   const percent = text.trim();
   if (percent === "") return { percent: null };
-  if (!TWO_DECIMALS.test(percent) || percent.length > MAX_LENGTH) return { error: PERCENT_MESSAGE };
+  if (!TWO_DECIMALS.test(percent) || percent.length > MAX_LENGTH) {
+    return { error: { sentence: PERCENT_MESSAGE } };
+  }
   const hundredths = readHundredths(percent);
   return { percent: hundredths && hundredths / 100 };
 }

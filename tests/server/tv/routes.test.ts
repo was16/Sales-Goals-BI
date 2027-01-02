@@ -2,10 +2,12 @@ import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const cookie = vi.hoisted(() => ({ value: undefined as string | undefined }));
+const browser = vi.hoisted(() => ({ language: "en" }));
 const site = vi.hoisted(() => ({ url: "https://sales.example" }));
 
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: () => (cookie.value === undefined ? undefined : cookie) }),
+  headers: async () => new Headers({ "Accept-Language": browser.language }),
 }));
 vi.mock("next/navigation", () => ({
   redirect: (path: string) => {
@@ -21,12 +23,13 @@ vi.mock("@/server/env", () => ({
 }));
 vi.mock("@/server/auth/service");
 vi.mock("@/server/tv/service");
+vi.mock("@/components/language", () => ({ LanguageProvider: () => null }));
 vi.mock("@/app/tv/tv-screen", () => ({ TvScreen: () => null }));
 
 import { GET as getMemberData } from "@/app/tv/[orgId]/data/route";
 import { GET as getData } from "@/app/tv/data/route";
 import { GET as open } from "@/app/tv/open/[token]/route";
-import TvPage from "@/app/tv/page";
+import TvPage, { generateMetadata } from "@/app/tv/page";
 import { getUser } from "@/server/auth/service";
 import { getTv, getTvByLink, reportAmountsRequest } from "@/server/tv/service";
 import { tv } from "./numbers";
@@ -43,6 +46,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   cookie.value = token;
   site.url = "https://sales.example";
+  browser.language = "en";
   vi.mocked(getTvByLink).mockResolvedValue(tv);
 });
 
@@ -125,8 +129,11 @@ describe("/tv/data", () => {
 });
 
 describe("/tv", () => {
-  const page = async (searchParams: Record<string, string> = {}) =>
+  /** What the page gives to the provider of the language, and what is under it. */
+  const provider = async (searchParams: Record<string, string> = {}) =>
     (await TvPage({ params: Promise.resolve({}), searchParams: Promise.resolve(searchParams) })).props;
+  const page = async (searchParams?: Record<string, string>) =>
+    (await provider(searchParams)).children.props;
 
   it("starts with the numbers, without the token", async () => {
     const props = await page();
@@ -136,6 +143,17 @@ describe("/tv", () => {
       supabase: { url: "http://localhost:54321", key: "publishable-key" },
     });
     expect(JSON.stringify(props)).not.toContain(token);
+  });
+
+  it.each([
+    ["pt-BR,pt;q=0.9", "pt-BR", "en", "Modo TV"],
+    ["en-US", "en", "pt-BR", "TV mode"],
+  ] as const)("follows the browser with %s, whoever is signed in", async (accept, language, choice, title) => {
+    browser.language = accept;
+    vi.mocked(getUser).mockResolvedValue({ id: "u1", email: "ana@example.com", language: choice });
+    expect(await provider()).toMatchObject({ language, setsPage: true });
+    expect((await generateMetadata()).title).toBe(title);
+    expect(getUser).not.toHaveBeenCalled();
   });
 
   it("says when the link does not work", async () => {
@@ -166,7 +184,7 @@ describe("/tv/[orgId]/data", () => {
     });
 
   beforeEach(() => {
-    vi.mocked(getUser).mockResolvedValue({ id: "u1", email: "ana@example.com" });
+    vi.mocked(getUser).mockResolvedValue({ id: "u1", email: "ana@example.com", language: null });
     vi.mocked(getTv).mockResolvedValue(tv);
   });
 

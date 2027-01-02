@@ -3,29 +3,32 @@
 import { Building2, Goal, Package, Plug, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useTexts } from "@/components/language";
 import { isInSection } from "@/lib/paths";
 import { cn } from "@/lib/utils";
+import { settingsTexts } from "@/texts/settings";
 
 const TABS = [
-  { page: "company", label: "Company", icon: Building2 },
-  { page: "goals", label: "Goals", icon: Goal },
-  { page: "products", label: "Products", icon: Package },
-  { page: "members", label: "Members", icon: Users },
-  { page: "integrations", label: "Integrations", icon: Plug },
-];
+  { page: "company", icon: Building2 },
+  { page: "goals", icon: Goal },
+  { page: "products", icon: Package },
+  { page: "members", icon: Users },
+  { page: "integrations", icon: Plug },
+] as const;
 
 const PARTS = [
-  { page: "", label: "Company details" },
-  { page: "/region", label: "Region" },
-  { page: "/calendar", label: "Working calendar" },
-];
+  { page: "", part: "details" },
+  { page: "/region", part: "region" },
+  { page: "/calendar", part: "calendar" },
+] as const;
 
 /** Links, because each tab is a page. */
 export function SettingsTabs({ organizationId }: { organizationId: string }) {
   const pathname = usePathname();
+  const texts = useTexts(settingsTexts);
   return (
-    <nav aria-label="Settings" className="flex flex-wrap gap-x-1 border-b">
-      {TABS.map(({ page, label, icon: Icon }) => {
+    <nav aria-label={texts.title} className="flex flex-wrap gap-x-1 border-b">
+      {TABS.map(({ page, icon: Icon }) => {
         const href = `/org/${organizationId}/settings/${page}`;
         const isCurrent = isInSection(pathname, href);
         return (
@@ -41,7 +44,7 @@ export function SettingsTabs({ organizationId }: { organizationId: string }) {
             )}
           >
             <Icon aria-hidden className="size-4 shrink-0" />
-            {label}
+            {texts.tabs[page]}
           </Link>
         );
       })}
@@ -52,9 +55,10 @@ export function SettingsTabs({ organizationId }: { organizationId: string }) {
 /** The parts of the tab Company. */
 export function CompanyMenu({ organizationId }: { organizationId: string }) {
   const pathname = usePathname();
+  const texts = useTexts(settingsTexts);
   return (
-    <nav aria-label="Company" className="flex flex-wrap gap-1 self-start md:grid">
-      {PARTS.map(({ page, label }) => {
+    <nav aria-label={texts.company} className="flex flex-wrap gap-1 self-start md:grid">
+      {PARTS.map(({ page, part }) => {
         const href = `/org/${organizationId}/settings/company${page}`;
         const isCurrent = pathname === href;
         return (
@@ -69,7 +73,7 @@ export function CompanyMenu({ organizationId }: { organizationId: string }) {
                 : "text-muted-foreground hover:bg-muted hover:text-foreground",
             )}
           >
-            {label}
+            {texts.parts[part]}
           </Link>
         );
       })}

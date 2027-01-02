@@ -11,6 +11,7 @@ vi.mock("@/server/supabase/server");
 import { requireUser } from "@/server/auth/service";
 import { addDate, getCalendar, removeDate, setWorkWeek } from "@/server/calendar/service";
 import { createClient } from "@/server/supabase/server";
+import { inEnglish } from "../problems";
 
 const organizationId = "3f0f5a0e-6f1b-4c1e-9d38-0a4f7f2f8a11";
 const id = "7b0e4c52-51b5-4f0a-8f3c-2d8f3b6f4a10";
@@ -134,10 +135,10 @@ describe("writing", () => {
     ["SG025", "day", "This date is already in the list. Remove it first."],
   ])("translates %s", async (code, field, message) => {
     rpc.mockResolvedValue({ data: null, error: { code } });
-    expect(await setWorkWeek({ organizationId, weekdays: [1] })).toEqual({
-      error: { field, message },
-    });
-    expect(await addDate({ organizationId, ...newDate })).toEqual({ error: { field, message } });
+    const refused = { errors: { [field]: [message] } };
+    const { error } = await setWorkWeek({ organizationId, weekdays: [1] });
+    expect(inEnglish(error)).toEqual(refused);
+    expect(inEnglish((await addDate({ organizationId, ...newDate })).error)).toEqual(refused);
   });
 
   it("throws other errors", async () => {

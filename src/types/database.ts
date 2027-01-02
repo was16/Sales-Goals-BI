@@ -517,6 +517,9 @@ isOneToOne: false
 "set_goals":
 { Args: { "changes": Json,"organization_id": string,"period": string }; Returns: undefined
                            },
+"set_my_name":
+{ Args: { "display_name": string }; Returns: undefined
+                           },
 "set_product_archived":
 { Args: { "archived": boolean,"organization_id": string,"product_id": string }; Returns: undefined
                            },

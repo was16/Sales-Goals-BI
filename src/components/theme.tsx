@@ -2,6 +2,7 @@
 
 import { Monitor, Moon, Sun } from "lucide-react";
 import { useLayoutEffect, useSyncExternalStore } from "react";
+import { useTexts } from "@/components/language";
 import {
   DARK_QUERY,
   THEME_CHOICES,
@@ -10,6 +11,7 @@ import {
   themeOf,
   type ThemeChoice,
 } from "@/lib/theme";
+import { commonTexts } from "@/texts/common";
 
 /** Read once, and then kept here, because the browser can refuse to save it. */
 let current: ThemeChoice | undefined;
@@ -78,24 +80,21 @@ export function ThemeSync() {
   return null;
 }
 
-const OPTIONS = {
-  light: { label: "Light theme", Icon: Sun },
-  dark: { label: "Dark theme", Icon: Moon },
-  system: { label: "System theme", Icon: Monitor },
-} as const;
+const ICONS = { light: Sun, dark: Moon, system: Monitor };
 
 export function ThemeControl() {
+  const t = useTexts(commonTexts);
   // The server does not know the choice, so nothing is pressed until the browser answers.
   const selected = useSyncExternalStore(subscribe, getChoice, () => null);
   return (
-    <div role="group" aria-label="Theme" className="flex gap-0.5 rounded-lg bg-muted p-0.5">
+    <div role="group" aria-label={t.theme} className="flex gap-0.5 rounded-lg bg-muted p-0.5">
       {THEME_CHOICES.map((choice) => {
-        const { label, Icon } = OPTIONS[choice];
+        const Icon = ICONS[choice];
         return (
           <button
             key={choice}
             type="button"
-            aria-label={label}
+            aria-label={t.themes[choice]}
             aria-pressed={selected === choice}
             onClick={() => saveChoice(choice)}
             className="flex h-7 flex-1 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:ring-1 aria-pressed:ring-border-strong aria-pressed:ring-inset"

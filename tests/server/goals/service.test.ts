@@ -86,7 +86,7 @@ describe("saveGoals", () => {
         { sellerId: "davi", before: null, after: 999_999_999_999 },
       ),
     );
-    expect(result).toEqual({});
+    expect(result).toEqual({ status: "saved" });
     expect(rpc.mock.calls).toEqual([
       [
         "set_goals",
@@ -104,7 +104,9 @@ describe("saveGoals", () => {
   });
 
   it("does not call the database without changes", async () => {
-    expect(await saveGoals(input({ sellerId: null, before: 1, after: 1 }))).toEqual({});
+    expect(await saveGoals(input({ sellerId: null, before: 1, after: 1 }))).toEqual({
+      status: "saved",
+    });
     expect(rpc).not.toHaveBeenCalled();
   });
 
@@ -117,20 +119,24 @@ describe("saveGoals", () => {
   it("says how much is missing", async () => {
     rpc.mockResolvedValue({ data: null, error: { code: "SG042", details: "2000.00" } });
     expect(await saveGoals(input({ sellerId: null, before: 1, after: 2 }))).toEqual({
-      error:
-        "The seller goals are R$2,000.00 below the company goal. Someone may have changed other goals of this month: Cancel shows the current ones.",
-      isOutdated: true,
+      status: "below",
+      missing: 2000,
+      currency: "BRL",
     });
   });
 });
 
 describe("goalError", () => {
   it.each([
-    ["SG003", { error: "This month is closed, so its goals cannot change." }],
-    ["SG004", { error: "This person is not a seller in this organization.", isOutdated: true }],
-    ["SG005", { error: "Enter an amount like 50000.00, without commas." }],
-  ])("translates %s", (code, result) => {
-    expect(goalError({ code }, "BRL")).toEqual(result);
+    ["SG003", "This month is closed, so its goals cannot change.", false],
+    ["SG004", "This person is not a seller in this organization.", true],
+    ["SG005", "Enter an amount like 50000.00, without commas.", false],
+  ])("translates %s", (code, sentence, isOutdated) => {
+    expect(goalError({ code }, "BRL")).toEqual({
+      status: "failed",
+      error: { message: { sentence } },
+      isOutdated,
+    });
   });
 
   it("rethrows errors it does not know", () => {

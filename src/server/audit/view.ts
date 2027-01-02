@@ -1,11 +1,14 @@
 import type { z } from "zod";
-import { formatDay } from "@/lib/day";
-import { formatMoney, type Currency } from "@/lib/money";
-import { formatMonth } from "@/lib/month";
+import { createFormat, type Format } from "@/lib/format";
+import type { Language } from "@/lib/language";
 import { shiftDay } from "@/lib/period";
-import { ENDED_PERMISSIONS, PERMISSION_GROUPS } from "@/lib/permissions";
-import { TV_ORDERS } from "@/lib/tv-orders";
+import { ALL_PERMISSIONS, ENDED_PERMISSIONS } from "@/lib/permissions";
 import { WEEKDAYS } from "@/lib/weekdays";
+import { auditTexts } from "@/texts/audit";
+import { calendarTexts } from "@/texts/calendar";
+import { commonTexts } from "@/texts/common";
+import { permissionsTexts } from "@/texts/permissions";
+import { settingsTexts } from "@/texts/settings";
 import { ACTIONS_BY_SUBJECT, PAYLOADS, type Action, type Payloads, type Subject } from "./schema";
 
 /** What audit_entries returns. The generated types do not say what can be null. */
@@ -39,174 +42,198 @@ export type Entry = {
   changes: Change[];
 };
 
-const UNKNOWN_PERSON = "Unknown person";
-const NONE = "None";
-
-type AnyPermission = Payloads["permissions.changed"]["old"][number];
-const permissions: readonly { value: AnyPermission; label: string }[] = [
-  ...PERMISSION_GROUPS.flatMap((group) => [...group.permissions]),
-  ...ENDED_PERMISSIONS,
-];
+/** What the sentences need, in the language of the person. */
+type Context = {
+  texts: (typeof auditTexts)[Language];
+  format: Format;
+  language: Language;
+  seller: string;
+};
 
 const COMPANY_DETAILS = [
-  ["name", "Company name"],
-  ["legal_name", "Legal name"],
-  ["tax_id", "Tax ID"],
-  ["email", "Contact email"],
-  ["phone", "Phone"],
-  ["website", "Website"],
+  ["name", "name"],
+  ["legal_name", "legalName"],
+  ["tax_id", "taxId"],
+  ["email", "email"],
+  ["phone", "phone"],
+  ["website", "website"],
 ] as const;
 
 /** The labels of the chosen options, in the order of the options. */
-function labels<Value>(options: readonly { value: Value; label: string }[], chosen: readonly Value[]) {
-  const names = options.filter(({ value }) => chosen.includes(value)).map(({ label }) => label);
-  return names.length === 0 ? NONE : names.join(", ");
+function labels<Value extends PropertyKey>(
+  options: readonly Value[],
+  chosen: readonly Value[],
+  names: Record<Value, string>,
+  none: string,
+) {
+  const chosenNames = options.filter((value) => chosen.includes(value)).map((value) => names[value]);
+  return chosenNames.length === 0 ? none : chosenNames.join(", ");
 }
 
-const onOff = (isOn: boolean) => (isOn ? "On" : "Off");
-const goalText = (amount: number | null, currency: Currency) =>
-  amount === null ? NONE : formatMoney(amount, currency);
+const isDifferent = ({ before, after }: Change) => before !== after;
 
-/** For example, " Products: Installation; Home consultation." */
+/** For example, "Installation; Home consultation". */
 const itemsText = (items: Payloads["sale.recorded"]["items"]) =>
-  items ? ` Products: ${items.map(({ name }) => name).join("; ")}.` : "";
+  items?.map(({ name }) => name).join("; ");
 
 function describeGoal(
-  verb: string,
+  action: "goal.created" | "goal.updated" | "goal.removed",
   goal: Payloads["goal.created" | "goal.updated" | "goal.removed"],
-  seller: string,
+  { texts, format, seller }: Context,
 ): Description {
-  const owner = goal.seller_id === null ? "the company" : seller;
+  const goalText = (amount: number | null) =>
+    amount === null ? texts.noGoal : format.money(amount, goal.currency);
   return {
-    text: `${verb} the goal of ${owner} for ${formatMonth(goal.period.slice(0, "YYYY-MM".length))}.`,
+    text: texts.sentences[action]({
+      seller: goal.seller_id === null ? null : seller,
+      month: format.month(goal.period.slice(0, "YYYY-MM".length)),
+    }),
     changes: [
       {
-        label: "Goal",
-        before: goalText(goal.old_amount, goal.currency),
-        after: goalText(goal.new_amount, goal.currency),
+        label: texts.changes.goal,
+        before: goalText(goal.old_amount),
+        after: goalText(goal.new_amount),
       },
     ],
   };
 }
 
-function describeDate(
-  verb: "Added" | "Removed",
-  { name, day, kind, repeats }: Payloads["calendar_date.added"],
-): Description {
-  const preposition = verb === "Added" ? "to" : "from";
-  const when = `${formatDay(day)}${repeats ? ", every year" : ""}`;
-  const type = kind === "day_off" ? "day off" : "working day";
-  return { text: `${verb} ${name} ${preposition} the calendar, on ${when}: ${type}.` };
-}
-
 const DESCRIPTIONS: {
-  [Name in Action]: (payload: Payloads[Name], seller: string) => Description;
+  [Name in Action]: (payload: Payloads[Name], context: Context) => Description;
 } = {
-  "sale.recorded": ({ number, amount, currency, external_id, items }, seller) => {
-    const text = `Recorded sale #${number} of ${seller}: ${formatMoney(amount, currency)}.${itemsText(items)}`;
-    if (external_id === undefined) return { text };
-    return { text: `${text} Number in the other system: ${external_id}.` };
-  },
-  "sale.canceled": ({ number, day, amount, currency }, seller) => ({
-    text: `Canceled sale #${number} of ${seller}, from ${formatDay(day)}: ${formatMoney(amount, currency)}.`,
+  "sale.recorded": (sale, { texts, format, seller }) => ({
+    text: texts.sentences["sale.recorded"]({
+      number: String(sale.number),
+      seller,
+      amount: format.money(sale.amount, sale.currency),
+      items: itemsText(sale.items),
+      externalId: sale.external_id,
+    }),
   }),
-  "return.recorded": ({ sale_number, amount, currency, items, fee }, seller) => {
-    const text = `Recorded a return of sale #${sale_number} of ${seller}: ${formatMoney(amount, currency)}.${itemsText(items)}`;
-    return { text: fee ? `${text} Fee: ${formatMoney(fee, currency)}.` : text };
-  },
-  "return.canceled": ({ sale_number, day, amount, currency }, seller) => ({
-    text: `Canceled a return of sale #${sale_number} of ${seller}, from ${formatDay(day)}: ${formatMoney(amount, currency)}.`,
+  "sale.canceled": (sale, { texts, format, seller }) => ({
+    text: texts.sentences["sale.canceled"]({
+      number: String(sale.number),
+      seller,
+      day: format.day(sale.day),
+      amount: format.money(sale.amount, sale.currency),
+    }),
   }),
-  "product.created": ({ name, code, price, currency }) => ({
-    text: `Created the product ${name}, code ${code}: ${formatMoney(price, currency)}.`,
+  "return.recorded": (saleReturn, { texts, format, seller }) => ({
+    text: texts.sentences["return.recorded"]({
+      number: String(saleReturn.sale_number),
+      seller,
+      amount: format.money(saleReturn.amount, saleReturn.currency),
+      items: itemsText(saleReturn.items),
+      fee: saleReturn.fee ? format.money(saleReturn.fee, saleReturn.currency) : undefined,
+    }),
   }),
-  "product.updated": (payload) => {
-    const { old, new: after, currency } = payload;
+  "return.canceled": (saleReturn, { texts, format, seller }) => ({
+    text: texts.sentences["return.canceled"]({
+      number: String(saleReturn.sale_number),
+      seller,
+      day: format.day(saleReturn.day),
+      amount: format.money(saleReturn.amount, saleReturn.currency),
+    }),
+  }),
+  "product.created": ({ name, code, price, currency }, { texts, format }) => ({
+    text: texts.sentences["product.created"]({ name, code, price: format.money(price, currency) }),
+  }),
+  "product.updated": ({ old, new: after, currency }, { texts, format }) => {
+    const price = (amount: number) => format.money(amount, currency);
     return {
-      text: `Changed the product ${old.name}.`,
+      text: texts.sentences["product.updated"](old),
       changes: [
-        { label: "Name", before: old.name, after: after.name },
-        { label: "Code", before: old.code, after: after.code },
-        {
-          label: "Price",
-          before: formatMoney(old.price, currency),
-          after: formatMoney(after.price, currency),
-        },
-      ].filter((change) => change.before !== change.after),
+        { label: texts.changes.name, before: old.name, after: after.name },
+        { label: texts.changes.code, before: old.code, after: after.code },
+        { label: texts.changes.price, before: price(old.price), after: price(after.price) },
+      ].filter(isDifferent),
     };
   },
-  "product.archived": ({ name }) => ({ text: `Archived the product ${name}.` }),
-  "product.restored": ({ name }) => ({ text: `Restored the product ${name}.` }),
-  "goal.created": (goal, seller) => describeGoal("Set", goal, seller),
-  "goal.updated": (goal, seller) => describeGoal("Changed", goal, seller),
-  "goal.removed": (goal, seller) => describeGoal("Removed", goal, seller),
-  "permissions.changed": (payload, seller) => ({
-    text: `Changed the permissions of ${seller}.`,
-    changes: [
-      {
-        label: "Permissions",
-        before: labels(permissions, payload.old),
-        after: labels(permissions, payload.new),
-      },
-    ],
+  "product.archived": (product, { texts }) => ({
+    text: texts.sentences["product.archived"](product),
   }),
-  "organization.details_changed": (payload) => ({
-    text: "Changed the company details.",
+  "product.restored": (product, { texts }) => ({
+    text: texts.sentences["product.restored"](product),
+  }),
+  "goal.created": (goal, context) => describeGoal("goal.created", goal, context),
+  "goal.updated": (goal, context) => describeGoal("goal.updated", goal, context),
+  "goal.removed": (goal, context) => describeGoal("goal.removed", goal, context),
+  "permissions.changed": (payload, { texts, language, seller }) => {
+    const names = { ...permissionsTexts[language].labels, ...texts.endedPermissions };
+    const read = (chosen: typeof payload.old) =>
+      labels([...ALL_PERMISSIONS, ...ENDED_PERMISSIONS], chosen, names, texts.noPermissions);
+    return {
+      text: texts.sentences["permissions.changed"]({ seller }),
+      changes: [
+        { label: texts.changes.permissions, before: read(payload.old), after: read(payload.new) },
+      ],
+    };
+  },
+  "member.name_changed": (payload, { texts }) => ({
+    text: texts.sentences["member.name_changed"](),
+    changes: [{ label: texts.changes.name, before: payload.old, after: payload.new }],
+  }),
+  "organization.details_changed": (payload, { texts, language }) => ({
+    text: texts.sentences["organization.details_changed"](),
     changes: COMPANY_DETAILS.filter(([name]) => name in payload.old || name in payload.new).map(
       ([name, label]) => ({
-        label,
-        before: payload.old[name] ?? NONE,
-        after: payload.new[name] ?? NONE,
+        label: settingsTexts[language].details[label],
+        before: payload.old[name] ?? texts.noDetail,
+        after: payload.new[name] ?? texts.noDetail,
       }),
     ),
   }),
-  "organization.currency_changed": (payload) => ({
-    text: "Changed the currency.",
-    changes: [{ label: "Currency", before: payload.old, after: payload.new }],
+  "organization.currency_changed": (payload, { texts }) => ({
+    text: texts.sentences["organization.currency_changed"](),
+    changes: [{ label: texts.changes.currency, before: payload.old, after: payload.new }],
   }),
-  "organization.time_zone_changed": (payload) => ({
-    text: "Changed the time zone.",
-    changes: [{ label: "Time zone", before: payload.old, after: payload.new }],
+  "organization.time_zone_changed": (payload, { texts }) => ({
+    text: texts.sentences["organization.time_zone_changed"](),
+    changes: [{ label: texts.changes.timeZone, before: payload.old, after: payload.new }],
   }),
-  "organization.work_week_changed": (payload) => ({
-    text: "Changed the working days of the week.",
-    changes: [
-      {
-        label: "Working days",
-        before: labels(WEEKDAYS, payload.old),
-        after: labels(WEEKDAYS, payload.new),
-      },
-    ],
-  }),
-  "calendar_date.added": (date) => describeDate("Added", date),
-  "calendar_date.removed": (date) => describeDate("Removed", date),
-  "token.created": ({ label }) => ({ text: `Created the webhook token ${label}.` }),
-  "token.revoked": ({ label }) => ({ text: `Revoked the webhook token ${label}.` }),
-  "tv.settings_changed": (payload) => {
+  "organization.work_week_changed": (payload, { texts, language }) => {
+    const names: Record<number, string> = calendarTexts[language].weekdays;
+    const read = (days: number[]) => labels<number>(WEEKDAYS, days, names, texts.noDays);
+    return {
+      text: texts.sentences["organization.work_week_changed"](),
+      changes: [
+        { label: texts.changes.workingDays, before: read(payload.old), after: read(payload.new) },
+      ],
+    };
+  },
+  "calendar_date.added": (date, context) => describeDate("calendar_date.added", date, context),
+  "calendar_date.removed": (date, context) => describeDate("calendar_date.removed", date, context),
+  "token.created": (token, { texts }) => ({ text: texts.sentences["token.created"](token) }),
+  "token.revoked": (token, { texts }) => ({ text: texts.sentences["token.revoked"](token) }),
+  "tv.settings_changed": (payload, { texts, language }) => {
+    const onOff = (isOn: boolean) => (isOn ? texts.on : texts.off);
     const read = (settings: typeof payload.old) => [
-      ["Ranking", onOff(settings.show_ranking)],
-      ["Company", onOff(settings.show_company)],
-      ["Amounts", onOff(settings.show_amounts)],
-      ["Order", labels(TV_ORDERS, [settings.ranking_order])],
+      [texts.changes.ranking, onOff(settings.show_ranking)],
+      [texts.changes.company, onOff(settings.show_company)],
+      [texts.changes.amounts, onOff(settings.show_amounts)],
+      [texts.changes.order, commonTexts[language].orders[settings.ranking_order]],
     ];
     const after = read(payload.new);
     return {
-      text: "Changed what the TV link shows.",
+      text: texts.sentences["tv.settings_changed"](),
       changes: read(payload.old)
         .map(([label, before], index) => ({ label, before, after: after[index][1] }))
-        .filter((change) => change.before !== change.after),
+        .filter(isDifferent),
     };
   },
-  "tv.link_created": ({ replaced }) => ({
-    text: replaced
-      ? "Created a new TV link, which replaced the previous one."
-      : "Created a TV link.",
-  }),
-  "tv.link_ended": () => ({ text: "Turned off the TV link." }),
-  "tv.amounts_refused": () => ({
-    text: "Tried to see the hidden amounts with the TV link. It was blocked.",
-  }),
+  "tv.link_created": (link, { texts }) => ({ text: texts.sentences["tv.link_created"](link) }),
+  "tv.link_ended": (_, { texts }) => ({ text: texts.sentences["tv.link_ended"]() }),
+  "tv.amounts_refused": (_, { texts }) => ({ text: texts.sentences["tv.amounts_refused"]() }),
 };
+
+function describeDate(
+  action: "calendar_date.added" | "calendar_date.removed",
+  { name, day, kind, repeats }: Payloads["calendar_date.added"],
+  { texts, format }: Context,
+): Description {
+  const date = { name, day: format.day(day), isDayOff: kind === "day_off", repeats };
+  return { text: texts.sentences[action](date) };
+}
 
 const isAction = (action: string): action is Action => Object.hasOwn(PAYLOADS, action);
 
@@ -220,57 +247,66 @@ function subjectOf(action: string): Subject | null {
 }
 
 /** Null if the payload does not match the action. */
-function describe<Name extends Action>(action: Name, payload: unknown, seller: string) {
+function describe<Name extends Action>(action: Name, payload: unknown, context: Context) {
   const schemas: { [Key in Action]: z.ZodType<Payloads[Key]> } = PAYLOADS;
   const parsed = schemas[action].safeParse(payload);
-  return parsed.success ? DESCRIPTIONS[action](parsed.data, seller) : null;
+  return parsed.success ? DESCRIPTIONS[action](parsed.data, context) : null;
 }
 
-function toAuthor({ author_kind, author_name, token_label }: EntryRow) {
+function toAuthor(
+  { author_kind, author_name, token_label }: EntryRow,
+  { texts }: Pick<Context, "texts">,
+) {
   switch (author_kind) {
     case "member":
-      return author_name ?? UNKNOWN_PERSON;
+      return author_name ?? texts.unknownPerson;
     case "webhook":
-      return token_label === null ? "Webhook" : `Webhook (${token_label})`;
+      return token_label === null ? texts.webhook : texts.webhookToken(token_label);
     case "tv":
-      return "TV link";
+      return texts.tvLink;
     case "outsider":
-      return "Someone outside the organization";
+      return texts.outsider;
     default:
-      return UNKNOWN_PERSON;
+      return texts.unknownPerson;
   }
 }
 
 /** Nothing is left out: what the page cannot explain has the technical name of its action. */
-export function toEntry(row: EntryRow): Entry {
+export function toEntry(row: EntryRow, language: Language): Entry {
   const { id, action, payload, day, time } = row;
-  const description = isAction(action)
-    ? describe(action, payload, row.seller_name ?? UNKNOWN_PERSON)
-    : null;
+  const texts = auditTexts[language];
+  const context: Context = {
+    texts,
+    format: createFormat(language),
+    language,
+    seller: row.seller_name ?? texts.unknownPerson,
+  };
+  const description = isAction(action) ? describe(action, payload, context) : null;
   return {
     id,
     subject: subjectOf(action),
     isBlocked: action === "tv.amounts_refused",
     day,
     time,
-    author: toAuthor(row),
+    author: toAuthor(row, context),
     text: description?.text ?? action,
     changes: description?.changes ?? [],
   };
 }
 
 /** The entries under the title of their day, in the order that they came. */
-export function groupByDay(entries: Entry[], today: string) {
+export function groupByDay(entries: Entry[], today: string, language: Language) {
   const days: { day: string; title: string; entries: Entry[] }[] = [];
   for (const entry of entries) {
     const last = days.at(-1);
     if (last?.day === entry.day) last.entries.push(entry);
-    else days.push({ day: entry.day, title: dayTitle(entry.day, today), entries: [entry] });
+    else days.push({ day: entry.day, title: dayTitle(entry.day, today, language), entries: [entry] });
   }
   return days.map(({ title, entries }) => ({ title, entries }));
 }
 
-function dayTitle(day: string, today: string) {
-  if (day === today) return "Today";
-  return day === shiftDay(today, -1) ? "Yesterday" : formatDay(day);
+function dayTitle(day: string, today: string, language: Language) {
+  const texts = auditTexts[language];
+  if (day === today) return texts.today;
+  return day === shiftDay(today, -1) ? texts.yesterday : createFormat(language).day(day);
 }

@@ -2,8 +2,10 @@ import { Check, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardTitle } from "@/components/ui/card";
+import { getTexts } from "@/server/language";
+import { integrationsTexts } from "@/texts/integrations";
 
-export function IntegrationCard({
+export async function IntegrationCard({
   name,
   icon: Icon,
   description,
@@ -21,6 +23,7 @@ export function IntegrationCard({
   /** The button that opens everything about it. */
   children: ReactNode;
 }) {
+  const texts = await getTexts(integrationsTexts);
   return (
     <Card>
       <CardContent className="flex flex-1 flex-col items-start gap-3">
@@ -31,10 +34,10 @@ export function IntegrationCard({
           {isActive ? (
             <Badge variant="outline" className="border-tint-border bg-tint text-link">
               <Check aria-hidden />
-              Active
+              {texts.isActive}
             </Badge>
           ) : (
-            <Badge variant="secondary">Not connected</Badge>
+            <Badge variant="secondary">{texts.isNotConnected}</Badge>
           )}
         </div>
         <div className="grid gap-1">

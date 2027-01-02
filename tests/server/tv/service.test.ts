@@ -23,6 +23,7 @@ import {
   reportAmountsRequest,
   saveTvSettings,
 } from "@/server/tv/service";
+import { inEnglish } from "../problems";
 import { tv } from "./numbers";
 
 const organizationId = "3f0f5a0e-6f1b-4c1e-9d38-0a4f7f2f8a11";
@@ -91,7 +92,9 @@ describe("settings and link", () => {
 
   it("explains both parts off, and throws other errors", async () => {
     rpc.mockResolvedValue({ data: null, error: { code: "SG026" } });
-    expect(await saveTvSettings(settings)).toEqual({ error: "Show the ranking, the company, or both." });
+    expect(inEnglish((await saveTvSettings(settings)).error)).toEqual({
+      errors: { parts: ["Show the ranking, the company, or both."] },
+    });
     rpc.mockResolvedValue({ data: null, error: { code: "42501" } });
     await expect(saveTvSettings(settings)).rejects.toMatchObject({ code: "42501" });
     await expect(createTvLink({ organizationId })).rejects.toMatchObject({ code: "42501" });

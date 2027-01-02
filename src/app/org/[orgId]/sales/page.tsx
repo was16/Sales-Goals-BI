@@ -8,24 +8,23 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { formatDay } from "@/lib/day";
-import { formatMoney } from "@/lib/money";
-import { formatMonth } from "@/lib/month";
 import { cn } from "@/lib/utils";
+import { getFormat, getTexts } from "@/server/language";
 import { canManage, requireOrganization } from "@/server/organizations/service";
 import { getSales } from "@/server/sales/service";
 import type { Situation } from "@/server/sales/view";
+import { salesTexts } from "@/texts/sales";
 import { LIST_HEADING_ID } from "./list-heading";
 import { NewSaleDialog } from "./new-sale-dialog";
 import { FindSaleForm } from "./sales-forms";
 
-export const metadata: Metadata = { title: "Sales" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getTexts(salesTexts)).title };
+}
 
-const SITUATIONS: Record<Situation, { label: string; className?: string }> = {
-  active: { label: "Active", className: "border-tint-border bg-tint text-link" },
-  partly_returned: { label: "Partly returned", className: "border-border bg-card text-foreground" },
-  returned: { label: "Returned" },
-  canceled: { label: "Canceled" },
+const SITUATION_CLASSES: Partial<Record<Situation, string>> = {
+  active: "border-tint-border bg-tint text-link",
+  partly_returned: "border-border bg-card text-foreground",
 };
 
 /** What a row shows, of a sale or of a return. */
@@ -49,8 +48,9 @@ export default async function SalesPage({ params, searchParams }: PageProps<"/or
   const { month, currentMonth, total, filters, sales, returns, sellers, filterProducts, products } =
     await getSales(orgId, await searchParams);
 
+  const [texts, format] = await Promise.all([getTexts(salesTexts), getFormat()]);
   const pageUrl = `/org/${orgId}/sales`;
-  const money = (amount: number) => formatMoney(amount, currency);
+  const money = (amount: number) => format.money(amount, currency);
   const isReturns = returns !== null;
   const list = sales ?? returns;
 
@@ -116,10 +116,10 @@ export default async function SalesPage({ params, searchParams }: PageProps<"/or
       <Card>
         <CardContent className="grid gap-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <nav aria-label="Lists" className="flex gap-2">
+            <nav aria-label={texts.lists} className="flex gap-2">
               {[
-                { label: "Sales", isOpen: !isReturns },
-                { label: "Returns", isOpen: isReturns, tab: "returns" },
+                { label: texts.title, isOpen: !isReturns },
+                { label: texts.returns, isOpen: isReturns, tab: "returns" },
               ].map(({ label, isOpen, tab }) => (
                 <Button key={label} asChild variant={isOpen ? "default" : "outline"} size="sm">
                   <Link
@@ -132,8 +132,10 @@ export default async function SalesPage({ params, searchParams }: PageProps<"/or
               ))}
             </nav>
             <p>
-              Net total of {formatMonth(month)}:{" "}
-              <strong className="font-medium">{money(total)}</strong>
+              {texts.netTotal(
+                format.month(month),
+                <strong className="font-medium">{money(total)}</strong>,
+              )}
             </p>
           </div>
 
@@ -148,10 +150,10 @@ export default async function SalesPage({ params, searchParams }: PageProps<"/or
               {sellers && (
                 <div className="min-w-0 md:w-48">
                   <SelectField
-                    label="Seller"
+                    label={texts.seller}
                     name="seller"
                     options={[
-                      { value: "all", label: "All sellers" },
+                      { value: "all", label: texts.allSellers },
                       ...sellers.map(({ id, display_name }) => ({ value: id, label: display_name })),
                     ]}
                     defaultValue={filters.seller ?? "all"}
@@ -161,10 +163,10 @@ export default async function SalesPage({ params, searchParams }: PageProps<"/or
               {filterProducts && (
                 <div className="min-w-0 md:w-48">
                   <SelectField
-                    label="Product"
+                    label={texts.product}
                     name="product"
                     options={[
-                      { value: "all", label: "All products" },
+                      { value: "all", label: texts.allProducts },
                       ...filterProducts.map(({ id, name }) => ({ value: id, label: name })),
                     ]}
                     defaultValue={filters.product ?? "all"}
@@ -173,21 +175,21 @@ export default async function SalesPage({ params, searchParams }: PageProps<"/or
               )}
               <div className="min-w-0 md:w-36">
                 <SelectField
-                  label="Status"
+                  label={texts.status}
                   name="status"
                   options={[
-                    { value: "all", label: "All" },
-                    { value: "active", label: "Not canceled" },
-                    { value: "canceled", label: "Canceled" },
+                    { value: "all", label: texts.allStatuses },
+                    { value: "active", label: texts.notCanceled },
+                    { value: "canceled", label: texts.onlyCanceled },
                   ]}
                   defaultValue={filters.status ?? "all"}
                 />
               </div>
               <div className="flex gap-2">
-                <Button type="submit">Filter</Button>
+                <Button type="submit">{texts.filter}</Button>
                 {hasFilters && (
                   <Button asChild variant="outline">
-                    <Link href={link({ ...tabQuery, ...monthQuery })}>Clear</Link>
+                    <Link href={link({ ...tabQuery, ...monthQuery })}>{texts.clear}</Link>
                   </Button>
                 )}
               </div>
@@ -198,29 +200,29 @@ export default async function SalesPage({ params, searchParams }: PageProps<"/or
           </div>
 
           <h2 id={LIST_HEADING_ID} tabIndex={-1} className="sr-only">
-            {isReturns ? "Returns" : "Sales"}
+            {isReturns ? texts.returns : texts.title}
           </h2>
           {rows.length === 0 ? (
             <p className="text-muted-foreground">
               {isReturns
                 ? hasFilters
-                  ? "No returns match these filters."
-                  : "No returns in this month."
+                  ? texts.noReturnsFound
+                  : texts.noReturns
                 : hasFilters
-                  ? "No sales match these filters."
-                  : "No sales in this month."}
+                  ? texts.noSalesFound
+                  : texts.noSales}
             </p>
           ) : (
             <Table className="max-md:[&_td]:px-0.5 max-md:[&_td]:align-top max-md:[&_th]:px-0.5">
               <TableHeader>
                 <TableRow>
-                  <TableHead>Sale</TableHead>
-                  <TableHead>Day</TableHead>
-                  {sellers && <TableHead className="max-md:hidden">Seller</TableHead>}
-                  <TableHead className="max-md:hidden">Products</TableHead>
-                  {!isReturns && <TableHead className="max-md:hidden">Source</TableHead>}
-                  <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Amount</TableHead>
+                  <TableHead>{texts.sale}</TableHead>
+                  <TableHead>{texts.day}</TableHead>
+                  {sellers && <TableHead className="max-md:hidden">{texts.seller}</TableHead>}
+                  <TableHead className="max-md:hidden">{texts.products}</TableHead>
+                  {!isReturns && <TableHead className="max-md:hidden">{texts.source}</TableHead>}
+                  <TableHead>{texts.status}</TableHead>
+                  <TableHead className="text-right">{texts.amount}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -237,12 +239,12 @@ export default async function SalesPage({ params, searchParams }: PageProps<"/or
                       </Link>
                       <Narrow className="min-w-17">
                         <Products names={products} />
-                        {source && <p>{sourceText(source)}</p>}
+                        {source && <p>{texts.sources[source]}</p>}
                       </Narrow>
                     </TableCell>
                     <TableCell className="whitespace-normal">
-                      {formatDay(day)}
-                      {sellers && <Narrow className="min-w-14">{sellerName}</Narrow>}
+                      {format.day(day)}
+                      {sellers && <Narrow className="min-w-12">{sellerName}</Narrow>}
                     </TableCell>
                     {sellers && (
                       <TableCell className="whitespace-normal wrap-anywhere max-md:hidden">
@@ -254,21 +256,24 @@ export default async function SalesPage({ params, searchParams }: PageProps<"/or
                     </TableCell>
                     {source && (
                       <TableCell className="text-muted-foreground max-md:hidden">
-                        {sourceText(source)}
+                        {texts.sources[source]}
                       </TableCell>
                     )}
                     <TableCell className="whitespace-normal">
                       <Badge
                         variant="secondary"
-                        className={cn("h-auto shrink whitespace-normal max-md:px-1", SITUATIONS[row.situation].className)}
+                        className={cn(
+                          "h-auto shrink whitespace-normal max-md:px-1",
+                          SITUATION_CLASSES[row.situation],
+                        )}
                       >
-                        {SITUATIONS[row.situation].label}
+                        {texts.situations[row.situation]}
                       </Badge>
                     </TableCell>
                     <TableCell className="text-right whitespace-normal">
                       {row.situation === "canceled" ? <s>{money(row.amount)}</s> : money(row.amount)}
                       {row.returned > 0 && (
-                        <p className="text-muted-foreground">{money(row.returned)} returned</p>
+                        <p className="text-muted-foreground">{texts.partReturned(money(row.returned))}</p>
                       )}
                     </TableCell>
                   </TableRow>
@@ -278,7 +283,7 @@ export default async function SalesPage({ params, searchParams }: PageProps<"/or
           )}
           {list && (
             <Pages
-              label={isReturns ? "Pages of returns" : "Pages of sales"}
+              label={isReturns ? texts.pagesOfReturns : texts.pagesOfSales}
               list={list}
               link={pageLink}
             />
@@ -287,10 +292,6 @@ export default async function SalesPage({ params, searchParams }: PageProps<"/or
       </Card>
     </div>
   );
-}
-
-function sourceText(source: "manual" | "webhook") {
-  return source === "webhook" ? "Webhook" : "By hand";
 }
 
 /** What has its own column on wider screens. */
@@ -305,12 +306,13 @@ function Narrow({ className, children }: { className: string; children: ReactNod
 }
 
 /** The first product, and how many more. */
-function Products({ names }: { names: string[] }) {
+async function Products({ names }: { names: string[] }) {
+  const texts = await getTexts(salesTexts);
   if (names.length === 0) {
     return (
       <p>
         <span aria-hidden>–</span>
-        <span className="sr-only">Not recorded</span>
+        <span className="sr-only">{texts.notRecorded}</span>
       </p>
     );
   }
@@ -322,7 +324,7 @@ function Products({ names }: { names: string[] }) {
           {" "}
           <Badge variant="secondary">
             <span aria-hidden>+{names.length - 1}</span>
-            <span className="sr-only">and {names.length - 1} more</span>
+            <span className="sr-only">{texts.andMore(String(names.length - 1))}</span>
           </Badge>
         </>
       )}
@@ -330,7 +332,7 @@ function Products({ names }: { names: string[] }) {
   );
 }
 
-function Pages({
+async function Pages({
   label,
   list: { page, count, pageSize },
   link,
@@ -339,23 +341,28 @@ function Pages({
   list: { page: number; count: number; pageSize: number };
   link: (page: number) => string;
 }) {
+  const [texts, format] = await Promise.all([getTexts(salesTexts), getFormat()]);
   if (count === 0) return null;
   const last = Math.min(page * pageSize, count);
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <p className="text-muted-foreground">
-        {(page - 1) * pageSize + 1}–{last} of {count}
+        {texts.range(
+          format.count((page - 1) * pageSize + 1),
+          format.count(last),
+          format.count(count),
+        )}
       </p>
       {count > pageSize && (
         <nav aria-label={label} className="flex gap-2">
           {page > 1 && (
             <Button asChild variant="outline" size="sm">
-              <Link href={link(page - 1)}>Newer</Link>
+              <Link href={link(page - 1)}>{texts.newer}</Link>
             </Button>
           )}
           {last < count && (
             <Button asChild variant="outline" size="sm">
-              <Link href={link(page + 1)}>Older</Link>
+              <Link href={link(page + 1)}>{texts.older}</Link>
             </Button>
           )}
         </nav>

@@ -26,11 +26,13 @@ This is a portfolio project under active development. All companies, people and 
 - Permissions that decide what each seller can do and see, including each part of the dashboard, with a warning when one page shows what another permission hides. Goals, members and the other settings are only for owners and managers
 - Settings in tabs: the company, with its details, region and working calendar; goals; products; members; and integrations
 - Currency (USD, BRL or EUR) and time zone per organization
+- Portuguese and English: texts, dates, numbers and emails. Each person chooses a language in their profile, and until then the app follows the browser. The currency is always the one of the organization
+- A profile page, where each person changes their own name in all their organizations. The audit keeps both names
 - Light and dark themes: each person chooses one in the menu, or follows the system
 - A side menu with only the pages that the person can open, and a list to change between organizations. On narrow screens it opens with a button
 - Tenant isolation enforced by the database and covered by automated tests
 
-**Planned:** Portuguese and English, and lead distribution.
+**Planned:** lead distribution.
 
 ## Tech stack
 
@@ -102,9 +104,17 @@ When a sale, a goal, the calendar or the settings change, the database announces
 
 In a hosted Supabase project, Realtime must allow public channels ("Allow public access" in the Realtime settings). Without them TV mode and the notices still work, but only update once a minute.
 
+## Languages
+
+The app is in Portuguese and English. The choice of each person is in their account, so it follows them to any browser where they sign in from then on; a browser where they were already signed in gets it when it renews the session. Without a choice, and before signing in, the language is the one that the browser prefers. The TV of the secret link always follows its own browser, whoever is signed in there.
+
+Every text is in [`src/texts/`](src/texts/), with both languages side by side, and TypeScript refuses one that is missing. A test looks for texts written anywhere else. The answers of the webhook are always in English. Amounts are typed in the same way in both languages: with a dot for the cents, and without commas.
+
+The confirmation email is in the language that the person had when signing up. In a hosted Supabase project, copy its subject and its template from `supabase/config.jsonc` (without the `\` before the quotes) and `supabase/templates/confirmation.html` to the email templates of the project.
+
 ## Audit
 
-Owners and managers have an Audit page with everything that `audit_log` records: sales and returns with their products, the list of products, goals, permissions, settings, webhook tokens and the TV link, including the attempts to see hidden amounts. Invitations, new members and signing in are not recorded. They search by subject, person and period: a ready one, such as the last 7 days, or any two days, in the time zone of the organization.
+Owners and managers have an Audit page with everything that `audit_log` records: sales and returns with their products, the list of products, goals, permissions, changed names of members, settings, webhook tokens and the TV link, including the attempts to see hidden amounts. Invitations, new members and signing in are not recorded. They search by subject, person and period: a ready one, such as the last 7 days, or any two days, in the time zone of the organization.
 
 Nobody can change or delete an entry, on the page or through the API. The database gives the name of the author and not the id, and someone who is not a member of the organization stays anonymous.
 
@@ -165,7 +175,7 @@ The cost is that access rules live in SQL and need tests of their own. [`supabas
 
 ### Business rules on the server
 
-Pages only present data. Validation and rules live in [`src/server/`](src/server/), so they hold no matter which client makes the request. Some writes are SQL functions instead, because they change two tables that must change together: creating an organization, accepting an invitation, recording a sale from the webhook, and every change to goals, products, sales, returns, seller permissions, webhook tokens, working days and settings, which also adds an entry to `audit_log`. These functions are the only way to write that data, so no client can skip their rules or the record.
+Pages only present data. Validation and rules live in [`src/server/`](src/server/), so they hold no matter which client makes the request. Some writes are SQL functions instead, because they change two tables that must change together: creating an organization, accepting an invitation, recording a sale from the webhook, and every change to goals, products, sales, returns, seller permissions, webhook tokens, working days, settings and the name of a member, which also adds an entry to `audit_log`. These functions are the only way to write that data, so no client can skip their rules or the record.
 
 The numbers of TV mode are the exception among the reads: they are worked out in SQL. The TV link can be used without the app, so the database itself has to turn amounts into percentages. This repeats part of the calculation of the dashboard, and `npm run test:parity` runs both on the same cases and fails if they differ.
 

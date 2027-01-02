@@ -2,15 +2,17 @@
 
 import { useActionState } from "react";
 import { FormMessage, SubmitButton, TextField } from "@/components/form";
+import { useTexts } from "@/components/language";
 import { setCompanyDetailsAction } from "@/server/organizations/actions";
+import { settingsTexts } from "@/texts/settings";
 
 const FIELDS = [
-  { name: "name", label: "Company name", type: "text", required: true },
-  { name: "legalName", label: "Legal name", type: "text" },
-  { name: "taxId", label: "Tax ID", type: "text" },
-  { name: "email", label: "Contact email", type: "email" },
-  { name: "phone", label: "Phone", type: "tel" },
-  { name: "website", label: "Website", type: "url", placeholder: "https://" },
+  { name: "name", type: "text", required: true },
+  { name: "legalName", type: "text" },
+  { name: "taxId", type: "text" },
+  { name: "email", type: "email" },
+  { name: "phone", type: "tel" },
+  { name: "website", type: "url", placeholder: "https://" },
 ] as const;
 
 export function DetailsForm({
@@ -20,6 +22,7 @@ export function DetailsForm({
   organizationId: string;
   details: Record<(typeof FIELDS)[number]["name"], string | null>;
 }) {
+  const texts = useTexts(settingsTexts);
   const [state, action] = useActionState(setCompanyDetailsAction, {});
 
   return (
@@ -36,6 +39,7 @@ export function DetailsForm({
           <TextField
             key={name}
             name={name}
+            label={texts.details[name]}
             required={false}
             autoComplete="off"
             {...field}
@@ -44,7 +48,7 @@ export function DetailsForm({
           />
         ))}
       </div>
-      <SubmitButton className="justify-self-start">Save details</SubmitButton>
+      <SubmitButton className="justify-self-start">{texts.saveDetails}</SubmitButton>
     </form>
   );
 }

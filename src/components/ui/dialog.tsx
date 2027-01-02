@@ -5,7 +5,9 @@ import { cn } from "cn"
 import { XIcon } from "lucide-react"
 import { Dialog as DialogPrimitive } from "radix-ui"
 
+import { useTexts } from "@/components/language"
 import { Button } from "@/components/ui/button"
+import { commonTexts } from "@/texts/common"
 
 function Dialog({ ...props }: React.ComponentProps<typeof DialogPrimitive.Root>) {
   return <DialogPrimitive.Root data-slot="dialog" {...props} />
@@ -26,6 +28,7 @@ function DialogContent({
   /** Without the button in the corner. */
   hasClose?: boolean
 }) {
+  const texts = useTexts(commonTexts)
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay
@@ -50,7 +53,7 @@ function DialogContent({
               className="absolute top-4 right-3"
             >
               <XIcon aria-hidden />
-              <span className="sr-only">Close</span>
+              <span className="sr-only">{texts.close}</span>
             </Button>
           </DialogPrimitive.Close>
         )}

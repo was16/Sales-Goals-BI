@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import type { FormState } from "@/lib/form-state";
 import { organizationHome } from "@/lib/paths";
 import { parseForm } from "@/server/form";
+import { getLanguage } from "@/server/language";
 import { acceptInvitationSchema, createInvitationSchema, revokeInvitationSchema } from "./schema";
 import * as invitations from "./service";
 
@@ -14,7 +15,8 @@ export async function createInvitationAction(
   _: InviteFormState,
   formData: FormData,
 ): Promise<InviteFormState> {
-  const form = parseForm(createInvitationSchema, formData);
+  const language = await getLanguage();
+  const form = parseForm(createInvitationSchema, formData, language);
   if (form.state) return form.state;
 
   const link = await invitations.createInvitation(form.data);
@@ -29,7 +31,8 @@ export async function revokeInvitationAction(formData: FormData) {
 }
 
 export async function acceptInvitationAction(_: FormState, formData: FormData): Promise<FormState> {
-  const form = parseForm(acceptInvitationSchema, formData);
+  const language = await getLanguage();
+  const form = parseForm(acceptInvitationSchema, formData, language);
   if (form.state) return form.state;
 
   const result = await invitations.acceptInvitation(form.data);

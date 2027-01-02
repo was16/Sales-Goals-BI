@@ -54,19 +54,26 @@ export function SelectField({
   label,
   options,
   placeholder,
+  hint,
   defaultValue,
   errors,
   ...props
 }: Omit<ComponentProps<typeof NativeSelect>, "defaultValue" | "children"> & {
   label: string;
   /** Text only, when it is also the value. */
-  options: readonly (string | { value: string; label: string; disabled?: boolean })[];
+  options: readonly (
+    | string
+    | { value: string; label: string; disabled?: boolean; /** When it is not the one of the page. */ lang?: string }
+  )[];
   /** Text of an extra empty option, for fields that start without a choice. */
   placeholder?: string;
+  /** A short text under the field. */
+  hint?: string;
   defaultValue: string;
   errors?: string[];
 }) {
   const id = useId();
+  const describedBy = [hint && `${id}-hint`, errors?.length && `${id}-error`].filter(Boolean);
   return (
     <div className="grid gap-2">
       <Label htmlFor={id}>{label}</Label>
@@ -79,23 +86,28 @@ export function SelectField({
         className="w-full"
         defaultValue={defaultValue}
         aria-invalid={Boolean(errors?.length)}
-        aria-describedby={errors?.length ? `${id}-error` : undefined}
+        aria-describedby={describedBy.join(" ") || undefined}
         {...props}
       >
         {/* Not disabled, because React would then select the next option. */}
         {placeholder && <NativeSelectOption value="">{placeholder}</NativeSelectOption>}
         {options.map((option) => {
-          const { value, label, disabled } =
+          const { value, label, disabled, lang } =
             typeof option === "string"
-              ? { value: option, label: option, disabled: undefined }
+              ? { value: option, label: option, disabled: undefined, lang: undefined }
               : option;
           return (
-            <NativeSelectOption key={value} value={value} disabled={disabled}>
+            <NativeSelectOption key={value} value={value} disabled={disabled} lang={lang}>
               {label}
             </NativeSelectOption>
           );
         })}
       </NativeSelect>
+      {hint && (
+        <p id={`${id}-hint`} className="text-sm text-muted-foreground wrap-anywhere">
+          {hint}
+        </p>
+      )}
       <FieldError id={`${id}-error`} errors={errors} />
     </div>
   );

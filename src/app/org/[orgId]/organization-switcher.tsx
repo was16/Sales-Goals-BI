@@ -2,6 +2,7 @@
 
 import { Building2, Check, ChevronsUpDown, Plus } from "lucide-react";
 import Link from "next/link";
+import { useTexts } from "@/components/language";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -10,6 +11,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { organizationHome } from "@/lib/paths";
+import { organizationTexts } from "@/texts/organization";
 
 type Organization = { id: string; name: string };
 
@@ -22,10 +24,11 @@ export function OrganizationSwitcher({
   organizations: Organization[];
   onNavigate?: () => void;
 }) {
+  const t = useTexts(organizationTexts);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        aria-label={`Organization: ${organization.name}`}
+        aria-label={t.currentOrganization(organization.name)}
         title={organization.name}
         className="flex h-10 w-full items-center gap-2 rounded-md border border-border-strong bg-background px-2.5 text-left text-sm font-medium hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 aria-expanded:bg-muted"
       >
@@ -54,7 +57,7 @@ export function OrganizationSwitcher({
         <DropdownMenuItem asChild>
           <Link href="/onboarding" onNavigate={onNavigate}>
             <Plus aria-hidden />
-            New organization
+            {t.newOrganization}
           </Link>
         </DropdownMenuItem>
       </DropdownMenuContent>

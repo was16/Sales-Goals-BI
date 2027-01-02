@@ -2,8 +2,6 @@
 
 import { useEffect } from "react";
 
-const QUESTION = "Leave without saving? What you changed will be lost.";
-
 /** The link that a click would open in this tab, or null. */
 function openedLink(event: MouseEvent) {
   if (event.defaultPrevented || event.button !== 0) return null;
@@ -17,13 +15,13 @@ function openedLink(event: MouseEvent) {
  * While active, a reload, closing the page and a click on a link ask first. The back button does
  * not, because the browser has already gone back when the page hears about it.
  */
-export function useLeaveWarning(isActive: boolean) {
+export function useLeaveWarning(isActive: boolean, question: string) {
   useEffect(() => {
     if (!isActive) return;
 
     const onBeforeUnload = (event: BeforeUnloadEvent) => event.preventDefault();
     function onClick(event: MouseEvent) {
-      if (!openedLink(event) || window.confirm(QUESTION)) return;
+      if (!openedLink(event) || window.confirm(question)) return;
       // Before React hears about the click, so next/link does not navigate either.
       event.preventDefault();
       event.stopPropagation();
@@ -35,5 +33,5 @@ export function useLeaveWarning(isActive: boolean) {
       window.removeEventListener("beforeunload", onBeforeUnload);
       document.removeEventListener("click", onClick, { capture: true });
     };
-  }, [isActive]);
+  }, [isActive, question]);
 }

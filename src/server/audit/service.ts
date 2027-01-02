@@ -1,4 +1,5 @@
 import "server-only";
+import type { Language } from "@/lib/language";
 import { readPeriod } from "@/lib/period";
 import { listMembers, requireManager } from "@/server/organizations/service";
 import { createClient } from "@/server/supabase/server";
@@ -20,7 +21,7 @@ type Requested = {
 };
 
 /** The audit log, the newest first. Invalid filters are the same as none. */
-export async function getAudit(organizationId: string, requested: Requested) {
+export async function getAudit(organizationId: string, requested: Requested, language: Language) {
   await requireManager(organizationId);
   const supabase = await createClient();
   const [current, members] = await Promise.all([
@@ -62,7 +63,11 @@ export async function getAudit(organizationId: string, requested: Requested) {
     person,
     today,
     people,
-    days: groupByDay(rows.map(toEntry), today),
+    days: groupByDay(
+      rows.map((row) => toEntry(row, language)),
+      today,
+      language,
+    ),
     /** What `before` is on the next page, or null on the last one. */
     older: data.length > PAGE_SIZE ? rows[PAGE_SIZE - 1].id : null,
     isFirstPage: before === null,

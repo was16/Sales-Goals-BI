@@ -7,6 +7,7 @@ import {
   Receipt,
   Settings,
   Tv,
+  Users,
   type LucideIcon,
 } from "lucide-react";
 import type { Metadata } from "next";
@@ -16,31 +17,39 @@ import { EndTvLinkForm } from "@/components/end-tv-link-form";
 import { SelectField } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { formatDay } from "@/lib/day";
 import { periodQuery } from "@/lib/period";
 import { cn } from "@/lib/utils";
 import type { Subject } from "@/server/audit/schema";
 import { getAudit } from "@/server/audit/service";
 import type { Entry } from "@/server/audit/view";
+import { getFormat, getLanguage, getTexts } from "@/server/language";
 import { getTvSettings } from "@/server/tv/service";
+import { auditTexts } from "@/texts/audit";
+import { integrationsTexts } from "@/texts/integrations";
 import { PeriodField } from "./period-field";
 
-export const metadata: Metadata = { title: "Audit" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getTexts(auditTexts)).title };
+}
 
-const SUBJECTS: { value: Subject; label: string; icon: LucideIcon }[] = [
-  { value: "sales", label: "Sales", icon: Receipt },
-  { value: "products", label: "Products", icon: Package },
-  { value: "goals", label: "Goals", icon: Goal },
-  { value: "permissions", label: "Permissions", icon: KeyRound },
-  { value: "settings", label: "Settings", icon: Settings },
-  { value: "integrations", label: "Integrations", icon: Plug },
-  { value: "tv", label: "TV", icon: Tv },
-];
+/** In the order of the field. */
+const SUBJECTS: Record<Subject, LucideIcon> = {
+  sales: Receipt,
+  products: Package,
+  goals: Goal,
+  permissions: KeyRound,
+  members: Users,
+  settings: Settings,
+  integrations: Plug,
+  tv: Tv,
+};
 
 export default async function AuditPage({ params, searchParams }: PageProps<"/org/[orgId]/audit">) {
   const { orgId } = await params;
   const requested = await searchParams;
-  const audit = await getAudit(orgId, requested);
+  const language = await getLanguage();
+  const texts = auditTexts[language];
+  const audit = await getAudit(orgId, requested, language);
   const { subject, period, person, today, people, days, older, isFirstPage } = audit;
   const pageUrl = `/org/${orgId}/audit`;
 
@@ -56,11 +65,8 @@ export default async function AuditPage({ params, searchParams }: PageProps<"/or
   return (
     <div data-medium className="grid grid-cols-[minmax(0,1fr)] gap-6">
       <div className="grid gap-1">
-        <h1 className="text-xl font-medium">Audit</h1>
-        <p className="text-sm text-muted-foreground">
-          What people, the webhook and the TV link did. Invitations, new members and signing in are
-          not recorded.
-        </p>
+        <h1 className="text-xl font-medium">{texts.title}</h1>
+        <p className="text-sm text-muted-foreground">{texts.description}</p>
       </div>
 
       <Card>
@@ -70,23 +76,25 @@ export default async function AuditPage({ params, searchParams }: PageProps<"/or
             className="grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto]"
           >
             <SelectField
-              label="Subject"
+              label={texts.subject}
               name="subject"
               options={[
-                { value: "all", label: "All subjects" },
-                // Without the icons, which cannot go to a client component.
-                ...SUBJECTS.map(({ value, label }) => ({ value, label })),
+                { value: "all", label: texts.allSubjects },
+                ...(Object.keys(SUBJECTS) as Subject[]).map((value) => ({
+                  value,
+                  label: texts.subjects[value],
+                })),
               ]}
               defaultValue={subject ?? "all"}
             />
             <SelectField
-              label="Done by"
+              label={texts.doneBy}
               name="person"
               options={[
-                { value: "all", label: "Everyone" },
+                { value: "all", label: texts.everyone },
                 ...people.map(({ id, name }) => ({ value: id, label: name })),
-                { value: "webhook", label: "Webhook" },
-                { value: "tv", label: "TV link" },
+                { value: "webhook", label: texts.webhook },
+                { value: "tv", label: texts.tvLink },
               ]}
               defaultValue={person ?? "all"}
             />
@@ -97,7 +105,7 @@ export default async function AuditPage({ params, searchParams }: PageProps<"/or
               today={today}
             />
             <Button type="submit" className="justify-self-start">
-              Search
+              {texts.search}
             </Button>
           </Form>
         </CardContent>
@@ -106,7 +114,7 @@ export default async function AuditPage({ params, searchParams }: PageProps<"/or
       {subject === "tv" && <TvLinkCard organizationId={orgId} />}
 
       {days.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Nothing was recorded with these filters.</p>
+        <p className="text-sm text-muted-foreground">{texts.nothing}</p>
       ) : (
         days.map(({ title, entries }) => (
           <section key={title} className="grid gap-2">
@@ -115,7 +123,7 @@ export default async function AuditPage({ params, searchParams }: PageProps<"/or
               <CardContent>
                 <ul className="divide-y">
                   {entries.map((entry) => (
-                    <EntryItem key={entry.id} entry={entry} />
+                    <EntryItem key={entry.id} entry={entry} changedTo={texts.changedTo} />
                   ))}
                 </ul>
               </CardContent>
@@ -125,15 +133,15 @@ export default async function AuditPage({ params, searchParams }: PageProps<"/or
       )}
 
       {(!isFirstPage || older) && (
-        <nav aria-label="Pages of the audit" className="flex gap-2">
+        <nav aria-label={texts.pages} className="flex gap-2">
           {!isFirstPage && (
             <Button asChild variant="outline" size="sm">
-              <Link href={pageLink({})}>Newest</Link>
+              <Link href={pageLink({})}>{texts.newest}</Link>
             </Button>
           )}
           {older && (
             <Button asChild variant="outline" size="sm">
-              <Link href={pageLink({ before: older })}>Older</Link>
+              <Link href={pageLink({ before: older })}>{texts.older}</Link>
             </Button>
           )}
         </nav>
@@ -144,10 +152,13 @@ export default async function AuditPage({ params, searchParams }: PageProps<"/or
 
 function EntryItem({
   entry: { subject, isBlocked, time, author, text, changes },
+  changedTo,
 }: {
   entry: Entry;
+  /** Read between the two values of a change. */
+  changedTo: string;
 }) {
-  const Icon = SUBJECTS.find(({ value }) => value === subject)?.icon ?? CircleQuestionMark;
+  const Icon = subject === null ? CircleQuestionMark : SUBJECTS[subject];
   return (
     <li className="flex items-start gap-3 py-3 first:pt-0 last:pb-0">
       <span
@@ -165,7 +176,7 @@ function EntryItem({
         {changes.map(({ label, before, after }) => (
           <p key={label}>
             {label}: {before} <span aria-hidden="true">→</span>
-            <span className="sr-only">to</span> {after}
+            <span className="sr-only">{changedTo}</span> {after}
           </p>
         ))}
         <p className="text-muted-foreground">
@@ -178,18 +189,19 @@ function EntryItem({
 
 async function TvLinkCard({ organizationId }: { organizationId: string }) {
   const { linkCreatedOn } = await getTvSettings(organizationId);
+  const [texts, format] = await Promise.all([getTexts(integrationsTexts), getFormat()]);
   return (
     <Card>
       <CardHeader>
         <CardTitle>
-          <h2>TV link</h2>
+          <h2>{texts.tvLink}</h2>
         </CardTitle>
       </CardHeader>
       <CardContent className="grid gap-4">
         <p>
           {linkCreatedOn === null
-            ? "There is no link."
-            : `Link created on ${formatDay(linkCreatedOn)} (UTC).`}
+            ? texts.thereIsNoLink
+            : texts.linkCreatedOn(format.day(linkCreatedOn))}
         </p>
         <div className="flex flex-wrap items-center gap-4">
           {linkCreatedOn !== null && <EndTvLinkForm organizationId={organizationId} />}
@@ -197,9 +209,7 @@ async function TvLinkCard({ organizationId }: { organizationId: string }) {
             href={`/org/${organizationId}/settings/integrations`}
             className="underline underline-offset-4"
           >
-            {linkCreatedOn === null
-              ? "Create one in Integrations"
-              : "Change what it shows in Integrations"}
+            {linkCreatedOn === null ? texts.createInIntegrations : texts.changeInIntegrations}
           </Link>
         </div>
       </CardContent>

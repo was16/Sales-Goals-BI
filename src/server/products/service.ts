@@ -1,9 +1,10 @@
 import "server-only";
 import type { z } from "zod";
-import type { FormState } from "@/lib/form-state";
+import type { Problem } from "@/lib/form-state";
 import { AMOUNT_MESSAGE } from "@/server/amount";
 import { requireManager, requirePermission } from "@/server/organizations/service";
 import { createClient } from "@/server/supabase/server";
+import type { Message } from "@/texts/messages";
 import {
   CODE_MESSAGE,
   NAME_MESSAGE,
@@ -12,28 +13,33 @@ import {
   type updateProductSchema,
 } from "./schema";
 
-/** What went wrong, for a form: messages by field, or one about the whole form. */
-type ProductError = Pick<FormState, "message" | "errors">;
-
 /** Translates the error codes about products; rethrows anything else. */
-export function productError(error: { code: string }): ProductError {
+export function productError(error: { code: string }): Problem {
+  const onField = (field: string, sentence: Message): Problem => ({
+    errors: { [field]: [{ sentence }] },
+  });
+
   switch (error.code) {
     case "42501":
-      return { message: "You no longer have permission to do this." };
+      return { message: { sentence: "You no longer have permission to do this." } };
     case "SG005":
-      return { errors: { price: [AMOUNT_MESSAGE] } };
+      return onField("price", AMOUNT_MESSAGE);
     case "SG035":
-      return { errors: { name: ["Another product has this name."] } };
+      return onField("name", "Another product has this name.");
     case "SG036":
-      return { errors: { code: ["Another product has this code."] } };
+      return onField("code", "Another product has this code.");
     case "SG037":
-      return { message: "An organization can have up to 1,000 products, archived ones included." };
+      return {
+        message: {
+          sentence: "An organization can have up to 1,000 products, archived ones included.",
+        },
+      };
     case "SG038":
-      return { message: "This product was not found." };
+      return { message: { sentence: "This product was not found." } };
     case "SG039":
-      return { errors: { name: [NAME_MESSAGE] } };
+      return onField("name", NAME_MESSAGE);
     case "SG040":
-      return { errors: { code: [CODE_MESSAGE] } };
+      return onField("code", CODE_MESSAGE);
     default:
       throw error;
   }
@@ -77,7 +83,7 @@ export async function createProduct({
   name,
   price,
   code,
-}: z.infer<typeof createProductSchema>): Promise<ProductError | null> {
+}: z.infer<typeof createProductSchema>): Promise<{ error?: Problem }> {
   await requireManager(organizationId);
   const supabase = await createClient();
   const { error } = await supabase.rpc("create_product", {
@@ -86,7 +92,7 @@ export async function createProduct({
     price,
     code,
   });
-  return error && productError(error);
+  return error ? { error: productError(error) } : {};
 }
 
 export async function updateProduct({
@@ -95,7 +101,7 @@ export async function updateProduct({
   name,
   price,
   code,
-}: z.infer<typeof updateProductSchema>): Promise<ProductError | null> {
+}: z.infer<typeof updateProductSchema>): Promise<{ error?: Problem }> {
   await requireManager(organizationId);
   const supabase = await createClient();
   const { error } = await supabase.rpc("update_product", {
@@ -105,14 +111,14 @@ export async function updateProduct({
     price,
     code,
   });
-  return error && productError(error);
+  return error ? { error: productError(error) } : {};
 }
 
 export async function archiveProduct({
   organizationId,
   productId,
   archived,
-}: z.infer<typeof archiveProductSchema>): Promise<ProductError | null> {
+}: z.infer<typeof archiveProductSchema>): Promise<{ error?: Problem }> {
   await requireManager(organizationId);
   const supabase = await createClient();
   const { error } = await supabase.rpc("set_product_archived", {
@@ -120,5 +126,5 @@ export async function archiveProduct({
     product_id: productId,
     archived,
   });
-  return error && productError(error);
+  return error ? { error: productError(error) } : {};
 }

@@ -9,11 +9,12 @@ import {
   type ComponentProps,
   type KeyboardEvent,
 } from "react";
+import { useFormat, useTexts } from "@/components/language";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { formatMonth, shiftMonth } from "@/lib/month";
+import { shiftMonth } from "@/lib/month";
 import {
   chosenPeriod,
   FIRST_DAY,
@@ -27,8 +28,9 @@ import {
   type Period,
 } from "@/lib/period";
 import { cn } from "@/lib/utils";
+import { commonTexts } from "@/texts/common";
+import { periodTexts } from "@/texts/period";
 
-const WEEK = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 const ARROWS: Record<string, number> = {
   ArrowLeft: -1,
   ArrowRight: 1,
@@ -36,8 +38,6 @@ const ARROWS: Record<string, number> = {
   ArrowDown: 7,
 };
 
-const nameFormat = new Intl.DateTimeFormat("en-US", { dateStyle: "full", timeZone: "UTC" });
-const nameOf = (day: string) => nameFormat.format(new Date(`${day}T00:00:00Z`));
 const monthOf = (day: string) => day.slice(0, "YYYY-MM".length);
 
 function daysOf(month: string) {
@@ -58,6 +58,8 @@ export function PeriodField({
   /** In the time zone of the organization, so not the one of this browser. */
   today: string;
 }) {
+  const texts = useTexts(periodTexts);
+  const format = useFormat();
   const [chosen, setChosen] = useState(period);
   const [isOpen, setIsOpen] = useState(false);
   const id = useId();
@@ -70,7 +72,7 @@ export function PeriodField({
   return (
     <div className="grid gap-2">
       <Label id={`${id}-label`} htmlFor={id}>
-        Period
+        {texts.period}
       </Label>
       {Object.entries(periodQuery(chosen)).map(([name, value]) => (
         <input key={name} type="hidden" name={name} value={value} />
@@ -85,11 +87,11 @@ export function PeriodField({
             className="w-full justify-start font-normal"
           >
             <CalendarDays aria-hidden />
-            <span className="truncate">{periodText(chosen)}</span>
+            <span className="truncate">{periodText(chosen, texts, format)}</span>
           </Button>
         </PopoverTrigger>
         {/* Starts again each time it opens, from the chosen period. */}
-        <PopoverContent aria-label="Period" className="w-max p-4">
+        <PopoverContent aria-label={texts.period} className="w-max p-4">
           <PeriodPanel
             period={chosen}
             today={today}
@@ -113,6 +115,8 @@ function PeriodPanel({
   onChoose: (period: Period) => void;
   onCancel: () => void;
 }) {
+  const texts = useTexts(periodTexts);
+  const common = useTexts(commonTexts);
   // What the two fields have. Empty for all time.
   const [from, setFrom] = useState(period.from ?? "");
   const [to, setTo] = useState(period.to ?? "");
@@ -165,10 +169,10 @@ function PeriodPanel({
     <div className="grid gap-4 sm:grid-cols-[auto_auto]">
       <div
         role="group"
-        aria-label="Ready periods"
+        aria-label={texts.readyPeriods}
         className="grid grid-cols-2 content-start gap-1 sm:grid-cols-1 sm:border-r sm:pr-4"
       >
-        {PERIOD_OPTIONS.map(({ value, label }) => {
+        {PERIOD_OPTIONS.map((value) => {
           const isChosen = period.option === value;
           return (
             <Button
@@ -183,7 +187,7 @@ function PeriodPanel({
               )}
               onClick={() => onChoose({ option: value, ...periodDays(value, today) })}
             >
-              {label}
+              {texts.options[value]}
             </Button>
           );
         })}
@@ -191,7 +195,7 @@ function PeriodPanel({
       <div className="grid content-start gap-3 sm:w-72">
         <div className="grid grid-cols-2 gap-2">
           <div className="grid gap-1.5">
-            <Label htmlFor={`${errorId}-from`}>From</Label>
+            <Label htmlFor={`${errorId}-from`}>{texts.from}</Label>
             <Input
               {...field}
               ref={fromField}
@@ -204,7 +208,7 @@ function PeriodPanel({
             />
           </div>
           <div className="grid gap-1.5">
-            <Label htmlFor={`${errorId}-to`}>To</Label>
+            <Label htmlFor={`${errorId}-to`}>{texts.to}</Label>
             <Input
               {...field}
               ref={toField}
@@ -219,7 +223,7 @@ function PeriodPanel({
         </div>
         {hasError && (
           <p id={errorId} role="alert" className="text-destructive">
-            Choose days from 2000 up to today.
+            {texts.invalid}
           </p>
         )}
         <MonthGrid
@@ -231,10 +235,10 @@ function PeriodPanel({
         />
         <div className="flex gap-2">
           <Button type="button" size="sm" onClick={apply}>
-            Apply
+            {texts.apply}
           </Button>
           <Button type="button" size="sm" variant="outline" onClick={onCancel}>
-            Cancel
+            {common.cancel}
           </Button>
         </div>
       </div>
@@ -256,6 +260,9 @@ function MonthGrid({
   today: string;
   onPick: (day: string) => void;
 }) {
+  const texts = useTexts(periodTexts);
+  const common = useTexts(commonTexts);
+  const format = useFormat();
   const days = daysOf(month);
   /** Where the arrows are. */
   const [active, setActive] = useState<string | null>(null);
@@ -310,21 +317,21 @@ function MonthGrid({
   return (
     <div className="grid gap-1">
       <div className="flex items-center justify-between">
-        {monthButton(previous, "Previous month", ChevronLeft)}
-        <p aria-live="polite" className="font-medium">
-          {formatMonth(month)}
+        {monthButton(previous, common.previousMonth, ChevronLeft)}
+        <p aria-live="polite" className="font-medium first-letter:uppercase">
+          {format.month(month)}
         </p>
-        {monthButton(next, "Next month", ChevronRight)}
+        {monthButton(next, common.nextMonth, ChevronRight)}
       </div>
       <div aria-hidden className="grid grid-cols-7 text-center text-xs text-muted-foreground">
-        {WEEK.map((name) => (
+        {texts.shortWeekdays.map((name) => (
           <span key={name}>{name}</span>
         ))}
       </div>
       <div
         ref={grid}
         role="group"
-        aria-label={formatMonth(month)}
+        aria-label={format.month(month)}
         onKeyDown={onKeyDown}
         className="grid grid-cols-7 gap-y-0.5"
       >
@@ -333,7 +340,7 @@ function MonthGrid({
             key={day}
             type="button"
             data-day={day}
-            aria-label={nameOf(day)}
+            aria-label={format.longDay(day)}
             aria-pressed={isPressed(day)}
             disabled={day > today}
             tabIndex={day === entry ? 0 : -1}

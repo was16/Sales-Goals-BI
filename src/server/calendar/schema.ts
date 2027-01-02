@@ -1,11 +1,12 @@
 import { z } from "zod";
+import { say } from "@/lib/say";
 import { organizationIdSchema } from "@/server/organizations/schema";
 
-export const WEEKDAYS_MESSAGE = "Choose at least one day.";
-export const DAY_MESSAGE = "Choose a date from 2000 to 2099.";
-export const REPEATS_MESSAGE = "Only days off can repeat.";
+export const WEEKDAYS_MESSAGE = say("Choose at least one day.");
+export const DAY_MESSAGE = say("Choose a date from 2000 to 2099.");
+export const REPEATS_MESSAGE = say("Only days off can repeat.");
 
-const kindSchema = z.enum(["day_off", "work_day"], "Choose a type.");
+const kindSchema = z.enum(["day_off", "work_day"], say("Choose a type."));
 
 /** What the dashboard function returns: every version that matters for the month, oldest first. */
 export const calendarSchema = z.object({
@@ -64,7 +65,11 @@ export const addDateFormSchema = z
       // Aborts, so that an invalid date gets the message only once.
       .date({ error: DAY_MESSAGE, abort: true })
       .refine((day) => day >= "2000-01-01" && day <= "2099-12-31", DAY_MESSAGE),
-    name: z.string().trim().min(1, "Enter a name.").max(80, "Use at most 80 characters."),
+    name: z
+      .string()
+      .trim()
+      .min(1, say("Enter a name."))
+      .max(80, say("Use at most 80 characters.")),
     kind: kindSchema,
     repeats: checkbox.transform((mark) => mark === "on"),
   })

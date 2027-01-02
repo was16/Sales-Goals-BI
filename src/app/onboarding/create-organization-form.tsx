@@ -2,13 +2,16 @@
 
 import { useActionState, useSyncExternalStore } from "react";
 import { FormMessage, SelectField, SubmitButton, TextField } from "@/components/form";
+import { useTexts } from "@/components/language";
 import { CURRENCIES } from "@/lib/money";
 import { createOrganizationAction } from "@/server/organizations/actions";
+import { organizationTexts } from "@/texts/organization";
 
 const subscribe = () => () => {};
 const browserTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 export function CreateOrganizationForm({ timeZones }: { timeZones: string[] }) {
+  const texts = useTexts(organizationTexts);
   const [state, action] = useActionState(createOrganizationAction, {});
   // Empty on the server, which does not know the browser's time zone.
   const detected = useSyncExternalStore(subscribe, browserTimeZone, () => "");
@@ -18,7 +21,7 @@ export function CreateOrganizationForm({ timeZones }: { timeZones: string[] }) {
     <form action={action} className="grid gap-4">
       <FormMessage>{state.message}</FormMessage>
       <TextField
-        label="Organization name"
+        label={texts.name}
         name="name"
         autoComplete="organization"
         maxLength={80}
@@ -26,7 +29,7 @@ export function CreateOrganizationForm({ timeZones }: { timeZones: string[] }) {
         errors={state.errors?.name}
       />
       <TextField
-        label="Your display name"
+        label={texts.displayName}
         name="displayName"
         autoComplete="name"
         maxLength={80}
@@ -34,22 +37,22 @@ export function CreateOrganizationForm({ timeZones }: { timeZones: string[] }) {
         errors={state.errors?.displayName}
       />
       <SelectField
-        label="Currency"
+        label={texts.currency}
         name="currency"
-        placeholder="Choose a currency"
+        placeholder={texts.chooseCurrency}
         options={CURRENCIES}
         defaultValue={state.values?.currency ?? ""}
         errors={state.errors?.currency}
       />
       <SelectField
-        label="Time zone"
+        label={texts.timeZone}
         name="timeZone"
-        placeholder="Choose a time zone"
+        placeholder={texts.chooseTimeZone}
         options={timeZones}
         defaultValue={state.values?.timeZone ?? suggested}
         errors={state.errors?.timeZone}
       />
-      <SubmitButton>Create organization</SubmitButton>
+      <SubmitButton>{texts.create}</SubmitButton>
     </form>
   );
 }

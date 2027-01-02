@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import type { FindSaleState, FormState, RecordSaleState } from "@/lib/form-state";
-import { parseForm } from "@/server/form";
+import { parseForm, tell } from "@/server/form";
+import { getLanguage } from "@/server/language";
 import {
   cancelReturnSchema,
   cancelSaleSchema,
@@ -10,7 +11,7 @@ import {
   recordSaleSchema,
   returnSaleSchema,
 } from "./schema";
-import { cancelReturn, cancelSale, getSale, recordSale, returnSale } from "./service";
+import { cancelReturn, cancelSale, findSale, recordSale, returnSale } from "./service";
 
 /** The list and the page of every sale. */
 function revalidateSales() {
@@ -21,11 +22,12 @@ export async function recordSaleAction(
   _: RecordSaleState,
   formData: FormData,
 ): Promise<RecordSaleState> {
-  const form = parseForm(recordSaleSchema, formData);
+  const language = await getLanguage();
+  const form = parseForm(recordSaleSchema, formData, language);
   if (form.state) return form.state;
 
   const result = await recordSale(form.data);
-  if (result.error) return { ...result.error, values: form.values };
+  if (result.error) return { ...tell(result.error, language), values: form.values };
 
   revalidateSales();
   // The sale is not in the list when another month or page is open.
@@ -33,33 +35,36 @@ export async function recordSaleAction(
 }
 
 export async function cancelSaleAction(_: FormState, formData: FormData): Promise<FormState> {
-  const form = parseForm(cancelSaleSchema, formData);
+  const language = await getLanguage();
+  const form = parseForm(cancelSaleSchema, formData, language);
   if (form.state) return form.state;
 
   const { error } = await cancelSale(form.data);
-  if (error) return { ...error, values: form.values };
+  if (error) return { ...tell(error, language), values: form.values };
 
   revalidateSales();
   return {};
 }
 
 export async function returnSaleAction(_: FormState, formData: FormData): Promise<FormState> {
-  const form = parseForm(returnSaleSchema, formData);
+  const language = await getLanguage();
+  const form = parseForm(returnSaleSchema, formData, language);
   if (form.state) return form.state;
 
   const { error } = await returnSale(form.data);
-  if (error) return { ...error, values: form.values };
+  if (error) return { ...tell(error, language), values: form.values };
 
   revalidateSales();
   return {};
 }
 
 export async function cancelReturnAction(_: FormState, formData: FormData): Promise<FormState> {
-  const form = parseForm(cancelReturnSchema, formData);
+  const language = await getLanguage();
+  const form = parseForm(cancelReturnSchema, formData, language);
   if (form.state) return form.state;
 
   const { error } = await cancelReturn(form.data);
-  if (error) return { ...error, values: form.values };
+  if (error) return { ...tell(error, language), values: form.values };
 
   revalidateSales();
   return {};
@@ -67,12 +72,11 @@ export async function cancelReturnAction(_: FormState, formData: FormData): Prom
 
 /** The page opens the sale, so that it appears over the list. */
 export async function findSaleAction(_: FindSaleState, formData: FormData): Promise<FindSaleState> {
-  const form = parseForm(findSaleSchema, formData);
+  const language = await getLanguage();
+  const form = parseForm(findSaleSchema, formData, language);
   if (form.state) return form.state;
 
-  const { organizationId, number } = form.data;
-  if (!(await getSale(organizationId, number))) {
-    return { errors: { number: ["This sale was not found."] }, values: form.values };
-  }
-  return { number };
+  const { error } = await findSale(form.data);
+  if (error) return { ...tell(error, language), values: form.values };
+  return { number: form.data.number };
 }

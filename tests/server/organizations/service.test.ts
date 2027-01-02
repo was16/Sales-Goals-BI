@@ -22,6 +22,7 @@ import {
   settingsError,
 } from "@/server/organizations/service";
 import { createClient } from "@/server/supabase/server";
+import { inEnglish } from "../problems";
 
 const organizationId = "3f0f5a0e-6f1b-4c1e-9d38-0a4f7f2f8a11";
 const memberships = vi.fn();
@@ -198,9 +199,8 @@ describe("the details of the company", () => {
   it("say when the database refuses them", async () => {
     signInAs("owner");
     rpc.mockResolvedValue({ data: null, error: { code: "SG043" } });
-    expect(await setCompanyDetails({ organizationId, ...details })).toEqual({
-      error: "Check the details and try again.",
-    });
+    const { error } = await setCompanyDetails({ organizationId, ...details });
+    expect(inEnglish(error)).toEqual({ message: "Check the details and try again." });
   });
 
   it("are a 404 for a seller with every permission, without a request", async () => {
@@ -240,11 +240,16 @@ describe("getSettings", () => {
 
 describe("settingsError", () => {
   it.each([
-    ["SG006", "The currency cannot change once there are goals or sales."],
-    ["SG007", "Choose a time zone from the list."],
-    ["SG043", "Check the details and try again."],
-  ])("translates %s", (code, message) => {
-    expect(settingsError({ code })).toBe(message);
+    ["SG006", "currency", "The currency cannot change once there are goals or sales."],
+    ["SG007", "timeZone", "Choose a time zone from the list."],
+  ])("puts %s on its field", (code, field, message) => {
+    expect(inEnglish(settingsError({ code }))).toEqual({ errors: { [field]: [message] } });
+  });
+
+  it("translates SG043, which is about no field", () => {
+    expect(inEnglish(settingsError({ code: "SG043" }))).toEqual({
+      message: "Check the details and try again.",
+    });
   });
 
   it("rethrows errors it does not know", () => {

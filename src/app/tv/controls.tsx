@@ -2,9 +2,12 @@
 
 import Link from "next/link";
 import { useSyncExternalStore } from "react";
+import { useTexts } from "@/components/language";
 import { Button } from "@/components/ui/button";
 import { TV_ORDERS } from "@/lib/tv-orders";
 import type { TvView } from "@/server/tv/schema";
+import { commonTexts } from "@/texts/common";
+import { tvTexts } from "@/texts/tv";
 
 /** What a member sees, and where. */
 export type Member = { organizationId: string; view: TvView };
@@ -19,27 +22,29 @@ function viewUrl(organizationId: string, { order, amounts }: TvView) {
 }
 
 export function MemberControls({ organizationId, view }: Member) {
+  const texts = useTexts(tvTexts);
+  const common = useTexts(commonTexts);
   return (
     <>
-      <nav aria-label="Order" className="flex flex-wrap gap-2">
-        {TV_ORDERS.map(({ value, label }) => (
-          <Button key={value} asChild size="sm" variant={value === view.order ? "default" : "outline"}>
+      <nav aria-label={common.order} className="flex flex-wrap gap-2">
+        {TV_ORDERS.map((order) => (
+          <Button key={order} asChild size="sm" variant={order === view.order ? "default" : "outline"}>
             <Link
-              href={viewUrl(organizationId, { ...view, order: value })}
-              aria-current={value === view.order ? "true" : undefined}
+              href={viewUrl(organizationId, { ...view, order })}
+              aria-current={order === view.order ? "true" : undefined}
             >
-              {label}
+              {common.orders[order]}
             </Link>
           </Button>
         ))}
       </nav>
       <Button asChild size="sm" variant="outline">
         <Link href={viewUrl(organizationId, { ...view, amounts: !view.amounts })}>
-          {view.amounts ? "Hide amounts" : "Show amounts"}
+          {view.amounts ? texts.hideAmounts : texts.showAmounts}
         </Link>
       </Button>
       <Button asChild size="sm" variant="outline">
-        <Link href={`/org/${organizationId}/dashboard`}>Back to the dashboard</Link>
+        <Link href={`/org/${organizationId}/dashboard`}>{texts.backToDashboard}</Link>
       </Button>
     </>
   );
@@ -52,6 +57,7 @@ function subscribe(onChange: () => void) {
 
 /** Hidden in full screen, and in browsers without one. */
 export function FullScreenButton() {
+  const texts = useTexts(tvTexts);
   const isAvailable = useSyncExternalStore(
     subscribe,
     () => Boolean(document.fullscreenEnabled) && document.fullscreenElement === null,
@@ -66,7 +72,7 @@ export function FullScreenButton() {
       // The browser can refuse, and then nothing changes.
       onClick={() => document.documentElement.requestFullscreen().catch(() => {})}
     >
-      Full screen
+      {texts.fullScreen}
     </Button>
   );
 }

@@ -8,6 +8,7 @@ export const ACTIONS_BY_SUBJECT = {
   products: ["product.created", "product.updated", "product.archived", "product.restored"],
   goals: ["goal.created", "goal.updated", "goal.removed"],
   permissions: ["permissions.changed"],
+  members: ["member.name_changed"],
   settings: [
     "organization.details_changed",
     "organization.currency_changed",
@@ -88,7 +89,7 @@ const companyDetailsSchema = z
 const permissionSchema = z.enum([
   ...ALL_PERMISSIONS,
   // Entries from before they ended.
-  ...ENDED_PERMISSIONS.map(({ value }) => value),
+  ...ENDED_PERMISSIONS,
 ]);
 
 export const PAYLOADS = {
@@ -108,6 +109,7 @@ export const PAYLOADS = {
   "goal.updated": goalSchema.extend({ old_amount: amountSchema, new_amount: amountSchema }),
   "goal.removed": goalSchema.extend({ old_amount: amountSchema, new_amount: z.null() }),
   "permissions.changed": change(z.array(permissionSchema)),
+  "member.name_changed": change(z.string()),
   "organization.details_changed": change(companyDetailsSchema),
   "organization.currency_changed": change(currencySchema),
   "organization.time_zone_changed": change(z.string()),
