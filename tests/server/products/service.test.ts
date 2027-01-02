@@ -13,6 +13,7 @@ import {
   updateProduct,
 } from "@/server/products/service";
 import { createClient } from "@/server/supabase/server";
+import { inEnglish } from "../problems";
 
 const organizationId = "3f0f5a0e-6f1b-4c1e-9d38-0a4f7f2f8a11";
 const productId = "7b0e4c52-51b5-4f0a-8f3c-2d8f3b6f4a10";
@@ -88,9 +89,9 @@ describe("getProductChoices", () => {
 
 describe("writes", () => {
   it("call the function of each action", async () => {
-    expect(await createProduct({ ...values, code: undefined })).toBeNull();
-    expect(await updateProduct({ ...values, productId })).toBeNull();
-    expect(await archiveProduct({ organizationId, productId, archived: true })).toBeNull();
+    expect(await createProduct({ ...values, code: undefined })).toEqual({});
+    expect(await updateProduct({ ...values, productId })).toEqual({});
+    expect(await archiveProduct({ organizationId, productId, archived: true })).toEqual({});
     const organization = { organization_id: organizationId };
     const product = { name: "Installation", price: 420 };
     expect(rpc.mock.calls).toEqual([
@@ -103,9 +104,10 @@ describe("writes", () => {
   it("translate the errors of the database", async () => {
     rpc.mockResolvedValue({ data: null, error: { code: "42501" } });
     const refused = { message: "You no longer have permission to do this." };
-    expect(await createProduct(values)).toEqual(refused);
-    expect(await updateProduct({ ...values, productId })).toEqual(refused);
-    expect(await archiveProduct({ organizationId, productId, archived: true })).toEqual(refused);
+    expect(inEnglish((await createProduct(values)).error)).toEqual(refused);
+    expect(inEnglish((await updateProduct({ ...values, productId })).error)).toEqual(refused);
+    const { error } = await archiveProduct({ organizationId, productId, archived: true });
+    expect(inEnglish(error)).toEqual(refused);
   });
 });
 
@@ -129,14 +131,14 @@ describe("productError", () => {
     ["SG039", { name: ["Use 1 to 80 characters."] }],
     ["SG040", { code: ["Use 1 to 40 letters, digits, dots, hyphens or underscores."] }],
   ])("puts %s on its field", (code, errors) => {
-    expect(productError({ code })).toEqual({ errors });
+    expect(inEnglish(productError({ code }))).toEqual({ errors });
   });
 
   it.each([
     ["SG037", "An organization can have up to 1,000 products, archived ones included."],
     ["SG038", "This product was not found."],
   ])("translates %s", (code, message) => {
-    expect(productError({ code })).toEqual({ message });
+    expect(inEnglish(productError({ code }))).toEqual({ message });
   });
 
   it("rethrows errors it does not know", () => {

@@ -1,15 +1,18 @@
 import { z } from "zod";
 import { parseGoal } from "@/lib/goal-shares";
 import { isMonth } from "@/lib/month";
+import { say } from "@/lib/say";
 import { organizationIdSchema } from "@/server/organizations/schema";
 
-const LIST_MESSAGE = "Something is wrong with the list of goals. Reload the page and try again.";
+const LIST_MESSAGE = say(
+  "Something is wrong with the list of goals. Reload the page and try again.",
+);
 
 /** An amount as typed, in cents. Null for no goal. */
 const goalSchema = z.string(LIST_MESSAGE).transform((text, context) => {
   const { cents, error } = parseGoal(text);
   if (error === undefined) return cents;
-  context.addIssue({ code: "custom", message: error });
+  context.addIssue({ code: "custom", message: error.sentence });
   return z.NEVER;
 });
 
@@ -26,7 +29,7 @@ const lineSchema = z.object(
 
 export const saveGoalsFormSchema = z.object({
   organizationId: organizationIdSchema,
-  month: z.string().refine(isMonth, "Choose a valid month."),
+  month: z.string().refine(isMonth, say("Choose a valid month.")),
   // The form sends every line of the month in one field, as JSON.
   goals: z
     .string(LIST_MESSAGE)

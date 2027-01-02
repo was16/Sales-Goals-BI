@@ -1,12 +1,17 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { AttemptNotices } from "@/components/attempt-notices";
+import { LanguageProvider } from "@/components/language";
 import { env } from "@/server/env";
+import { getLanguage, getTexts } from "@/server/language";
 import { viewSchema } from "@/server/tv/schema";
 import { getTv } from "@/server/tv/service";
+import { tvTexts } from "@/texts/tv";
 import { TvScreen } from "../tv-screen";
 
-export const metadata: Metadata = { title: "TV mode", robots: { index: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getTexts(tvTexts)).title, robots: { index: false } };
+}
 
 /** TV mode of a member, with the parts of their permissions. */
 export default async function MemberTvPage({ params, searchParams }: PageProps<"/tv/[orgId]">) {
@@ -16,7 +21,7 @@ export default async function MemberTvPage({ params, searchParams }: PageProps<"
   const query = new URLSearchParams({ order: view.order, ...(view.amounts && { amounts: "1" }) });
 
   return (
-    <>
+    <LanguageProvider language={await getLanguage()} setsPage>
       <TvScreen
         // Another view starts again, so it celebrates nothing.
         key={query.toString()}
@@ -31,6 +36,6 @@ export default async function MemberTvPage({ params, searchParams }: PageProps<"
       <Suspense>
         <AttemptNotices isTv />
       </Suspense>
-    </>
+    </LanguageProvider>
   );
 }

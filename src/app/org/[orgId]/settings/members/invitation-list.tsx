@@ -2,13 +2,22 @@ import { SubmitButton } from "@/components/form";
 import { Badge } from "@/components/ui/badge";
 import { revokeInvitationAction } from "@/server/invitations/actions";
 import { listOpenInvitations } from "@/server/invitations/service";
+import { getFormat, getTexts } from "@/server/language";
+import { membersTexts } from "@/texts/members";
+import { organizationTexts } from "@/texts/organization";
 
-const dateFormat = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
+/** The day of an instant in UTC. */
+const toDay = (instant: string) => new Date(instant).toISOString().slice(0, "YYYY-MM-DD".length);
 
 export async function InvitationList({ organizationId }: { organizationId: string }) {
   const invitations = await listOpenInvitations(organizationId);
+  const [texts, { roles }, format] = await Promise.all([
+    getTexts(membersTexts),
+    getTexts(organizationTexts),
+    getFormat(),
+  ]);
   if (invitations.length === 0) {
-    return <p className="text-sm text-muted-foreground">No pending invitations.</p>;
+    return <p className="text-sm text-muted-foreground">{texts.nonePending}</p>;
   }
 
   return (
@@ -18,19 +27,19 @@ export async function InvitationList({ organizationId }: { organizationId: strin
           <div className="min-w-0">
             <p className="text-sm font-medium break-all">{email}</p>
             <p className="text-sm text-muted-foreground">
-              <span className="capitalize">{role}</span> ·{" "}
+              {roles[role]} ·{" "}
               {expired ? (
-                <Badge variant="destructive">Expired</Badge>
+                <Badge variant="destructive">{texts.expired}</Badge>
               ) : (
-                `Expires ${dateFormat.format(new Date(expiresAt))}`
+                texts.expires(format.day(toDay(expiresAt)))
               )}
             </p>
           </div>
           <form action={revokeInvitationAction}>
             <input type="hidden" name="organizationId" value={organizationId} />
             <input type="hidden" name="invitationId" value={id} />
-            <SubmitButton variant="outline" size="sm" aria-label={`Revoke the invitation for ${email}`}>
-              Revoke
+            <SubmitButton variant="outline" size="sm" aria-label={texts.revokeInvitation(email)}>
+              {texts.revoke}
             </SubmitButton>
           </form>
         </li>

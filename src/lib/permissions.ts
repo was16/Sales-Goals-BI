@@ -1,67 +1,38 @@
 /**
  * What owners and managers can allow a seller to do. The only list of permissions in the app.
  * The values must match the seller_permission type in the database, which also has the ended ones.
+ * The labels are in src/texts/permissions.ts.
  * `shows` lists other permissions whose data also appears where this one gives access.
  */
 export const PERMISSION_GROUPS = [
   {
-    label: "Sales",
-    permissions: [
-      {
-        value: "record_sales",
-        label: "Record own sales",
-        note: "Also applies to sales sent by the webhook. Without it, they are refused.",
-      },
-      { value: "cancel_sales", label: "Cancel own sales on the same day" },
-      { value: "return_sales", label: "Return own sales" },
-    ],
+    value: "sales",
+    permissions: [{ value: "record_sales" }, { value: "cancel_sales" }, { value: "return_sales" }],
   },
   {
-    label: "Dashboard",
+    value: "dashboard",
     permissions: [
-      {
-        value: "view_own_progress",
-        label: "Own progress",
-        note: "Their own sales, returns and goal.",
-      },
-      {
-        value: "view_company_progress",
-        label: "Company progress",
-        note: "The company total and goal, and the sales of today.",
-      },
-      {
-        value: "view_ranking",
-        label: "Ranking",
-        note: "The goals of the team: totals and goals of every seller, also of today in TV mode.",
-        shows: ["view_own_progress"],
-      },
-      {
-        value: "view_charts",
-        label: "Charts",
-        note: "Company sales per day, and the total against the goal.",
-        shows: ["view_company_progress"],
-      },
-      {
-        value: "view_top_products",
-        label: "Best-selling products",
-        note: "The names of the products that the company sold most, and their amounts.",
-        shows: ["view_company_progress"],
-      },
+      { value: "view_own_progress" },
+      { value: "view_company_progress" },
+      { value: "view_ranking", shows: ["view_own_progress"] },
+      { value: "view_charts", shows: ["view_company_progress"] },
+      { value: "view_top_products", shows: ["view_company_progress"] },
     ],
   },
 ] as const;
 
-export type Permission = (typeof PERMISSION_GROUPS)[number]["permissions"][number]["value"];
+export type PermissionGroup = (typeof PERMISSION_GROUPS)[number]["value"];
+type AnyPermission = (typeof PERMISSION_GROUPS)[number]["permissions"][number];
+export type Permission = AnyPermission["value"];
+/** The ones whose page also shows data of another permission. */
+export type ConflictPage = Extract<AnyPermission, { shows: unknown }>["value"];
 
 export const ALL_PERMISSIONS: Permission[] = PERMISSION_GROUPS.flatMap(({ permissions }) =>
   permissions.map(({ value }) => value),
 );
 
 /** Nobody has them anymore, and the database refuses them. Old entries of the audit still do. */
-export const ENDED_PERMISSIONS = [
-  { value: "view_goals", label: "Goals" },
-  { value: "view_members", label: "Members" },
-] as const;
+export const ENDED_PERMISSIONS = ["view_goals", "view_members"] as const;
 
 /** One for each part of the dashboard. The page exists for whoever has at least one. */
 export const DASHBOARD_PERMISSIONS = [
@@ -79,7 +50,7 @@ export const TV_PERMISSIONS = [
 ] as const satisfies Permission[];
 
 /** `page` is on and shows data that `hidden`, which is off, would hide. */
-export type PermissionConflict = { page: Permission; hidden: Permission };
+export type PermissionConflict = { page: ConflictPage; hidden: Permission };
 
 export function findConflicts(marked: readonly Permission[]): PermissionConflict[] {
   return PERMISSION_GROUPS.flatMap(({ permissions }) =>

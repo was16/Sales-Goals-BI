@@ -1,15 +1,21 @@
 import "server-only";
 import type { z } from "zod";
-import { formatMoney, type Currency } from "@/lib/money";
+import type { Problem } from "@/lib/form-state";
+import type { Currency } from "@/lib/money";
 import { isMonth } from "@/lib/month";
 import { AMOUNT_MESSAGE } from "@/server/amount";
 import { listSellers, requireManager } from "@/server/organizations/service";
 import { createClient } from "@/server/supabase/server";
+import type { Message } from "@/texts/messages";
 import type { saveGoalsFormSchema } from "./schema";
 import { summarizeGoals } from "./summary";
 
-/** `isOutdated` when someone changed what the page shows. */
-type SaveGoalsResult = { error?: string; isOutdated?: boolean };
+type SaveGoalsResult =
+  | { status: "saved" }
+  /** The sellers are `missing` below the company goal. Someone may have changed other goals. */
+  | { status: "below"; missing: number; currency: Currency }
+  /** `isOutdated` when someone changed what the page shows. */
+  | { status: "failed"; error: Problem; isOutdated: boolean };
 
 const firstDay = (month: string) => `${month}-01`;
 
@@ -18,20 +24,21 @@ export function goalError(
   error: { code: string; details?: string | null },
   currency: Currency,
 ): SaveGoalsResult {
+  const failed = (sentence: Message, isOutdated = false): SaveGoalsResult => ({
+    status: "failed",
+    error: { message: { sentence } },
+    isOutdated,
+  });
+
   switch (error.code) {
     case "SG003":
-      return { error: "This month is closed, so its goals cannot change." };
+      return failed("This month is closed, so its goals cannot change.");
     case "SG004":
-      return { error: "This person is not a seller in this organization.", isOutdated: true };
+      return failed("This person is not a seller in this organization.", true);
     case "SG005":
-      return { error: AMOUNT_MESSAGE };
-    case "SG042": {
-      const missing = formatMoney(Number(error.details), currency);
-      return {
-        error: `The seller goals are ${missing} below the company goal. Someone may have changed other goals of this month: Cancel shows the current ones.`,
-        isOutdated: true,
-      };
-    }
+      return failed(AMOUNT_MESSAGE);
+    case "SG042":
+      return { status: "below", missing: Number(error.details), currency };
     default:
       throw error;
   }
@@ -79,7 +86,7 @@ export async function saveGoals({
       seller_id: sellerId,
       amount: after === null ? null : after / 100,
     }));
-  if (changes.length === 0) return {};
+  if (changes.length === 0) return { status: "saved" };
 
   const supabase = await createClient();
   const { error } = await supabase.rpc("set_goals", {
@@ -87,5 +94,5 @@ export async function saveGoals({
     period: firstDay(month),
     changes,
   });
-  return error ? goalError(error, currency) : {};
+  return error ? goalError(error, currency) : { status: "saved" };
 }

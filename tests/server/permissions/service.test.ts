@@ -31,14 +31,15 @@ beforeEach(() => {
 
 describe("getMembers", () => {
   it.each([
-    [member("owner"), "Everything"],
-    [member("manager"), "Everything, except invitations and the webhook"],
-    [member("seller"), "0 of 8 permissions"],
-    [member("seller", ALL_PERMISSIONS), "8 of 8 permissions"],
-    [member("seller", ["record_sales", "view_goals", "view_members"]), "1 of 8 permissions"],
-  ])("says the access of %j", async (row, access) => {
+    [member("owner"), 0],
+    [member("manager"), 0],
+    [member("seller"), 0],
+    [member("seller", ALL_PERMISSIONS), 8],
+    [member("seller", ["record_sales", "view_goals", "view_members"]), 1],
+  ])("gives the role and the permissions of %j", async (row, count) => {
     rows = [row];
-    expect(await getMembers(organizationId)).toMatchObject([{ id: row.role, role: row.role, access }]);
+    const [{ id, role, permissions }] = await getMembers(organizationId);
+    expect([id, role, permissions.length]).toEqual([row.role, row.role, count]);
   });
 
   it("gives the permissions of a seller, without the ones that ended", async () => {
@@ -49,7 +50,6 @@ describe("getMembers", () => {
         name: "The seller",
         role: "seller",
         permissions: ["record_sales", "view_charts"],
-        access: "2 of 8 permissions",
       },
     ]);
   });

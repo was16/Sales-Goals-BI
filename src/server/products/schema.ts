@@ -1,9 +1,10 @@
 import { z } from "zod";
+import { say } from "@/lib/say";
 import { amountSchema } from "@/server/amount";
 import { organizationIdSchema } from "@/server/organizations/schema";
 
-export const NAME_MESSAGE = "Use 1 to 80 characters.";
-export const CODE_MESSAGE = "Use 1 to 40 letters, digits, dots, hyphens or underscores.";
+export const NAME_MESSAGE = say("Use 1 to 80 characters.");
+export const CODE_MESSAGE = say("Use 1 to 40 letters, digits, dots, hyphens or underscores.");
 
 const nameSchema = z
   .string()

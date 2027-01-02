@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatMonth, isMonth, shiftMonth } from "@/lib/month";
+import { isMonth, shiftMonth } from "@/lib/month";
 
 describe("isMonth", () => {
   it.each(["2000-01", "2026-12", "2099-12"])("accepts %j", (value) => {
@@ -33,9 +33,4 @@ describe("shiftMonth", () => {
   ])("moves %s by %i to %s", (month, by, expected) => {
     expect(shiftMonth(month, by)).toBe(expected);
   });
-});
-
-it("formats a month", () => {
-  expect(formatMonth("2026-12")).toBe("December 2026");
-  expect(formatMonth("2027-01")).toBe("January 2027");
 });

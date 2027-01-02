@@ -1,30 +1,39 @@
 import type { Metadata } from "next";
 import { Tv, Webhook } from "lucide-react";
 import { getIntegrationCards } from "@/server/integrations/service";
+import { getFormat, getTexts } from "@/server/language";
+import { integrationsTexts } from "@/texts/integrations";
 import { IntegrationCard } from "./integration-card";
 import { TvDialog } from "./tv-dialog";
 import { WebhookDialog } from "./webhook-dialog";
 
-export const metadata: Metadata = { title: "Integrations" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getTexts(integrationsTexts)).title };
+}
 
 export default async function IntegrationsPage({
   params,
 }: PageProps<"/org/[orgId]/settings/integrations">) {
   const { orgId } = await params;
   const { webhook, tv } = await getIntegrationCards(orgId);
+  const [texts, format] = await Promise.all([getTexts(integrationsTexts), getFormat()]);
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-[repeat(2,minmax(0,1fr))]">
       {webhook && (
         <IntegrationCard
-          name="Sales webhook"
+          name={texts.webhook}
           icon={Webhook}
-          description="Another system sends each sale here as it happens."
+          description={texts.webhookDescription}
           isActive={webhook.isActive}
-          fact={webhook.fact}
+          fact={
+            webhook.activeTokens > 0
+              ? texts.activeTokens(webhook.activeTokens, format.count(webhook.activeTokens))
+              : texts.noActiveTokens
+          }
         >
           <WebhookDialog
-            name="Sales webhook"
+            name={texts.webhook}
             organizationId={orgId}
             currency={webhook.currency}
             webhookUrl={webhook.webhookUrl}
@@ -35,14 +44,18 @@ export default async function IntegrationsPage({
         </IntegrationCard>
       )}
       <IntegrationCard
-        name="TV mode"
+        name={texts.tv}
         icon={Tv}
-        description="A full-screen page for the TV of the sales room, opened with a secret link and without an account."
+        description={texts.tvDescription}
         isActive={tv.isActive}
-        fact={tv.fact}
+        fact={
+          tv.linkCreatedOn === null
+            ? texts.hasNoLink
+            : texts.hasLinkFrom(format.day(tv.linkCreatedOn))
+        }
       >
         <TvDialog
-          name="TV mode"
+          name={texts.tv}
           organizationId={orgId}
           linkCreatedOn={tv.linkCreatedOn}
           showRanking={tv.showRanking}

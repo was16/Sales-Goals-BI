@@ -20,6 +20,7 @@ import {
 import { createClient } from "@/server/supabase/server";
 import { hashToken } from "@/server/token";
 import { getTvSettings } from "@/server/tv/service";
+import { inEnglish } from "../problems";
 
 const organizationId = "3f0f5a0e-6f1b-4c1e-9d38-0a4f7f2f8a11";
 const id = "7b0e4c52-51b5-4f0a-8f3c-2d8f3b6f4a10";
@@ -151,7 +152,7 @@ describe("getIntegrationCards", () => {
   it("gives a manager only TV mode, without a request about tokens", async () => {
     role = "manager";
     const cards = await getIntegrationCards(organizationId);
-    expect(cards).toMatchObject({ webhook: null, tv: { isActive: false, fact: "No link" } });
+    expect(cards).toMatchObject({ webhook: null, tv: { isActive: false, linkCreatedOn: null } });
     expect(reads.filter((columns) => !columns.startsWith("role,"))).toEqual([]);
   });
 
@@ -165,12 +166,12 @@ describe("getIntegrationCards", () => {
     tokens = [token(null), token(null), token("2026-12-05T10:00:00+00:00")];
     expect((await getIntegrationCards(organizationId)).webhook).toMatchObject({
       isActive: true,
-      fact: "2 active tokens",
+      activeTokens: 2,
     });
     tokens = [token("2026-12-05T10:00:00+00:00")];
     expect((await getIntegrationCards(organizationId)).webhook).toMatchObject({
       isActive: false,
-      fact: "No active tokens",
+      activeTokens: 0,
     });
   });
 
@@ -178,7 +179,7 @@ describe("getIntegrationCards", () => {
     vi.mocked(getTvSettings).mockResolvedValue({ ...tv, linkCreatedOn: "2026-12-18" });
     expect((await getIntegrationCards(organizationId)).tv).toMatchObject({
       isActive: true,
-      fact: "Link created on Dec 18, 2026 (UTC)",
+      linkCreatedOn: "2026-12-18",
     });
   });
 });
@@ -225,9 +226,8 @@ describe("revokeWebhookToken", () => {
 
   it("explains an unknown token, and rethrows anything else", async () => {
     rpc.mockResolvedValue({ data: null, error: { code: "SG014" } });
-    expect(await revokeWebhookToken({ organizationId, tokenId: id })).toEqual({
-      error: "This token was not found.",
-    });
+    const { error } = await revokeWebhookToken({ organizationId, tokenId: id });
+    expect(inEnglish(error)).toEqual({ message: "This token was not found." });
     rpc.mockResolvedValue({ data: null, error: { code: "XX000" } });
     await expect(revokeWebhookToken({ organizationId, tokenId: id })).rejects.toMatchObject({
       code: "XX000",

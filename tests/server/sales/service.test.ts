@@ -14,6 +14,7 @@ import { getProductChoices } from "@/server/products/service";
 import {
   cancelReturn,
   cancelSale,
+  findSale,
   getSale,
   getSales,
   recordSale,
@@ -21,6 +22,7 @@ import {
   salesError,
 } from "@/server/sales/service";
 import { createClient } from "@/server/supabase/server";
+import { inEnglish } from "../problems";
 
 const organizationId = "3f0f5a0e-6f1b-4c1e-9d38-0a4f7f2f8a11";
 const id = "7b0e4c52-51b5-4f0a-8f3c-2d8f3b6f4a10";
@@ -367,17 +369,21 @@ describe("writes", () => {
 
   it("asks to choose products, and not to add them, in a return", async () => {
     rpc.mockResolvedValue({ data: null, error: { code: "SG027" } });
-    expect(await returnSale({ organizationId, saleId: id, amount: 0, items: [] })).toEqual({
-      error: { errors: { items: ["Choose at least one product."] } },
+    const returned = await returnSale({ organizationId, saleId: id, amount: 0, items: [] });
+    expect(inEnglish(returned.error)).toEqual({
+      errors: { items: ["Choose at least one product."] },
     });
-    expect(await recordSale({ organizationId, items: [] })).toEqual({
-      error: { errors: { items: ["Add from 1 to 50 products."] } },
+    const recorded = await recordSale({ organizationId, items: [] });
+    expect(inEnglish(recorded.error)).toEqual({
+      errors: { items: ["Add from 1 to 50 products."] },
     });
   });
 
   it("translates the errors of the database", async () => {
     rpc.mockResolvedValue({ data: null, error: { code: "42501" } });
-    const refused = { error: { message: "You no longer have permission to do this." } };
+    const refused = {
+      error: { message: { sentence: "You no longer have permission to do this." } },
+    };
     expect(await recordSale({ organizationId, items })).toEqual(refused);
     expect(await cancelSale({ organizationId, saleId: id })).toEqual(refused);
     expect(await returnSale({ organizationId, saleId: id, amount: 5 })).toEqual(refused);
@@ -388,6 +394,7 @@ describe("writes", () => {
 it.each([
   ["getSales", () => getSales(organizationId, firstPage)],
   ["getSale", () => getSale(organizationId, 1)],
+  ["findSale", () => findSale({ organizationId, number: 1 })],
   ["recordSale", () => recordSale({ organizationId, items })],
   ["cancelSale", () => cancelSale({ organizationId, saleId: id })],
   ["returnSale", () => returnSale({ organizationId, saleId: id, amount: 5 })],
@@ -412,7 +419,7 @@ describe("salesError", () => {
     ["SG031", "The total goes up to 9999999999.99."],
     ["SG032", "This page is out of date. Reload it and try again."],
   ])("translates %s", (code, message) => {
-    expect(salesError({ code })).toEqual({ message });
+    expect(inEnglish(salesError({ code }))).toEqual({ message });
   });
 
   it.each([
@@ -444,7 +451,7 @@ describe("salesError", () => {
       },
     ],
   ])("puts %j on its field", (error, errors) => {
-    expect(salesError(error)).toEqual({ errors });
+    expect(inEnglish(salesError(error))).toEqual({ errors });
   });
 
   it("rethrows errors it does not know", () => {

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState, type ComponentProps } from "react";
+import { useTexts } from "@/components/language";
 import { MonthNav } from "@/components/month-nav";
 import { Button } from "@/components/ui/button";
 import {
@@ -11,6 +12,8 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { commonTexts } from "@/texts/common";
+import { salesTexts } from "@/texts/sales";
 import { RecordSaleForm } from "./sales-forms";
 
 /** The title of the page with the button of a new sale, and what was recorded with it. */
@@ -25,6 +28,8 @@ export function NewSaleDialog({
   monthNav: Omit<ComponentProps<typeof MonthNav>, "actions">;
   canManageProducts: boolean;
 }) {
+  const texts = useTexts(salesTexts);
+  const common = useTexts(commonTexts);
   const [isOpen, setIsOpen] = useState(false);
   const [isSending, setIsSending] = useState(false);
   /** The number of the last recorded sale, until the dialog opens again. */
@@ -46,7 +51,7 @@ export function NewSaleDialog({
           {...monthNav}
           actions={
             <DialogTrigger asChild>
-              <Button size="sm">New sale</Button>
+              <Button size="sm">{texts.newSale}</Button>
             </DialogTrigger>
           }
         />
@@ -56,12 +61,10 @@ export function NewSaleDialog({
           // A click outside would lose what was typed.
           onInteractOutside={(event) => event.preventDefault()}
         >
-          <DialogTitle>New sale</DialogTitle>
+          <DialogTitle>{texts.newSale}</DialogTitle>
           {hasForm ? (
             <>
-              <DialogDescription>
-                The sale is always recorded with today&apos;s date.
-              </DialogDescription>
+              <DialogDescription>{texts.todayDate}</DialogDescription>
               <RecordSaleForm
                 {...form}
                 organizationId={organizationId}
@@ -77,38 +80,35 @@ export function NewSaleDialog({
             </>
           ) : products.length === 0 ? (
             <p className="text-muted-foreground">
-              There are no products to sell yet.{" "}
+              {texts.nothingToSell}{" "}
               {canManageProducts ? (
                 <Link
                   href={`/org/${organizationId}/settings/products`}
                   className="underline underline-offset-4"
                 >
-                  Open the list of products
+                  {texts.openProducts}
                 </Link>
               ) : (
-                "Ask an owner or a manager to add them."
+                texts.askForProducts
               )}
             </p>
           ) : (
-            <p className="text-muted-foreground">No sellers have joined yet.</p>
+            <p className="text-muted-foreground">{common.noSellers}</p>
           )}
         </DialogContent>
       </Dialog>
       {/* Always present, so that screen readers notice when its text changes. */}
       <p role="status" className="font-medium not-empty:mt-3">
-        {recorded !== null && (
-          <>
-            Sale{" "}
+        {recorded !== null &&
+          texts.recorded(
             <Link
               href={`/org/${organizationId}/sales/${recorded}`}
               scroll={false}
               className="underline underline-offset-4"
             >
               #{recorded}
-            </Link>{" "}
-            recorded.
-          </>
-        )}
+            </Link>,
+          )}
       </p>
     </div>
   );

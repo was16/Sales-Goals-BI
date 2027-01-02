@@ -1,7 +1,6 @@
 import "server-only";
 import type { z } from "zod";
-import { countText } from "@/lib/count";
-import { formatDay } from "@/lib/day";
+import type { Problem } from "@/lib/form-state";
 import { env } from "@/server/env";
 import { requireManager, requireOwner } from "@/server/organizations/service";
 import { createClient } from "@/server/supabase/server";
@@ -63,7 +62,7 @@ export async function getIntegrations(organizationId: string) {
   };
 }
 
-/** What the card of each integration says, with everything that its dialog needs. */
+/** What the card of each integration says, as data, with everything that its dialog needs. */
 export async function getIntegrationCards(organizationId: string) {
   const { role } = await requireManager(organizationId);
   const [tv, webhook] = await Promise.all([
@@ -77,16 +76,9 @@ export async function getIntegrationCards(organizationId: string) {
     webhook: webhook && {
       ...webhook,
       isActive: activeTokens > 0,
-      fact: activeTokens > 0 ? countText(activeTokens, "active token") : "No active tokens",
+      activeTokens,
     },
-    tv: {
-      ...tv,
-      isActive: tv.linkCreatedOn !== null,
-      fact:
-        tv.linkCreatedOn === null
-          ? "No link"
-          : `Link created on ${formatDay(tv.linkCreatedOn)} (UTC)`,
-    },
+    tv: { ...tv, isActive: tv.linkCreatedOn !== null },
   };
 }
 
@@ -111,14 +103,16 @@ export async function createWebhookToken({
 export async function revokeWebhookToken({
   organizationId,
   tokenId,
-}: z.infer<typeof revokeTokenSchema>): Promise<{ error?: string }> {
+}: z.infer<typeof revokeTokenSchema>): Promise<{ error?: Problem }> {
   await requireOwner(organizationId);
   const supabase = await createClient();
   const { error } = await supabase.rpc("revoke_webhook_token", {
     organization_id: organizationId,
     token_id: tokenId,
   });
-  if (error?.code === "SG014") return { error: "This token was not found." };
+  if (error?.code === "SG014") {
+    return { error: { message: { sentence: "This token was not found." } } };
+  }
   if (error) throw error;
   return {};
 }

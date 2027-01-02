@@ -2,10 +2,12 @@
 
 import { useActionState, useId, useState, type FormEvent } from "react";
 import { FieldError, FormMessage, SubmitButton, TextField } from "@/components/form";
-import { formatMoney, toCents, type Currency } from "@/lib/money";
+import { useFormat, useTexts } from "@/components/language";
+import { toCents, type Currency } from "@/lib/money";
 import { lineErrors, typedCents } from "@/lib/sale-lines";
 import { submitWith } from "@/lib/submit-with";
 import { cancelReturnAction, cancelSaleAction, returnSaleAction } from "@/server/sales/actions";
+import { salesTexts } from "@/texts/sales";
 
 /** Stops the form, and its action, unless the user confirms. */
 function askBeforeSubmit(question: string) {
@@ -23,18 +25,19 @@ export function CancelSaleForm({
   saleId: string;
   number: number;
 }) {
+  const texts = useTexts(salesTexts);
   const [state, action] = useActionState(cancelSaleAction, {});
   return (
     <form
       action={action}
-      onSubmit={askBeforeSubmit(`Cancel sale #${number}? This cannot be undone.`)}
+      onSubmit={askBeforeSubmit(texts.cancelSaleQuestion(String(number)))}
       className="grid gap-3"
     >
       <input type="hidden" name="organizationId" value={organizationId} />
       <input type="hidden" name="saleId" value={saleId} />
       <FormMessage>{state.message}</FormMessage>
       <SubmitButton variant="destructive" className="justify-self-start">
-        Cancel sale
+        {texts.cancelSale}
       </SubmitButton>
     </form>
   );
@@ -84,6 +87,8 @@ function ReturnLinesForm({
   lines: Line[];
   currency: Currency;
 }) {
+  const texts = useTexts(salesTexts);
+  const format = useFormat();
   const [state, action, pending] = useActionState(returnSaleAction, {});
   /** The ids of the marked lines. */
   const [marked, setMarked] = useState<string[]>([]);
@@ -111,7 +116,7 @@ function ReturnLinesForm({
         className="grid min-w-0 gap-2"
         aria-describedby={itemsErrors ? `${errorId}-items` : undefined}
       >
-        <legend className="mb-2 font-medium">What came back</legend>
+        <legend className="mb-2 font-medium">{texts.whatCameBack}</legend>
         {lines.map(({ id, name, price }) => {
           const errors = marked.includes(id)
             ? lineErrors(state, { saleItemId: id })("saleItemId")
@@ -133,7 +138,7 @@ function ReturnLinesForm({
                   }}
                 />
                 <span className="min-w-0 flex-1 wrap-anywhere">{name}</span>
-                <span>{formatMoney(price, currency)}</span>
+                <span>{format.money(price, currency)}</span>
               </label>
               <FieldError id={`${errorId}-${id}`} errors={errors} />
             </div>
@@ -142,7 +147,7 @@ function ReturnLinesForm({
         <FieldError id={`${errorId}-items`} errors={itemsErrors} />
       </fieldset>
       <TextField
-        label="Amount to refund"
+        label={texts.amountToRefund}
         name="amount"
         type="text"
         inputMode="decimal"
@@ -152,16 +157,11 @@ function ReturnLinesForm({
         onChange={(event) => setTypedRefund(event.target.value)}
       />
       <div className="grid gap-1 text-muted-foreground">
-        <p>Value of these products: {formatMoney(value / 100, currency)}.</p>
-        {fee > 0 && (
-          <p>
-            {formatMoney(fee / 100, currency)} is recorded as a fee. The sale still loses the whole
-            value.
-          </p>
-        )}
+        <p>{texts.valueOfProducts(format.money(value / 100, currency))}</p>
+        {fee > 0 && <p>{texts.feeNote(format.money(fee / 100, currency))}</p>}
       </div>
       <SubmitButton className="justify-self-start" disabled={pending}>
-        Register return
+        {texts.register}
       </SubmitButton>
     </form>
   );
@@ -176,6 +176,7 @@ function ReturnAmountForm({
   saleId: string;
   left: number;
 }) {
+  const texts = useTexts(salesTexts);
   const [state, action] = useActionState(returnSaleAction, {});
   return (
     <form action={action} className="grid gap-3 sm:max-w-sm">
@@ -183,7 +184,7 @@ function ReturnAmountForm({
       <input type="hidden" name="saleId" value={saleId} />
       <FormMessage>{state.message}</FormMessage>
       <TextField
-        label="Amount to return"
+        label={texts.amountToReturn}
         name="amount"
         type="text"
         inputMode="decimal"
@@ -191,7 +192,7 @@ function ReturnAmountForm({
         defaultValue={state.values?.amount ?? left.toFixed(2)}
         errors={state.errors?.amount}
       />
-      <SubmitButton className="justify-self-start">Register return</SubmitButton>
+      <SubmitButton className="justify-self-start">{texts.register}</SubmitButton>
     </form>
   );
 }
@@ -206,11 +207,12 @@ export function CancelReturnForm({
   /** Already formatted. */
   amount: string;
 }) {
+  const texts = useTexts(salesTexts);
   const [state, action] = useActionState(cancelReturnAction, {});
   return (
     <form
       action={action}
-      onSubmit={askBeforeSubmit(`Cancel the return of ${amount}? This cannot be undone.`)}
+      onSubmit={askBeforeSubmit(texts.cancelReturnQuestion(amount))}
       className="grid gap-3"
     >
       <input type="hidden" name="organizationId" value={organizationId} />
@@ -220,9 +222,9 @@ export function CancelReturnForm({
         variant="outline"
         size="sm"
         className="justify-self-start"
-        aria-label={`Cancel return of ${amount}`}
+        aria-label={texts.cancelReturnOf(amount)}
       >
-        Cancel return
+        {texts.cancelReturn}
       </SubmitButton>
     </form>
   );

@@ -2,6 +2,7 @@
 
 import { useActionState, useId, useState } from "react";
 import { FieldError, SelectField, SubmitButton, TextField } from "@/components/form";
+import { useFormat, useTexts } from "@/components/language";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,16 +14,14 @@ import {
   useReportPending,
   type OnPendingChange,
 } from "@/components/ui/dialog";
-import { formatDay } from "@/lib/day";
 import type { FormState } from "@/lib/form-state";
 import { submitWith } from "@/lib/submit-with";
 import { WEEKDAYS } from "@/lib/weekdays";
 import { addDateAction, removeDateAction, setWorkWeekAction } from "@/server/calendar/actions";
+import { calendarTexts } from "@/texts/calendar";
+import { commonTexts } from "@/texts/common";
 
-const KINDS = [
-  { value: "day_off", label: "Day off" },
-  { value: "work_day", label: "Work day" },
-];
+const KINDS = ["day_off", "work_day"] as const;
 
 type CalendarDate = {
   id: string;
@@ -39,8 +38,10 @@ export function WorkWeekForm({
   organizationId: string;
   weekdays: number[];
 }) {
+  const texts = useTexts(calendarTexts);
+  const common = useTexts(commonTexts);
   const [state, action, pending] = useActionState(setWorkWeekAction, {});
-  const [marked, setMarked] = useState(weekdays);
+  const [marked, setMarked] = useState<readonly number[]>(weekdays);
   const errorId = useId();
   const errors = state.errors?.weekdays;
 
@@ -51,9 +52,9 @@ export function WorkWeekForm({
         {state.success}
       </p>
       <fieldset aria-describedby={errors ? errorId : undefined}>
-        <legend className="mb-3 font-medium">Days of the week</legend>
+        <legend className="mb-3 font-medium">{texts.daysOfWeek}</legend>
         <div className="grid gap-3">
-          {WEEKDAYS.map(({ label, value }) => (
+          {WEEKDAYS.map((value) => (
             <label key={value} className="flex w-fit items-center gap-2">
               <input
                 type="checkbox"
@@ -68,7 +69,7 @@ export function WorkWeekForm({
                   )
                 }
               />
-              {label}
+              {texts.weekdays[value]}
             </label>
           ))}
           <FieldError id={errorId} errors={errors} />
@@ -77,9 +78,9 @@ export function WorkWeekForm({
       <SubmitButton
         className="justify-self-start"
         disabled={pending}
-        aria-label="Save the working days"
+        aria-label={texts.saveWorkingDays}
       >
-        Save
+        {common.save}
       </SubmitButton>
     </form>
   );
@@ -93,6 +94,7 @@ export function DatesSection({
   organizationId: string;
   dates: CalendarDate[];
 }) {
+  const texts = useTexts(calendarTexts);
   const [isOpen, setIsOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [success, setSuccess] = useState("");
@@ -100,7 +102,7 @@ export function DatesSection({
   return (
     <section className="grid gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="font-medium">Days off and extra working days</h3>
+        <h3 className="font-medium">{texts.dates}</h3>
         <Dialog
           open={isOpen}
           onOpenChange={(open) => {
@@ -110,14 +112,12 @@ export function DatesSection({
         >
           <DialogTrigger asChild>
             <Button type="button" variant="outline" size="sm">
-              Add date
+              {texts.addDate}
             </Button>
           </DialogTrigger>
           <FormDialogContent isBusy={isSaving}>
-            <DialogTitle>Add a date</DialogTitle>
-            <DialogDescription>
-              A day off, or a day that the team works although it usually would not.
-            </DialogDescription>
+            <DialogTitle>{texts.addDateTitle}</DialogTitle>
+            <DialogDescription>{texts.addDateDescription}</DialogDescription>
             <AddDateForm
               organizationId={organizationId}
               onPendingChange={setIsSaving}
@@ -145,7 +145,9 @@ function DateList({
   organizationId: string;
   dates: CalendarDate[];
 }) {
-  if (dates.length === 0) return <p className="text-muted-foreground">No dates yet.</p>;
+  const texts = useTexts(calendarTexts);
+  const format = useFormat();
+  if (dates.length === 0) return <p className="text-muted-foreground">{texts.noDates}</p>;
   return (
     <ul className="divide-y">
       {dates.map(({ id, name, kind, repeats, next }) => (
@@ -157,18 +159,17 @@ function DateList({
             <p className="flex flex-wrap items-center gap-2">
               <span className="min-w-0 font-medium wrap-anywhere">{name}</span>
               <Badge variant={kind === "day_off" ? "secondary" : "outline"}>
-                {kind === "day_off" ? "Day off" : "Work day"}
+                {texts.kinds[kind]}
               </Badge>
             </p>
             <p className="text-muted-foreground">
-              {formatDay(next)}
-              {repeats && ", every year"}
+              {repeats ? texts.everyYear(format.day(next)) : format.day(next)}
             </p>
           </div>
           <RemoveDateForm
             organizationId={organizationId}
             dateId={id}
-            label={`Remove ${name}, ${formatDay(next)}`}
+            label={texts.removeDate(name, format.day(next))}
           />
         </li>
       ))}
@@ -185,13 +186,14 @@ function RemoveDateForm({
   dateId: string;
   label: string;
 }) {
+  const texts = useTexts(calendarTexts);
   const [, action] = useActionState(removeDateAction, {});
   return (
     <form action={action}>
       <input type="hidden" name="organizationId" value={organizationId} />
       <input type="hidden" name="dateId" value={dateId} />
       <SubmitButton variant="outline" size="sm" aria-label={label}>
-        Remove
+        {texts.remove}
       </SubmitButton>
     </form>
   );
@@ -207,6 +209,7 @@ function AddDateForm({
   /** With the message of the action. */
   onAdded: (message: string) => void;
 }) {
+  const texts = useTexts(calendarTexts);
   const [state, action, pending] = useActionState(async (previous: FormState, formData: FormData) => {
     const result = await addDateAction(previous, formData);
     if (result.success) onAdded(result.success);
@@ -219,25 +222,26 @@ function AddDateForm({
       <input type="hidden" name="organizationId" value={organizationId} />
       <DateFields errors={state.errors} />
       <SubmitButton className="justify-self-start" disabled={pending}>
-        Add date
+        {texts.addDate}
       </SubmitButton>
     </form>
   );
 }
 
 function DateFields({ errors }: { errors: FormState["errors"] }) {
+  const texts = useTexts(calendarTexts);
   const [isDayOff, setIsDayOff] = useState(true);
   const [repeats, setRepeats] = useState(false);
   const errorId = useId();
 
   return (
     <>
-      <TextField label="Date" name="day" type="date" errors={errors?.day} />
-      <TextField label="Name" name="name" type="text" autoComplete="off" errors={errors?.name} />
+      <TextField label={texts.date} name="day" type="date" errors={errors?.day} />
+      <TextField label={texts.name} name="name" type="text" autoComplete="off" errors={errors?.name} />
       <SelectField
-        label="Type"
+        label={texts.type}
         name="kind"
-        options={KINDS}
+        options={KINDS.map((value) => ({ value, label: texts.kinds[value] }))}
         defaultValue="day_off"
         errors={errors?.kind}
         onChange={(event) => {
@@ -256,7 +260,7 @@ function DateFields({ errors }: { errors: FormState["errors"] }) {
             onChange={(event) => setRepeats(event.target.checked)}
             aria-describedby={errors?.repeats ? errorId : undefined}
           />
-          Repeat every year
+          {texts.repeat}
         </label>
         <FieldError id={errorId} errors={errors?.repeats} />
       </div>

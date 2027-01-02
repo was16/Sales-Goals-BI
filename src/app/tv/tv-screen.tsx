@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { useEffect } from "react";
 import { CenteredCard } from "@/components/centered-card";
+import { useFormat, useTexts } from "@/components/language";
 import { Button } from "@/components/ui/button";
-import { formatDay } from "@/lib/day";
 import type { Tv } from "@/server/tv/schema";
+import { commonTexts } from "@/texts/common";
+import { tvTexts } from "@/texts/tv";
 import { Celebrations } from "./celebration";
 import { Company } from "./company";
 import { FullScreenButton, MemberControls, type Member } from "./controls";
@@ -68,26 +70,18 @@ export function TvScreen({
 }
 
 function NoNumbers({ isReconnecting, isMember }: { isReconnecting: boolean; isMember: boolean }) {
+  const texts = useTexts(tvTexts);
+  const common = useTexts(commonTexts);
   if (isReconnecting) {
-    return <CenteredCard showBrand={false} title="TV mode" description="Reconnecting" />;
+    return <CenteredCard showBrand={false} title={texts.title} description={texts.reconnecting} />;
   }
   if (!isMember) {
-    return (
-      <CenteredCard
-        showBrand={false}
-        title="TV mode"
-        description="This TV link does not work anymore. Ask an owner or manager for a new one."
-      />
-    );
+    return <CenteredCard showBrand={false} title={texts.title} description={texts.deadLink} />;
   }
   return (
-    <CenteredCard
-      showBrand={false}
-      title="TV mode"
-      description="You no longer have access to this page."
-    >
+    <CenteredCard showBrand={false} title={texts.title} description={texts.noAccess}>
       <Button asChild>
-        <Link href="/">Go to the home page</Link>
+        <Link href="/">{common.goHome}</Link>
       </Button>
     </CenteredCard>
   );
@@ -102,6 +96,8 @@ function Numbers({
   isReconnecting: boolean;
   member?: Member;
 }) {
+  const texts = useTexts(tvTexts);
+  const format = useFormat();
   const hasBoth = tv.company !== null && tv.ranking !== null;
 
   return (
@@ -112,9 +108,9 @@ function Numbers({
           <h1 className="min-w-0 text-[1.5em] leading-tight wrap-anywhere lg:truncate">
             {tv.organization}
           </h1>
-          <p className="shrink-0 text-muted-foreground">{formatDay(tv.day)}</p>
+          <p className="shrink-0 text-muted-foreground">{format.day(tv.day)}</p>
           <p role="status" className="shrink-0 font-medium empty:hidden">
-            {isReconnecting && "Reconnecting"}
+            {isReconnecting && texts.reconnecting}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

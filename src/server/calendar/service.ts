@@ -1,7 +1,9 @@
 import "server-only";
 import type { z } from "zod";
+import type { Problem } from "@/lib/form-state";
 import { requireManager } from "@/server/organizations/service";
 import { createClient } from "@/server/supabase/server";
+import type { Message } from "@/texts/messages";
 import { nextOccurrence } from "./rules";
 import {
   DAY_MESSAGE,
@@ -12,24 +14,25 @@ import {
   type workWeekFormSchema,
 } from "./schema";
 
-/** A message about one field of the form. */
-type FieldMessage = { field: string; message: string };
-
 /** Translates the error codes about the calendar; rethrows anything else. */
-function calendarError(error: { code: string }): FieldMessage {
+function calendarError(error: { code: string }): Problem {
+  const onField = (field: string, sentence: Message): Problem => ({
+    errors: { [field]: [{ sentence }] },
+  });
+
   switch (error.code) {
     case "SG020":
-      return { field: "weekdays", message: WEEKDAYS_MESSAGE };
+      return onField("weekdays", WEEKDAYS_MESSAGE);
     case "SG021":
-      return { field: "day", message: DAY_MESSAGE };
+      return onField("day", DAY_MESSAGE);
     case "SG022":
-      return { field: "day", message: "This date is over. Choose today or a later one." };
+      return onField("day", "This date is over. Choose today or a later one.");
     case "SG023":
-      return { field: "name", message: "Use 1 to 80 characters." };
+      return onField("name", "Use 1 to 80 characters.");
     case "SG024":
-      return { field: "repeats", message: REPEATS_MESSAGE };
+      return onField("repeats", REPEATS_MESSAGE);
     case "SG025":
-      return { field: "day", message: "This date is already in the list. Remove it first." };
+      return onField("day", "This date is already in the list. Remove it first.");
     default:
       throw error;
   }
@@ -79,7 +82,7 @@ export async function getCalendar(organizationId: string) {
 export async function setWorkWeek({
   organizationId,
   weekdays,
-}: z.infer<typeof workWeekFormSchema>): Promise<{ error?: FieldMessage }> {
+}: z.infer<typeof workWeekFormSchema>): Promise<{ error?: Problem }> {
   await requireManager(organizationId);
   const supabase = await createClient();
   const { error } = await supabase.rpc("set_work_week", {
@@ -95,7 +98,7 @@ export async function addDate({
   name,
   kind,
   repeats,
-}: z.infer<typeof addDateFormSchema>): Promise<{ error?: FieldMessage }> {
+}: z.infer<typeof addDateFormSchema>): Promise<{ error?: Problem }> {
   await requireManager(organizationId);
   const supabase = await createClient();
   const { error } = await supabase.rpc("add_calendar_date", {
@@ -111,7 +114,7 @@ export async function addDate({
 export async function removeDate({
   organizationId,
   dateId,
-}: z.infer<typeof removeDateFormSchema>): Promise<{ error?: FieldMessage }> {
+}: z.infer<typeof removeDateFormSchema>): Promise<{ error?: Problem }> {
   await requireManager(organizationId);
   const supabase = await createClient();
   const { error } = await supabase.rpc("remove_calendar_date", {

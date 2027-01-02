@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { placeText, splitPodium } from "@/lib/podium";
+import { splitPodium } from "@/lib/podium";
 import { rankSellers } from "@/server/dashboard/view";
 
 /** Sellers in the order of the ranking, by whether their result is above zero. */
@@ -48,8 +48,4 @@ describe("splitPodium", () => {
     expect(bySales.podium.map(({ name }) => name)).toEqual(["Bia"]);
     expect(bySales.others.map(({ name }) => name)).toEqual(["Ana"]);
   });
-});
-
-it("names the places", () => {
-  expect([1, 2, 3].map(placeText)).toEqual(["1st", "2nd", "3rd"]);
 });

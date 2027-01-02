@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useTexts } from "@/components/language";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -9,23 +10,22 @@ import {
   DialogTrigger,
   FormDialogContent,
 } from "@/components/ui/dialog";
+import { membersTexts } from "@/texts/members";
 import { InviteForm } from "./invite-form";
 
 export function InviteDialog({ organizationId }: { organizationId: string }) {
+  const texts = useTexts(membersTexts);
   const [isOpen, setIsOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
   return (
     <Dialog open={isOpen} onOpenChange={setIsOpen}>
       <DialogTrigger asChild>
-        <Button type="button">Invite</Button>
+        <Button type="button">{texts.invite}</Button>
       </DialogTrigger>
       <FormDialogContent isBusy={isSaving}>
-        <DialogTitle>Invite</DialogTitle>
-        <DialogDescription>
-          Create a link and send it yourself. It works once, for 7 days, and only for the email you
-          enter.
-        </DialogDescription>
+        <DialogTitle>{texts.invite}</DialogTitle>
+        <DialogDescription>{texts.inviteDescription}</DialogDescription>
         <InviteForm
           organizationId={organizationId}
           onPendingChange={setIsSaving}

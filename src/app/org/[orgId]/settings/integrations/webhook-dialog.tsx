@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { CopyField } from "@/components/copy-field";
+import { useFormat, useTexts } from "@/components/language";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -12,8 +13,9 @@ import {
   FormDialogContent,
   useBusyCount,
 } from "@/components/ui/dialog";
-import { formatDay } from "@/lib/day";
 import type { Currency } from "@/lib/money";
+import { commonTexts } from "@/texts/common";
+import { integrationsTexts } from "@/texts/integrations";
 import { CreateTokenForm, RevokeTokenForm } from "./token-forms";
 
 export function WebhookDialog({
@@ -35,6 +37,9 @@ export function WebhookDialog({
   /** For the example. Null without any. */
   product: { code: string; price: number } | null;
 }) {
+  const texts = useTexts(integrationsTexts);
+  const common = useTexts(commonTexts);
+  const format = useFormat();
   const { isBusy, onPendingChange } = useBusyCount();
   const productsLink = (text: string) => (
     <Link
@@ -59,29 +64,24 @@ export function WebhookDialog({
   return (
     <Dialog>
       <DialogTrigger asChild>
-        <Button type="button" variant="outline" aria-label={`Configure ${name}`}>
-          Configure
+        <Button type="button" variant="outline" aria-label={texts.configureWhat(name)}>
+          {texts.configure}
         </Button>
       </DialogTrigger>
       <FormDialogContent isBusy={isBusy} className="max-w-[42rem]">
         <DialogTitle>{name}</DialogTitle>
-        <DialogDescription>
-          Another system can send each sale here as it happens. The sale gets the date of the day it
-          arrives.
-        </DialogDescription>
+        <DialogDescription>{texts.webhookDetails}</DialogDescription>
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6">
-          <CopyField label="Address" value={webhookUrl} copyLabel="the address" />
+          <CopyField label={texts.address} value={webhookUrl} copyLabel={texts.theAddress} />
 
           <section className="grid gap-4">
             <div className="grid gap-1">
-              <h3 className="font-medium">Tokens</h3>
-              <p className="text-muted-foreground">
-                Each token authorizes one system to record sales. Days are in UTC.
-              </p>
+              <h3 className="font-medium">{texts.tokens}</h3>
+              <p className="text-muted-foreground">{texts.tokensDescription}</p>
             </div>
             <CreateTokenForm organizationId={organizationId} onPendingChange={onPendingChange} />
             {tokens.length === 0 ? (
-              <p className="text-muted-foreground">No tokens yet.</p>
+              <p className="text-muted-foreground">{texts.noTokens}</p>
             ) : (
               <ul className="divide-y">
                 {tokens.map(({ id, label, createdOn, revokedOn }) => (
@@ -91,7 +91,9 @@ export function WebhookDialog({
                   >
                     <div className="min-w-0">
                       <p className="font-medium wrap-anywhere">{label}</p>
-                      <p className="text-muted-foreground">Created {formatDay(createdOn)} (UTC)</p>
+                      <p className="text-muted-foreground">
+                        {texts.createdOn(format.day(createdOn))}
+                      </p>
                     </div>
                     {revokedOn === null ? (
                       <RevokeTokenForm
@@ -102,8 +104,8 @@ export function WebhookDialog({
                       />
                     ) : (
                       <p className="flex flex-wrap items-center gap-2 text-muted-foreground">
-                        <Badge variant="secondary">Revoked</Badge>
-                        {formatDay(revokedOn)} (UTC)
+                        <Badge variant="secondary">{texts.revoked}</Badge>
+                        {texts.dayInUtc(format.day(revokedOn))}
                       </p>
                     )}
                   </li>
@@ -114,14 +116,11 @@ export function WebhookDialog({
 
           <section className="grid gap-4">
             <div className="grid gap-1">
-              <h3 className="font-medium">Seller codes</h3>
-              <p className="text-muted-foreground">
-                The seller_code of a call says who made the sale. A code never changes, and gives
-                access to nothing.
-              </p>
+              <h3 className="font-medium">{texts.sellerCodes}</h3>
+              <p className="text-muted-foreground">{texts.sellerCodesDescription}</p>
             </div>
             {sellers.length === 0 ? (
-              <p className="text-muted-foreground">No sellers have joined yet.</p>
+              <p className="text-muted-foreground">{common.noSellers}</p>
             ) : (
               <ul className="divide-y">
                 {sellers.map(({ id, name: sellerName, code, canRecord }) => (
@@ -129,17 +128,17 @@ export function WebhookDialog({
                     <CopyField
                       label={sellerName}
                       value={code}
-                      copyLabel={`the code of ${sellerName}`}
+                      copyLabel={texts.theCodeOf(sellerName)}
                     />
                     {!canRecord && (
                       <p className="flex flex-wrap items-center gap-2">
-                        <Badge variant="destructive">Cannot record sales</Badge>
+                        <Badge variant="destructive">{texts.cannotRecord}</Badge>
                         <Link
                           href={`/org/${organizationId}/settings/members`}
-                          aria-label={`Permissions of ${sellerName}`}
+                          aria-label={texts.permissionsOf(sellerName)}
                           className="underline underline-offset-4"
                         >
-                          Permissions
+                          {texts.permissions}
                         </Link>
                       </p>
                     )}
@@ -151,7 +150,7 @@ export function WebhookDialog({
 
           <section className="grid gap-2">
             <h3 id="example" className="font-medium">
-              Example call
+              {texts.example}
             </h3>
             {/* Focusable, so that the keyboard can scroll it. */}
             <pre
@@ -162,25 +161,13 @@ export function WebhookDialog({
             >
               <code>{example}</code>
             </pre>
+            <p className="text-muted-foreground">{texts.exampleNote}</p>
             <p className="text-muted-foreground">
-              For a Bash terminal. Replace YOUR_TOKEN, and use a new external_id for each sale.
-            </p>
-            <p className="text-muted-foreground">
-              A sale has from 1 to 50 items, each one with a different product, and its amount is
-              the sum of their prices.{" "}
-              {product ? (
-                <>The code of each product is in the {productsLink("list of products")}.</>
-              ) : (
-                <>
-                  There are no products to sell yet. Create one in the{" "}
-                  {productsLink("list of products")}, which has the code of each one, and use it
-                  instead of PRODUCT_CODE.
-                </>
-              )}
+              {texts.itemsNote}{" "}
+              {product ? texts.codesNote(productsLink) : texts.noProductsNote(productsLink)}
             </p>
             <p>
-              <strong className="font-medium">A test call records a real sale.</strong> It cannot be
-              deleted, and the first sale locks the currency of the organization for good.
+              <strong className="font-medium">{texts.testIsReal}</strong> {texts.testNote}
             </p>
           </section>
         </div>

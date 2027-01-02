@@ -1,11 +1,12 @@
 import "server-only";
 import type { z } from "zod";
-import type { FormState } from "@/lib/form-state";
+import type { Problem } from "@/lib/form-state";
 import { shiftMonth } from "@/lib/month";
 import { AMOUNT_MESSAGE } from "@/server/amount";
 import { canManage, listSellers, requireOrganization } from "@/server/organizations/service";
 import { getProductChoices } from "@/server/products/service";
 import { createClient } from "@/server/supabase/server";
+import type { Message } from "@/texts/messages";
 import {
   LINES_MESSAGE,
   listSchema,
@@ -14,15 +15,13 @@ import {
   saleNumberSchema,
   type cancelReturnSchema,
   type cancelSaleSchema,
+  type findSaleSchema,
   type recordSaleSchema,
   type returnSaleSchema,
 } from "./schema";
 import { toLines, toReturn, toReturnedLines, toSale } from "./view";
 
 const PAGE_SIZE = 20;
-
-/** What went wrong, for a form: one message about the whole form, or messages by field. */
-type SalesError = Pick<FormState, "message" | "errors">;
 
 /** The fields of a line, by the names that the database uses. */
 const LINE_FIELDS: Record<string, string> = {
@@ -31,17 +30,19 @@ const LINE_FIELDS: Record<string, string> = {
 };
 
 /** Translates the error codes about sales; rethrows anything else. */
-export function salesError(error: { code: string; details?: string; hint?: string }): SalesError {
+export function salesError(error: { code: string; details?: string; hint?: string }): Problem {
   // The database gives the positions of the lines with the problem. For example, "0,2".
-  const onLines = (field: string, message: string): SalesError => ({
+  const onLines = (field: string, sentence: Message): Problem => ({
     errors: Object.fromEntries(
-      (error.details ?? "").split(",").map((position) => [`items[${position}].${field}`, [message]]),
+      (error.details ?? "")
+        .split(",")
+        .map((position) => [`items[${position}].${field}`, [{ sentence }]]),
     ),
   });
 
   switch (error.code) {
     case "SG027":
-      return { errors: { items: [LINES_MESSAGE] } };
+      return { errors: { items: [{ sentence: LINES_MESSAGE }] } };
     case "SG028": {
       const field = error.hint ?? "";
       return onLines(LINE_FIELDS[field] ?? field, "Check this value.");
@@ -53,15 +54,19 @@ export function salesError(error: { code: string; details?: string; hint?: strin
     case "SG033":
       return onLines("saleItemId", "This was already returned.");
     case "SG034":
-      return { errors: { amount: ["The refund is higher than the value of these products."] } };
+      return {
+        errors: {
+          amount: [{ sentence: "The refund is higher than the value of these products." }],
+        },
+      };
     case "SG041":
       return onLines("productId", REPEATED_MESSAGE);
     default:
-      return { message: salesMessage(error) };
+      return { message: { sentence: salesMessage(error) } };
   }
 }
 
-function salesMessage(error: { code: string }) {
+function salesMessage(error: { code: string }): Message {
   switch (error.code) {
     case "42501":
       return "You no longer have permission to do this.";
@@ -296,12 +301,21 @@ export async function getSale(organizationId: string, requestedNumber: unknown) 
   };
 }
 
+/** For the field that opens a sale by its number. */
+export async function findSale({
+  organizationId,
+  number,
+}: z.infer<typeof findSaleSchema>): Promise<{ error?: Problem }> {
+  if (await getSale(organizationId, number)) return {};
+  return { error: { errors: { number: [{ sentence: "This sale was not found." }] } } };
+}
+
 export async function recordSale({
   organizationId,
   items,
   sellerId,
 }: z.infer<typeof recordSaleSchema>): Promise<
-  { number: number; error?: never } | { error: SalesError }
+  { number: number; error?: never } | { error: Problem }
 > {
   await requireOrganization(organizationId);
   const supabase = await createClient();
@@ -316,7 +330,7 @@ export async function recordSale({
 export async function cancelSale({
   organizationId,
   saleId,
-}: z.infer<typeof cancelSaleSchema>): Promise<{ error?: SalesError }> {
+}: z.infer<typeof cancelSaleSchema>): Promise<{ error?: Problem }> {
   await requireOrganization(organizationId);
   const supabase = await createClient();
   const { error } = await supabase.rpc("cancel_sale", {
@@ -331,7 +345,7 @@ export async function returnSale({
   saleId,
   amount,
   items,
-}: z.infer<typeof returnSaleSchema>): Promise<{ error?: SalesError }> {
+}: z.infer<typeof returnSaleSchema>): Promise<{ error?: Problem }> {
   await requireOrganization(organizationId);
   const supabase = await createClient();
   const { error } = await supabase.rpc("return_sale", {
@@ -341,14 +355,14 @@ export async function returnSale({
     items: items?.map(({ saleItemId }) => ({ sale_item_id: saleItemId })),
   });
   // The only code whose text is not the one of a new sale.
-  if (error?.code === "SG027") return { error: { errors: { items: [RETURN_LINES_MESSAGE] } } };
+  if (error?.code === "SG027") return { error: { errors: { items: [{ sentence: RETURN_LINES_MESSAGE }] } } };
   return error ? { error: salesError(error) } : {};
 }
 
 export async function cancelReturn({
   organizationId,
   returnId,
-}: z.infer<typeof cancelReturnSchema>): Promise<{ error?: SalesError }> {
+}: z.infer<typeof cancelReturnSchema>): Promise<{ error?: Problem }> {
   await requireOrganization(organizationId);
   const supabase = await createClient();
   const { error } = await supabase.rpc("cancel_return", {

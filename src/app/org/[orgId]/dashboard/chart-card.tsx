@@ -1,33 +1,36 @@
 "use client";
 
 import { useState } from "react";
+import { useFormat, useTexts } from "@/components/language";
 import { Segmented } from "@/components/segmented";
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { formatDay } from "@/lib/day";
-import { formatMoney, type Currency } from "@/lib/money";
+import type { Currency } from "@/lib/money";
 import type { Day } from "@/server/dashboard/view";
+import { dashboardTexts } from "@/texts/dashboard";
 import { AccumulatedChart, CHART_HEIGHT, DailyChart } from "./charts";
 
-const VIEWS = [
-  { value: "daily", label: "Daily" },
-  { value: "accumulated", label: "Accumulated" },
-  { value: "table", label: "Table" },
-] as const;
-type View = (typeof VIEWS)[number]["value"];
+const VIEWS = ["daily", "accumulated", "table"] as const;
+type View = (typeof VIEWS)[number];
 
 /** The days of the month, one way at a time. */
 export function ChartCard({ days, currency }: { days: Day[]; currency: Currency }) {
+  const texts = useTexts(dashboardTexts);
   const [view, setView] = useState<View>("daily");
 
   return (
     <Card className="gap-3 [--card-spacing:--spacing(4)] xl:flex-[1_0_auto]">
       <CardHeader>
         <CardTitle className="self-center">
-          <h2>{view === "accumulated" ? "Accumulated" : "Sales per day"}</h2>
+          <h2>{view === "accumulated" ? texts.accumulated : texts.salesPerDay}</h2>
         </CardTitle>
         <CardAction>
-          <Segmented legend="What the chart shows" options={VIEWS} value={view} onChange={setView} />
+          <Segmented
+            legend={texts.whatChartShows}
+            options={VIEWS.map((value) => ({ value, label: texts.views[value] }))}
+            value={view}
+            onChange={setView}
+          />
         </CardAction>
       </CardHeader>
       <CardContent className="flex flex-col xl:flex-1">
@@ -41,17 +44,19 @@ export function ChartCard({ days, currency }: { days: Day[]; currency: Currency 
 
 /** The numbers of both charts. Scrolls inside the card. */
 function DaysTable({ days, currency }: { days: Day[]; currency: Currency }) {
-  const amount = (value: number | null) => (value === null ? "–" : formatMoney(value, currency));
+  const texts = useTexts(dashboardTexts);
+  const format = useFormat();
+  const amount = (value: number | null) => (value === null ? "–" : format.money(value, currency));
   const goalText = ({ isWorkingDay, dailyGoal }: Day) => {
-    if (!isWorkingDay) return "Day off";
-    return dailyGoal === 0 ? "Reached" : amount(dailyGoal);
+    if (!isWorkingDay) return texts.dayOff;
+    return dailyGoal === 0 ? texts.reached : amount(dailyGoal);
   };
 
   return (
     <div className={CHART_HEIGHT}>
       <div
         role="region"
-        aria-label="Numbers of each day"
+        aria-label={texts.numbersOfDays}
         // So that the keyboard can scroll it.
         tabIndex={0}
         className="absolute inset-0 overflow-auto rounded-md focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
@@ -59,17 +64,17 @@ function DaysTable({ days, currency }: { days: Day[]; currency: Currency }) {
         <Table className="tabular-nums">
           <TableHeader>
             <TableRow>
-              <TableHead>Day</TableHead>
-              <TableHead className="text-right">Net amount</TableHead>
-              <TableHead className="text-right">Daily goal</TableHead>
-              <TableHead className="text-right">Accumulated</TableHead>
-              <TableHead className="text-right">Even pace</TableHead>
+              <TableHead>{texts.day}</TableHead>
+              <TableHead className="text-right">{texts.netAmount}</TableHead>
+              <TableHead className="text-right">{texts.dailyGoal}</TableHead>
+              <TableHead className="text-right">{texts.accumulated}</TableHead>
+              <TableHead className="text-right">{texts.evenPace}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {days.map((day) => (
               <TableRow key={day.day}>
-                <TableCell>{formatDay(day.day)}</TableCell>
+                <TableCell>{format.day(day.day)}</TableCell>
                 <TableCell className="text-right">{amount(day.net)}</TableCell>
                 <TableCell className="text-right">{goalText(day)}</TableCell>
                 <TableCell className="text-right">{amount(day.accumulated)}</TableCell>

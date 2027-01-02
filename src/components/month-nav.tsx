@@ -1,7 +1,11 @@
+"use client";
+
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { useFormat, useTexts } from "@/components/language";
 import { Button } from "@/components/ui/button";
-import { formatMonth, shiftMonth } from "@/lib/month";
+import { shiftMonth } from "@/lib/month";
+import { commonTexts } from "@/texts/common";
 
 /** The title of a page about one month, with links to other months. */
 export function MonthNav({
@@ -25,6 +29,8 @@ export function MonthNav({
   /** What the page itself offers, beside the links. */
   actions?: ReactNode;
 }) {
+  const texts = useTexts(commonTexts);
+  const format = useFormat();
   const Title = level === 1 ? "h1" : "h2";
   const previousMonth = shiftMonth(month, -1);
   const isLast = lastMonth !== undefined && month >= lastMonth;
@@ -35,20 +41,20 @@ export function MonthNav({
   };
 
   const links = (
-    <nav aria-label="Months" className="flex flex-wrap gap-2">
+    <nav aria-label={texts.months} className="flex flex-wrap gap-2">
       {previousMonth && (
         <Button asChild variant="outline" size="sm">
-          <Link href={link({ month: previousMonth })}>Previous month</Link>
+          <Link href={link({ month: previousMonth })}>{texts.previousMonth}</Link>
         </Button>
       )}
       {month !== currentMonth && (
         <Button asChild variant="outline" size="sm">
-          <Link href={link({})}>Current month</Link>
+          <Link href={link({})}>{texts.currentMonth}</Link>
         </Button>
       )}
       {nextMonth && (
         <Button asChild variant="outline" size="sm">
-          <Link href={link({ month: nextMonth })}>Next month</Link>
+          <Link href={link({ month: nextMonth })}>{texts.nextMonth}</Link>
         </Button>
       )}
     </nav>
@@ -56,7 +62,7 @@ export function MonthNav({
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <Title className="text-xl font-medium">{formatMonth(month)}</Title>
+      <Title className="text-xl font-medium first-letter:uppercase">{format.month(month)}</Title>
       {actions ? (
         <div className="flex flex-wrap items-center gap-2">
           {links}

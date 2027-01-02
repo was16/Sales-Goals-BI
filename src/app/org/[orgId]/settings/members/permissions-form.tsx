@@ -2,6 +2,7 @@
 
 import { startTransition, useActionState, useRef, useState, type FormEvent } from "react";
 import { FormMessage, SubmitButton } from "@/components/form";
+import { useFormat, useTexts } from "@/components/language";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -22,35 +23,12 @@ import {
   type PermissionConflict,
 } from "@/lib/permissions";
 import { savePermissionsAction } from "@/server/permissions/actions";
+import { commonTexts } from "@/texts/common";
+import { permissionsTexts } from "@/texts/permissions";
 
-const LABELS = new Map<Permission, string>(
-  PERMISSION_GROUPS.flatMap(({ permissions }) => permissions.map(({ value, label }) => [value, label])),
-);
-
-/** What a hidden permission would show, inside a sentence. */
-const HIDDEN_DATA: Partial<Record<Permission, string>> = {
-  view_own_progress: "their own numbers",
-  view_company_progress: "the company total",
-};
-
-/** Permissions whose label is in the plural. */
-const PLURAL: readonly Permission[] = ["view_charts", "view_top_products"];
-
-const listFormat = new Intl.ListFormat("en-GB");
-const listLabels = (permissions: Permission[]) =>
-  listFormat.format([...new Set(permissions)].map((permission) => LABELS.get(permission) ?? ""));
-
-/** For each page, a text like "Ranking shows their own numbers". */
-function describeConflicts(conflicts: PermissionConflict[]) {
-  return [...new Set(conflicts.map(({ page }) => page))].map((page) => {
-    const hidden = conflicts.filter((conflict) => conflict.page === page).map(({ hidden }) => hidden);
-    return {
-      page,
-      hidden,
-      text: `${LABELS.get(page)} ${PLURAL.includes(page) ? "show" : "shows"} ${listFormat.format(hidden.map((value) => HIDDEN_DATA[value] ?? ""))}`,
-    };
-  });
-}
+/** Only some of them have a note. */
+const noteOf = (notes: Partial<Record<Permission, string>>, permission: Permission) =>
+  notes[permission];
 
 export function PermissionsForm({
   organizationId,
@@ -65,6 +43,8 @@ export function PermissionsForm({
   onPendingChange?: OnPendingChange;
   onSaved: () => void;
 }) {
+  const texts = useTexts(permissionsTexts);
+  const common = useTexts(commonTexts);
   const [state, action, pending] = useActionState(
     async (previous: FormState, formData: FormData) => {
       const result = await savePermissionsAction(previous, formData);
@@ -120,8 +100,8 @@ export function PermissionsForm({
           const markedCount = permissions.filter((value) => marked.includes(value)).length;
           const all = markedCount === permissions.length;
           return (
-            <fieldset key={group.label} className="grid gap-3">
-              <legend className="mb-3 font-medium">{group.label}</legend>
+            <fieldset key={group.value} className="grid gap-3">
+              <legend className="mb-3 font-medium">{texts.groups[group.value]}</legend>
               {/* Without a name, so that it is not submitted. */}
               <label className="flex items-center gap-2">
                 <input
@@ -133,11 +113,10 @@ export function PermissionsForm({
                   }}
                   onChange={(event) => mark(permissions, event.target)}
                 />
-                Everything in {group.label}
+                {texts.everythingIn[group.value]}
               </label>
-              {group.permissions.map((permission) => {
-                const { value, label } = permission;
-                const note = "note" in permission ? permission.note : null;
+              {permissions.map((value) => {
+                const note = noteOf(texts.notes, value);
                 return (
                   <div key={value} className="ml-6 grid gap-1">
                     <label className="flex items-center gap-2">
@@ -149,7 +128,7 @@ export function PermissionsForm({
                         onChange={(event) => mark([value], event.target)}
                         aria-describedby={note ? `${value}-note` : undefined}
                       />
-                      {label}
+                      {texts.labels[value]}
                     </label>
                     {note && (
                       <p id={`${value}-note`} className="ml-6 text-muted-foreground">
@@ -165,15 +144,13 @@ export function PermissionsForm({
       </div>
       {conflicts.length > 0 && (
         <ul className="grid gap-1 rounded-lg border p-3">
-          {describeConflicts(conflicts).map(({ page, hidden, text }) => (
-            <li key={page}>
-              {text}, although {listLabels(hidden)} {hidden.length > 1 ? "are" : "is"} off.
-            </li>
+          {conflicts.map(({ page }) => (
+            <li key={page}>{texts.conflicts[page]}</li>
           ))}
         </ul>
       )}
       <SubmitButton className="justify-self-start" disabled={pending}>
-        Save
+        {common.save}
       </SubmitButton>
       <ConflictDialog
         open={warningOpen}
@@ -201,9 +178,13 @@ function ConflictDialog({
   onAccept: () => void;
   onClosed: () => void;
 }) {
+  const texts = useTexts(permissionsTexts);
+  const format = useFormat();
   const pages = conflicts.map(({ page }) => page);
-  const hidden = conflicts.map((conflict) => conflict.hidden);
+  const hidden = [...new Set(conflicts.map((conflict) => conflict.hidden))];
   const onlyTotal = hidden.every((permission) => permission === "view_company_progress");
+  const listLabels = (permissions: Permission[]) =>
+    format.list(permissions.map((permission) => texts.labels[permission]));
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
@@ -216,20 +197,22 @@ function ConflictDialog({
         }}
       >
         <AlertDialogHeader>
-          <AlertDialogTitle>This seller will still see hidden information</AlertDialogTitle>
+          <AlertDialogTitle>{texts.warningTitle}</AlertDialogTitle>
           <AlertDialogDescription>
-            {describeConflicts(conflicts).map(({ text }) => `${text}. `)}
-            This seller will see {onlyTotal ? "it" : "them"} there, even with {listLabels(hidden)} off.
+            {pages.map((page) => `${texts.warnings[page]} `)}
+            {onlyTotal
+              ? texts.stillSeesTotal(listLabels(hidden))
+              : texts.stillSeesNumbers(hidden.length, listLabels(hidden))}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter className="sm:flex-wrap">
-          <AlertDialogCancel>Keep as it is</AlertDialogCancel>
+          <AlertDialogCancel>{texts.keep}</AlertDialogCancel>
           {/* Long lists of names wrap on small screens. */}
           <AlertDialogAction
             className="h-auto! min-h-8 shrink! py-1 whitespace-normal!"
             onClick={onAccept}
           >
-            {turnedOn ? `Turn on ${listLabels(hidden)} too` : `Turn off ${listLabels(pages)} too`}
+            {turnedOn ? texts.turnOn(listLabels(hidden)) : texts.turnOff(listLabels(pages))}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

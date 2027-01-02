@@ -4,12 +4,14 @@ import { LayoutDashboard, Receipt, ScrollText, Settings, type LucideIcon } from 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Brand } from "@/components/brand";
+import { useTexts } from "@/components/language";
 import { SignOutButton } from "@/components/sign-out-button";
 import { ThemeControl } from "@/components/theme";
 import { initials } from "@/lib/initials";
 import { isInSection } from "@/lib/paths";
 import { cn } from "@/lib/utils";
 import type { MenuLink } from "@/server/organizations/menu";
+import { organizationTexts } from "@/texts/organization";
 import { OrganizationSwitcher } from "./organization-switcher";
 
 export type MenuProps = {
@@ -28,8 +30,6 @@ const ICONS: Record<MenuLink["section"], LucideIcon> = {
   settings: Settings,
 };
 
-const ROLES = { owner: "Owner", manager: "Manager", seller: "Seller" };
-
 export function Menu({
   organization,
   organizations,
@@ -40,7 +40,9 @@ export function Menu({
   /** Called when a link opens another page. */
   onNavigate?: () => void;
 }) {
+  const t = useTexts(organizationTexts);
   const pathname = usePathname();
+  const profileUrl = `/org/${organization.id}/profile`;
 
   return (
     <div className="flex min-h-full flex-col gap-4 px-3 py-4">
@@ -50,8 +52,8 @@ export function Menu({
         organizations={organizations}
         onNavigate={onNavigate}
       />
-      <nav aria-label="Organization" className="grid gap-0.5">
-        {links.map(({ section, label, href, base }) => {
+      <nav aria-label={t.organization} className="grid gap-0.5">
+        {links.map(({ section, href, base }) => {
           const Icon = ICONS[section];
           const isCurrent = isInSection(pathname, base);
           return (
@@ -68,7 +70,7 @@ export function Menu({
               )}
             >
               <Icon aria-hidden className="size-4 shrink-0" />
-              {label}
+              {t.sections[section]}
             </Link>
           );
         })}
@@ -76,18 +78,30 @@ export function Menu({
       <div className="mt-auto grid gap-3">
         <ThemeControl />
         <div className="flex items-center gap-2.5">
-          <span
-            aria-hidden
-            className="grid size-8 shrink-0 place-items-center rounded-full bg-tint text-xs font-semibold text-link ring-1 ring-tint-border ring-inset"
+          <Link
+            href={profileUrl}
+            onNavigate={onNavigate}
+            aria-current={pathname === profileUrl ? "page" : undefined}
+            aria-label={t.profileOf(person.name, t.roles[person.role])}
+            title={person.name}
+            className={cn(
+              "-m-1 flex min-w-0 flex-1 items-center gap-2.5 rounded-md p-1 focus-visible:outline-2 focus-visible:outline-offset-2",
+              pathname === profileUrl
+                ? "bg-tint ring-1 ring-tint-border ring-inset"
+                : "hover:bg-muted",
+            )}
           >
-            {initials(person.name)}
-          </span>
-          <div className="min-w-0 flex-1 text-sm leading-tight">
-            <p className="truncate font-medium" title={person.name}>
-              {person.name}
-            </p>
-            <p className="text-xs text-muted-foreground">{ROLES[person.role]}</p>
-          </div>
+            <span
+              aria-hidden
+              className="grid size-8 shrink-0 place-items-center rounded-full bg-tint text-xs font-semibold text-link ring-1 ring-tint-border ring-inset"
+            >
+              {initials(person.name)}
+            </span>
+            <span className="min-w-0 flex-1 text-sm leading-tight">
+              <span className="block truncate font-medium">{person.name}</span>
+              <span className="block text-xs text-muted-foreground">{t.roles[person.role]}</span>
+            </span>
+          </Link>
           <SignOutButton iconOnly />
         </div>
       </div>

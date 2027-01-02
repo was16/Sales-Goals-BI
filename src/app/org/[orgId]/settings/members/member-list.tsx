@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useTexts } from "@/components/language";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,7 +21,10 @@ import {
 } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { initials } from "@/lib/initials";
-import type { Permission } from "@/lib/permissions";
+import { ALL_PERMISSIONS, type Permission } from "@/lib/permissions";
+import { commonTexts } from "@/texts/common";
+import { membersTexts } from "@/texts/members";
+import { organizationTexts } from "@/texts/organization";
 import { InviteDialog } from "./invite-dialog";
 import { PermissionsForm } from "./permissions-form";
 
@@ -29,8 +33,6 @@ type Member = {
   name: string;
   role: "owner" | "manager" | "seller";
   permissions: Permission[];
-  /** What the person can do, in a few words. */
-  access: string;
 };
 
 export function MemberList({
@@ -44,16 +46,26 @@ export function MemberList({
   members: Member[];
   canInvite: boolean;
 }) {
+  const texts = useTexts(membersTexts);
+  const common = useTexts(commonTexts);
+  const { roles } = useTexts(organizationTexts);
   const [success, setSuccess] = useState("");
+
+  /** What the person can do, in a few words. */
+  function accessText({ role, permissions }: Member) {
+    if (role === "owner") return texts.ownerAccess;
+    if (role === "manager") return texts.managerAccess;
+    return texts.sellerAccess(String(permissions.length), String(ALL_PERMISSIONS.length));
+  }
 
   return (
     <Card>
       <CardHeader>
         <CardTitle>
-          <h2>Members</h2>
+          <h2>{texts.title}</h2>
         </CardTitle>
         <CardDescription className="wrap-anywhere">
-          People with access to {organizationName}.
+          {texts.description(organizationName)}
         </CardDescription>
         {canInvite && (
           <CardAction>
@@ -70,11 +82,11 @@ export function MemberList({
           <TableHeader>
             {/* On phones, with less space, so that the table fits its card at 360 px. */}
             <TableRow>
-              <TableHead className="max-sm:pr-1.5 max-sm:pl-0">Name</TableHead>
-              <TableHead className="max-sm:px-0">Role</TableHead>
-              <TableHead className="hidden sm:table-cell">Access</TableHead>
+              <TableHead className="max-sm:pr-1.5 max-sm:pl-0">{texts.name}</TableHead>
+              <TableHead className="max-sm:px-0">{texts.role}</TableHead>
+              <TableHead className="hidden sm:table-cell">{texts.access}</TableHead>
               <TableHead className="max-sm:px-0">
-                <span className="sr-only">Actions</span>
+                <span className="sr-only">{common.actions}</span>
               </TableHead>
             </TableRow>
           </TableHeader>
@@ -91,17 +103,15 @@ export function MemberList({
                     </span>
                     <span className="grid min-w-0">
                       <span className="font-medium wrap-anywhere">{member.name}</span>
-                      <span className="text-muted-foreground sm:hidden">{member.access}</span>
+                      <span className="text-muted-foreground sm:hidden">{accessText(member)}</span>
                     </span>
                   </span>
                 </TableCell>
                 <TableCell className="max-sm:px-0">
-                  <Badge variant="secondary" className="capitalize">
-                    {member.role}
-                  </Badge>
+                  <Badge variant="secondary">{roles[member.role]}</Badge>
                 </TableCell>
                 <TableCell className="hidden whitespace-normal text-muted-foreground sm:table-cell">
-                  {member.access}
+                  {accessText(member)}
                 </TableCell>
                 <TableCell className="text-right max-sm:px-0">
                   {member.role === "seller" && (
@@ -109,7 +119,7 @@ export function MemberList({
                       organizationId={organizationId}
                       member={member}
                       onOpen={() => setSuccess("")}
-                      onSaved={() => setSuccess(`Permissions of ${member.name} saved.`)}
+                      onSaved={() => setSuccess(texts.permissionsSaved(member.name))}
                     />
                   )}
                 </TableCell>
@@ -133,6 +143,7 @@ function PermissionsDialog({
   onOpen: () => void;
   onSaved: () => void;
 }) {
+  const texts = useTexts(membersTexts);
   const [isOpen, setIsOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -150,14 +161,14 @@ function PermissionsDialog({
           variant="outline"
           size="sm"
           className="max-sm:px-2"
-          aria-label={`Permissions of ${name}`}
+          aria-label={texts.permissionsOf(name)}
         >
-          Permissions
+          {texts.permissions}
         </Button>
       </DialogTrigger>
       <FormDialogContent isBusy={isSaving} className="max-w-[42rem]">
-        <DialogTitle className="wrap-anywhere">Permissions of {name}</DialogTitle>
-        <DialogDescription>Sellers can always see their own sales and returns.</DialogDescription>
+        <DialogTitle className="wrap-anywhere">{texts.permissionsOf(name)}</DialogTitle>
+        <DialogDescription>{texts.sellersAlwaysSee}</DialogDescription>
         <PermissionsForm
           organizationId={organizationId}
           sellerId={id}

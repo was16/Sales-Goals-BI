@@ -19,18 +19,18 @@ const createdBy = (before: readonly Permission[], after: readonly Permission[]) 
   );
 
 it("has one permission for each part of the dashboard, in the Dashboard group", () => {
-  const group = PERMISSION_GROUPS.find(({ label }) => label === "Dashboard");
+  const group = PERMISSION_GROUPS.find(({ value }) => value === "dashboard");
   expect(group?.permissions.map(({ value }) => value)).toEqual(DASHBOARD_PERMISSIONS);
 });
 
 it("has eight permissions, in the groups Sales and Dashboard", () => {
-  expect(PERMISSION_GROUPS.map(({ label }) => label)).toEqual(["Sales", "Dashboard"]);
+  expect(PERMISSION_GROUPS.map(({ value }) => value)).toEqual(["sales", "dashboard"]);
   expect(ALL_PERMISSIONS).toHaveLength(8);
 });
 
 it("keeps the ended ones only for old entries of the audit", () => {
-  expect(ENDED_PERMISSIONS.map(({ value }) => value)).toEqual(["view_goals", "view_members"]);
-  for (const { value } of ENDED_PERMISSIONS) expect(ALL_PERMISSIONS).not.toContain(value);
+  expect(ENDED_PERMISSIONS).toEqual(["view_goals", "view_members"]);
+  for (const ended of ENDED_PERMISSIONS) expect(ALL_PERMISSIONS).not.toContain(ended);
 });
 
 describe("findConflicts", () => {
@@ -54,7 +54,7 @@ describe("findConflicts", () => {
 });
 
 describe("resolveConflicts", () => {
-  const permissions = PERMISSION_GROUPS.filter(({ label }) => label !== "Sales").flatMap((group) =>
+  const permissions = PERMISSION_GROUPS.filter(({ value }) => value !== "sales").flatMap((group) =>
     group.permissions.map(({ value }) => value),
   );
 

@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useFormat, useTexts } from "@/components/language";
 import { Button } from "@/components/ui/button";
-import { formatDay } from "@/lib/day";
 import { openLive, type SupabaseAddress } from "@/lib/live";
 import { noticeAfter, visibleNotices } from "@/lib/notices";
 import { answerStatus, type AnswerStatus } from "@/lib/tv-requests";
 import { cn } from "@/lib/utils";
 import type { AttemptNotices, Notice } from "@/server/notices/schema";
+import { noticesTexts } from "@/texts/notices";
 
 type Answer = { status: AnswerStatus; data: AttemptNotices | null };
 
@@ -71,6 +72,7 @@ export function AttemptNoticesClient({
   /** The organization of a notice that left the page with the focus. */
   const leftWithFocus = useRef<string | null>(null);
   const shown = visibleNotices(notices, dismissed);
+  const texts = useTexts(noticesTexts);
 
   useEffect(() => {
     const live = openLive<Answer>({
@@ -119,7 +121,7 @@ export function AttemptNoticesClient({
     <div
       ref={list}
       role="status"
-      aria-label="Notices"
+      aria-label={texts.title}
       aria-atomic="false"
       className={cn(
         "sticky bottom-0 z-10 mt-auto flex max-h-[50dvh] w-full flex-col gap-3 self-end overflow-y-auto p-4 empty:p-0 sm:max-w-sm",
@@ -153,9 +155,10 @@ function NoticeCard({
 }) {
   const { organizationId, organizationName, recorded, lastDay, lastTime } = notice;
   const router = useRouter();
+  const texts = useTexts(noticesTexts);
+  const format = useFormat();
   const card = useRef<HTMLDivElement>(null);
   const auditUrl = `/org/${organizationId}/audit?subject=tv&period=all`;
-  const last = `${formatDay(lastDay)} at ${lastTime}`;
 
   const leave = useRef(onLeaveWithFocus);
   useLayoutEffect(() => {
@@ -176,12 +179,9 @@ function NoticeCard({
     >
       {/* Atomic, so that a change of the number or of the time is read with the organization. */}
       <div aria-atomic="true" className="grid gap-1 wrap-anywhere">
-        <p>
-          Someone tried to see the hidden amounts on the TV of <strong>{organizationName}</strong>. It
-          was blocked.
-        </p>
+        <p>{texts.attempt(<strong>{organizationName}</strong>)}</p>
         <p className="text-muted-foreground">
-          {recorded === 1 ? `Recorded on ${last}.` : `Recorded ${recorded} times, the last on ${last}.`}
+          {texts.recorded(recorded, format.count(recorded), format.day(lastDay), lastTime)}
         </p>
       </div>
       <div className="flex flex-wrap gap-2">
@@ -199,7 +199,7 @@ function NoticeCard({
               });
             }}
           >
-            See the audit
+            {texts.seeAudit}
           </Link>
         </Button>
         <Button
@@ -207,10 +207,10 @@ function NoticeCard({
           size="sm"
           variant="outline"
           data-dismiss={organizationId}
-          aria-label={`Dismiss the notice of ${organizationName}`}
+          aria-label={texts.dismissNotice(organizationName)}
           onClick={() => void onDismiss()}
         >
-          Dismiss
+          {texts.dismiss}
         </Button>
       </div>
     </div>

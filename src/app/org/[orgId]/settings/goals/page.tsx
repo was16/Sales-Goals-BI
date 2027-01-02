@@ -1,10 +1,14 @@
 import type { Metadata } from "next";
 import { MonthNav } from "@/components/month-nav";
 import { getGoals } from "@/server/goals/service";
+import { getTexts } from "@/server/language";
 import { requireManager } from "@/server/organizations/service";
+import { goalsTexts } from "@/texts/goals";
 import { GoalsCard } from "./goals-card";
 
-export const metadata: Metadata = { title: "Goals" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getTexts(goalsTexts)).title };
+}
 
 export default async function GoalsPage({
   params,

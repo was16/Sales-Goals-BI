@@ -2,8 +2,9 @@
 
 import { useActionState, useEffect, useRef, useState } from "react";
 import { FormMessage, TextField } from "@/components/form";
+import { useFormat, useLanguage, useTexts } from "@/components/language";
 import { Button } from "@/components/ui/button";
-import type { FormState } from "@/lib/form-state";
+import type { FormState, Untold } from "@/lib/form-state";
 import {
   amountFromPercent,
   compareGoals,
@@ -15,6 +16,9 @@ import type { Currency } from "@/lib/money";
 import { submitWith } from "@/lib/submit-with";
 import { useLeaveWarning } from "@/lib/use-leave-warning";
 import { saveGoalsAction } from "@/server/goals/actions";
+import { AMOUNT_MESSAGES, type AmountMessage } from "@/texts/amounts";
+import { commonTexts } from "@/texts/common";
+import { goalsTexts } from "@/texts/goals";
 import { GoalsTotal, totalText, type Goals } from "./goals-card";
 
 /** Long enough for a screen reader not to read the total after each key. */
@@ -23,6 +27,7 @@ const STATUS_DELAY = 500;
 type Line = {
   /** Null for the company. */
   sellerId: string | null;
+  /** Empty for the company, whose field has a label of its own. */
   name: string;
   /** What was saved when the editing started. */
   before: string;
@@ -54,7 +59,7 @@ function copyGoals({ companyAmount, sellers }: Goals): { company: Line; sellers:
     typed: "amount",
   });
   return {
-    company: line(null, "the company", company),
+    company: line(null, "", company),
     sellers: sellers.map(({ id, name, amount }) => line(id, name, toText(amount))),
   };
 }
@@ -65,8 +70,6 @@ const percentError = ({ typed, percent }: Line) =>
 
 const hasError = (line: Line) => Boolean(amountError(line) ?? percentError(line));
 const hasChanged = (line: Line) => hasError(line) || centsOf(line.before) !== centsOf(line.amount);
-
-const toErrors = (error: string | undefined) => (error ? [error] : undefined);
 
 export function GoalsEditor({
   organizationId,
@@ -84,6 +87,13 @@ export function GoalsEditor({
   /** With the message of the action. */
   onSaved: (message: string) => void;
 }) {
+  const texts = useTexts(goalsTexts);
+  const common = useTexts(commonTexts);
+  const format = useFormat();
+  const language = useLanguage();
+  const toErrors = (error: Untold<AmountMessage> | undefined) =>
+    error && [language === "en" ? error.sentence : AMOUNT_MESSAGES[error.sentence]];
+
   // Copied only once. After a refusal, the page has what someone else changed meanwhile, and
   // comparing with that would undo it.
   const [{ company, sellers }, setLines] = useState(() => copyGoals(goals));
@@ -99,7 +109,7 @@ export function GoalsEditor({
   const lines = [company, ...sellers];
   const isChanged = lines.some(hasChanged);
   const isInvalid = lines.some(hasError);
-  useLeaveWarning(isChanged);
+  useLeaveWarning(isChanged, texts.leaveQuestion);
 
   const companyCents = centsOf(company.amount);
   const { totalCents, missingCents, aboveCents } = compareGoals(
@@ -176,18 +186,18 @@ export function GoalsEditor({
       <div className="sm:max-w-xs">
         <TextField
           {...field}
-          label="Company goal"
+          label={texts.companyGoal}
           value={company.amount}
           onChange={(event) => typeCompany(event.target.value)}
           errors={toErrors(amountError(company))}
         />
       </div>
       <GoalsTotal {...total} isHidden />
-      <Status text={totalText(total)} />
+      <Status text={totalText(total, texts, format)} />
       {sellers.length === 0 ? (
-        <p className="text-muted-foreground">No sellers have joined yet.</p>
+        <p className="text-muted-foreground">{common.noSellers}</p>
       ) : (
-        <ul aria-label="Goals of the sellers" className="divide-y border-t">
+        <ul aria-label={texts.goalsOfSellers} className="divide-y border-t">
           {sellers.map((line) => (
             <li
               key={line.sellerId}
@@ -198,8 +208,8 @@ export function GoalsEditor({
               </p>
               <TextField
                 {...field}
-                label="Share (%)"
-                aria-label={`Share of ${line.name}, in percent`}
+                label={texts.share}
+                aria-label={texts.shareOf(line.name)}
                 value={line.percent}
                 disabled={companyCents === null}
                 onChange={(event) => typePercent(line, event.target.value)}
@@ -207,8 +217,8 @@ export function GoalsEditor({
               />
               <TextField
                 {...field}
-                label="Goal"
-                aria-label={`Goal of ${line.name}`}
+                label={texts.goal}
+                aria-label={texts.goalOf(line.name)}
                 value={line.amount}
                 onChange={(event) => typeAmount(line, event.target.value)}
                 errors={toErrors(amountError(line))}
@@ -220,10 +230,10 @@ export function GoalsEditor({
       <FormMessage>{pending ? undefined : state.message}</FormMessage>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={pending || isInvalid || missingCents > 0 || !isChanged}>
-          Save goals
+          {texts.save}
         </Button>
         <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>
-          Cancel
+          {common.cancel}
         </Button>
       </div>
     </form>

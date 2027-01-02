@@ -285,7 +285,8 @@
 
       "template": {
         "confirmation": {
-          "subject": "Confirm your email",
+          // In the language that the person had when signing up.
+          "subject": "{{ if eq (printf \"%v\" .Data.email_language) \"pt-BR\" }}Confirme seu email{{ else }}Confirm your email{{ end }}",
           "content_path": "./supabase/templates/confirmation.html"
         }
       },

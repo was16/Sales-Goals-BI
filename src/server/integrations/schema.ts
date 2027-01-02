@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { say } from "@/lib/say";
 import { organizationIdSchema } from "@/server/organizations/schema";
 
 export const createTokenSchema = z.object({
@@ -6,8 +7,8 @@ export const createTokenSchema = z.object({
   label: z
     .string()
     .trim()
-    .min(2, "Use at least 2 characters.")
-    .max(80, "Use at most 80 characters."),
+    .min(2, say("Use at least 2 characters."))
+    .max(80, say("Use at most 80 characters.")),
 });
 
 export const revokeTokenSchema = z.object({

@@ -1,24 +1,26 @@
 import type { Metadata } from "next";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { getTexts } from "@/server/language";
 import { getCompanyDetails } from "@/server/organizations/service";
+import { settingsTexts } from "@/texts/settings";
 import { DetailsForm } from "./details-form";
 
-export const metadata: Metadata = { title: "Company details" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getTexts(settingsTexts)).parts.details };
+}
 
 export default async function CompanyPage({ params }: PageProps<"/org/[orgId]/settings/company">) {
   const { orgId } = await params;
   const details = await getCompanyDetails(orgId);
+  const texts = await getTexts(settingsTexts);
 
   return (
     <Card>
       <CardHeader>
         <CardTitle>
-          <h2>Company details</h2>
+          <h2>{texts.parts.details}</h2>
         </CardTitle>
-        <CardDescription>
-          The name appears in the menu, in invitations and on the TV. Only owners and managers see
-          the other details.
-        </CardDescription>
+        <CardDescription>{texts.detailsDescription}</CardDescription>
       </CardHeader>
       <CardContent>
         <DetailsForm organizationId={orgId} details={details} />

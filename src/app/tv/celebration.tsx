@@ -1,18 +1,21 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useTexts } from "@/components/language";
 import { nextCelebrations, stillVisible, type Celebration } from "@/lib/celebrations";
 import type { Tv } from "@/server/tv/schema";
+import { tvTexts } from "@/texts/tv";
 
 const DURATION = 8000;
 
-function celebrationText({ name, period }: Celebration) {
-  const goal = period === "month" ? "the goal of the month" : "today's goal";
-  return `${name ?? "The company"} reached ${goal}!`;
+function celebrationText({ name, period }: Celebration, texts: (typeof tvTexts)["en"]) {
+  if (name === null) return period === "month" ? texts.companyReachedMonth : texts.companyReachedDay;
+  return period === "month" ? texts.sellerReachedMonth(name) : texts.sellerReachedDay(name);
 }
 
 /** Shows the goals reached while the page is open, one at a time. `data` is null without access. */
 export function Celebrations({ data }: { data: Tv | null }) {
+  const texts = useTexts(tvTexts);
   const [state, setState] = useState(() => ({
     data,
     memory: nextCelebrations(null, data).memory,
@@ -58,7 +61,7 @@ export function Celebrations({ data }: { data: Tv | null }) {
           key={state.shownCount}
           className="max-w-full rounded-2xl bg-primary px-8 py-10 text-center text-[clamp(1.75rem,5vw,5rem)] leading-tight font-semibold wrap-anywhere text-primary-foreground shadow-2xl motion-safe:animate-in motion-safe:duration-500 motion-safe:fade-in motion-safe:zoom-in-90"
         >
-          {celebrationText(current)}
+          {celebrationText(current, texts)}
         </p>
       )}
     </div>

@@ -2,12 +2,13 @@
 
 import { Medal, Trophy } from "lucide-react";
 import { useEffect, useState, type CSSProperties } from "react";
+import { useFormat, useTexts } from "@/components/language";
 import { ProgressBar } from "@/components/progress-bar";
-import { countText } from "@/lib/count";
 import { initials } from "@/lib/initials";
-import { formatPercent } from "@/lib/money";
-import { placeText, splitPodium } from "@/lib/podium";
+import { splitPodium } from "@/lib/podium";
 import type { Tv } from "@/server/tv/schema";
+import { commonTexts } from "@/texts/common";
+import { tvTexts } from "@/texts/tv";
 import { monthAmounts, Reached, TodayLine } from "./company";
 
 /** How many sellers a page of the list has, under a podium and without one. */
@@ -29,6 +30,9 @@ function usePage(pageCount: number) {
 }
 
 export function Ranking({ sellers, tv }: { sellers: Seller[]; tv: Options }) {
+  const texts = useTexts(tvTexts);
+  const common = useTexts(commonTexts);
+  const format = useFormat();
   const { podium, others } = splitPodium(
     sellers.map((seller) => ({ ...seller, aboveZero: seller.above_zero })),
   );
@@ -41,14 +45,14 @@ export function Ranking({ sellers, tv }: { sellers: Seller[]; tv: Options }) {
   return (
     <section className="flex min-w-0 flex-col gap-[0.5em] rounded-xl bg-card p-[1em] ring-1 ring-foreground/10 lg:min-h-0">
       <div className="flex items-baseline justify-between gap-[1em]">
-        <h2 className="text-[1.25em] font-medium">Ranking</h2>
+        <h2 className="text-[1.25em] font-medium">{texts.ranking}</h2>
         {pageCount > 1 && (
           <p className="text-muted-foreground">
-            Page {page + 1} of {pageCount}
+            {texts.page(format.count(page + 1), format.count(pageCount))}
           </p>
         )}
       </div>
-      {sellers.length === 0 && <p className="text-muted-foreground">No sellers have joined yet.</p>}
+      {sellers.length === 0 && <p className="text-muted-foreground">{common.noSellers}</p>}
       {podium.length > 0 && (
         <ol className="flex justify-center gap-[0.5em] max-lg:flex-col lg:max-h-[24em] lg:min-h-0 lg:flex-[2_1_0%]">
           {podium.map((seller, index) => (
@@ -76,8 +80,11 @@ export function Ranking({ sellers, tv }: { sellers: Seller[]; tv: Options }) {
 const PODIUM = ["lg:order-2", "lg:order-1 lg:pt-[0.5em]", "lg:order-3 lg:pt-[0.9em]"];
 
 function Place({ index, seller, tv }: { index: number; seller: Seller; tv: Options }) {
+  const texts = useTexts(tvTexts);
+  const common = useTexts(commonTexts);
+  const format = useFormat();
   const { name, position, month, sale_count } = seller;
-  const money = monthAmounts(seller, tv.currency);
+  const money = monthAmounts(seller, tv.currency, { texts, format });
   // Someone who shares the first position is also first.
   const isFirst = position === 1;
   const Prize = isFirst ? Trophy : Medal;
@@ -98,9 +105,9 @@ function Place({ index, seller, tv }: { index: number; seller: Seller; tv: Optio
       >
         <p className="flex items-center gap-[0.35em]">
           <Prize aria-hidden className="size-[1.1em]" />
-          {position !== null && placeText(position)}
+          {position !== null && common.place(position)}
           <span className="ml-[0.25em] text-[1.25em] font-semibold">
-            {month ? formatPercent(month.percent) : "No goal"}
+            {month ? format.percent(month.percent) : common.noGoal}
           </span>
         </p>
         {month && (
@@ -109,8 +116,8 @@ function Place({ index, seller, tv }: { index: number; seller: Seller; tv: Optio
           </div>
         )}
         <div className="flex flex-wrap items-center justify-center gap-x-[0.5em] gap-y-[0.25em]">
-          {month?.reached && <Reached>Goal reached</Reached>}
-          {tv.ranking_order === "sales" && <p>{countText(sale_count, "sale")}</p>}
+          {month?.reached && <Reached>{common.goalReached}</Reached>}
+          {tv.ranking_order === "sales" && <p>{common.sales(sale_count, format.count(sale_count))}</p>}
         </div>
         {money && <p className="text-[0.8em] wrap-anywhere">{money}</p>}
         <div className="flex justify-center text-[0.8em]">
@@ -122,8 +129,11 @@ function Place({ index, seller, tv }: { index: number; seller: Seller; tv: Optio
 }
 
 function Row({ seller, tv }: { seller: Seller; tv: Options }) {
+  const texts = useTexts(tvTexts);
+  const common = useTexts(commonTexts);
+  const format = useFormat();
   const { name, position, month, sale_count } = seller;
-  const money = monthAmounts(seller, tv.currency);
+  const money = monthAmounts(seller, tv.currency, { texts, format });
 
   return (
     <li className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-center gap-[0.2em] py-[0.75em] leading-tight lg:py-0">
@@ -132,7 +142,7 @@ function Row({ seller, tv }: { seller: Seller; tv: Options }) {
           {position ?? (
             <>
               <span aria-hidden>–</span>
-              <span className="sr-only">No position</span>
+              <span className="sr-only">{texts.noPosition}</span>
             </>
           )}
         </span>
@@ -142,17 +152,17 @@ function Row({ seller, tv }: { seller: Seller; tv: Options }) {
         {month?.reached && (
           // On a phone, goes below the name instead of squeezing it.
           <span className="order-last pl-[2.6em] lg:order-none lg:pl-0">
-            <Reached>Goal reached</Reached>
+            <Reached>{common.goalReached}</Reached>
           </span>
         )}
         <span className="shrink-0 text-[1.25em] font-semibold">
-          {month ? formatPercent(month.percent) : "No goal"}
+          {month ? format.percent(month.percent) : common.noGoal}
         </span>
       </div>
       <div className="grid gap-[0.2em] pl-[2.6em]">
         {month && <ProgressBar percent={month.percent} />}
         <div className="flex flex-wrap items-center gap-x-[1.5em] lg:flex-nowrap lg:text-[0.85em] lg:whitespace-nowrap lg:[&>p]:flex-nowrap">
-          {tv.ranking_order === "sales" && <p>{countText(sale_count, "sale")}</p>}
+          {tv.ranking_order === "sales" && <p>{common.sales(sale_count, format.count(sale_count))}</p>}
           {money && <p className="wrap-anywhere">{money}</p>}
           <TodayLine numbers={seller} currency={tv.currency} />
         </div>

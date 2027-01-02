@@ -15,4 +15,5 @@ Index of all stories. Each one has its own folder, `docs/specs/<slug>/`, with th
 | V1: Themes, side menu and sign-in | Done | 2026-12-31 | [Story](v1-look-and-menu/story-v1-look-and-menu.md) · [Spec](v1-look-and-menu/spec-v1-look-and-menu.md) |
 | V2: Products and new sale | Done | 2026-12-31 | [Story](v2-products/story-v2-products.md) · [Spec](v2-products/spec-v2-products.md) |
 | V3: Dashboard, list of sales and TV mode | Done | 2026-12-31 | [Story](v3-dashboard/story-v3-dashboard.md) · [Spec](v3-dashboard/spec-v3-dashboard.md) |
-| V4: Settings, goals, members, integrations and audit | Implemented, pending merge | 2026-12-31 | [Story](v4-settings/story-v4-settings.md) · [Spec](v4-settings/spec-v4-settings.md) |
+| V4: Settings, goals, members, integrations and audit | Done | 2026-12-31 | [Story](v4-settings/story-v4-settings.md) · [Spec](v4-settings/spec-v4-settings.md) |
+| V5: Portuguese, English and the profile page | Implemented, tested by the user | 2027-01-02 | [Story](v5-language-and-profile/story-v5-language-and-profile.md) · [Spec](v5-language-and-profile/spec-v5-language-and-profile.md) |

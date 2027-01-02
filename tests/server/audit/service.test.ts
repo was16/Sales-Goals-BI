@@ -44,13 +44,13 @@ beforeEach(() => {
 describe("getAudit", () => {
   it("is a 404 for who does not manage the organization", async () => {
     vi.mocked(requireManager).mockRejectedValue(new Error("404"));
-    await expect(getAudit(organizationId, {})).rejects.toThrow("404");
+    await expect(getAudit(organizationId, {}, "en")).rejects.toThrow("404");
     expect(requireManager).toHaveBeenCalledWith(organizationId);
     expect(createClient).not.toHaveBeenCalled();
   });
 
   it("starts with the last 30 days, all subjects and everyone", async () => {
-    expect(await getAudit(organizationId, {})).toEqual({
+    expect(await getAudit(organizationId, {}, "en")).toEqual({
       subject: null,
       period: { option: "last-30-days", from: "2026-11-29", to: "2026-12-28" },
       person: null,
@@ -91,13 +91,14 @@ describe("getAudit", () => {
   });
 
   it("uses every filter", async () => {
-    const audit = await getAudit(organizationId, {
+    const requested = {
       subject: "integrations",
       from: "2026-11-03",
       to: "2026-11-10",
       person: ana,
       before,
-    });
+    };
+    const audit = await getAudit(organizationId, requested, "en");
     expect(audit).toMatchObject({
       subject: "integrations",
       period: { option: null, from: "2026-11-03", to: "2026-11-10" },
@@ -116,7 +117,7 @@ describe("getAudit", () => {
   });
 
   it.each(["webhook", "tv"])("finds what no person did, by %s, in all time", async (person) => {
-    expect(await getAudit(organizationId, { period: "all", person })).toMatchObject({
+    expect(await getAudit(organizationId, { period: "all", person }, "en")).toMatchObject({
       period: { option: "all" },
       person,
     });
@@ -134,7 +135,7 @@ describe("getAudit", () => {
     ["an old address with the current month", { month: "2026-12" }, "2026-12-01", "2026-12-28"],
     ["an old address with all months", { month: "all" }, undefined, undefined],
   ])("sends the days of %s", async (_, requested, from_day, to_day) => {
-    await getAudit(organizationId, requested);
+    await getAudit(organizationId, requested, "en");
     expect(readEntries.mock.calls[0][1]).toMatchObject({ from_day, to_day });
   });
 
@@ -146,7 +147,7 @@ describe("getAudit", () => {
     // Repeated in the address.
     { subject: ["tv", "tv"], period: ["all", "today"], person: ["tv", ana], before: [before, before] },
   ])("falls back to the defaults for %j", async (requested) => {
-    expect(await getAudit(organizationId, requested)).toMatchObject({
+    expect(await getAudit(organizationId, requested, "en")).toMatchObject({
       subject: null,
       period: { option: "last-30-days" },
       person: null,
@@ -163,20 +164,20 @@ describe("getAudit", () => {
 
   it("with 50 entries, has no older ones", async () => {
     readEntries.mockResolvedValue({ data: rows(50), error: null });
-    const { days, older } = await getAudit(organizationId, {});
+    const { days, older } = await getAudit(organizationId, {}, "en");
     expect(days[0].entries).toHaveLength(50);
     expect(older).toBeNull();
   });
 
   it("with 51, shows 50 and continues after the last one", async () => {
     readEntries.mockResolvedValue({ data: rows(51), error: null });
-    const { days, older } = await getAudit(organizationId, {});
+    const { days, older } = await getAudit(organizationId, {}, "en");
     expect(days[0].entries).toHaveLength(50);
     expect(older).toBe("entry-50");
   });
 
   it("fails when the database does", async () => {
     readEntries.mockResolvedValue({ data: null, error: new Error("down") });
-    await expect(getAudit(organizationId, {})).rejects.toThrow("down");
+    await expect(getAudit(organizationId, {}, "en")).rejects.toThrow("down");
   });
 });

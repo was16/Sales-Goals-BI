@@ -3,10 +3,10 @@ import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import type { DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { formatDay } from "@/lib/day";
-import { formatMoney } from "@/lib/money";
+import { getFormat, getTexts } from "@/server/language";
 import { requireOrganization } from "@/server/organizations/service";
 import { getSale } from "@/server/sales/service";
+import { salesTexts } from "@/texts/sales";
 import { CancelReturnForm, CancelSaleForm, ReturnSaleForm } from "./sale-forms";
 
 /** One sale, for its page and for the dialog over the list. */
@@ -24,28 +24,29 @@ export async function SaleContent({
   const sale = await getSale(organizationId, number);
   if (!sale) notFound();
 
-  const money = (amount: number) => formatMoney(amount, currency);
+  const [texts, format] = await Promise.all([getTexts(salesTexts), getFormat()]);
+  const money = (amount: number) => format.money(amount, currency);
   const details = [
-    { label: "Day", value: formatDay(sale.day) },
-    { label: "Seller", value: sale.sellerName },
-    { label: "Amount", value: sale.canceled ? <s>{money(sale.amount)}</s> : money(sale.amount) },
+    { label: texts.day, value: format.day(sale.day) },
+    { label: texts.seller, value: sale.sellerName },
+    { label: texts.amount, value: sale.canceled ? <s>{money(sale.amount)}</s> : money(sale.amount) },
     ...(sale.canceled
       ? []
       : [
-          { label: "Returned", value: money(sale.returned) },
-          { label: "Amount left", value: money(sale.left) },
+          { label: texts.returned, value: money(sale.returned) },
+          { label: texts.amountLeft, value: money(sale.left) },
         ]),
-    ...(sale.externalId === null ? [] : [{ label: "External id", value: sale.externalId }]),
+    ...(sale.externalId === null ? [] : [{ label: texts.externalId, value: sale.externalId }]),
   ];
 
   return (
     <>
       <div className="flex flex-wrap items-center gap-2 pr-8">
         <Heading className="pr-0 font-heading text-base font-medium text-heading">
-          Sale #{sale.number}
+          {texts.saleTitle(String(sale.number))}
         </Heading>
-        {sale.source === "webhook" && <Badge variant="outline">Webhook</Badge>}
-        {sale.canceled && <Badge variant="secondary">Canceled</Badge>}
+        {sale.source === "webhook" && <Badge variant="outline">{texts.sources.webhook}</Badge>}
+        {sale.canceled && <Badge variant="secondary">{texts.situations.canceled}</Badge>}
       </div>
       <dl className="grid gap-2 sm:max-w-sm">
         {details.map(({ label, value }) => (
@@ -59,15 +60,15 @@ export async function SaleContent({
         <CancelSaleForm organizationId={organizationId} saleId={sale.id} number={sale.number} />
       )}
 
-      <Section title="Products">
+      <Section title={texts.products}>
         {sale.lines.length === 0 ? (
-          <p className="text-muted-foreground">This sale was recorded before the app had products.</p>
+          <p className="text-muted-foreground">{texts.withoutProducts}</p>
         ) : (
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Product</TableHead>
-                <TableHead className="text-right">Price</TableHead>
+                <TableHead>{texts.product}</TableHead>
+                <TableHead className="text-right">{texts.price}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -80,7 +81,7 @@ export async function SaleContent({
                   <TableCell className="text-right">
                     <p>{money(price)}</p>
                     {price !== listPrice && (
-                      <p className="text-muted-foreground">List price: {money(listPrice)}</p>
+                      <p className="text-muted-foreground">{texts.listPrice(money(listPrice))}</p>
                     )}
                   </TableCell>
                 </TableRow>
@@ -92,12 +93,8 @@ export async function SaleContent({
 
       {sale.canReturn && (
         <Section
-          title="Register a return"
-          description={`${
-            sale.lines.length === 0
-              ? "For the whole amount left or for part of it."
-              : "For all the products left or for some of them."
-          } It counts today.`}
+          title={texts.registerTitle}
+          description={sale.lines.length === 0 ? texts.registerByAmount : texts.registerByProduct}
         >
           <ReturnSaleForm
             organizationId={organizationId}
@@ -110,7 +107,7 @@ export async function SaleContent({
       )}
 
       {sale.returns.length > 0 && (
-        <Section title="Returns">
+        <Section title={texts.returns}>
           <ul className="divide-y">
             {sale.returns.map(({ id, day, amount, canceled, canCancel, items, fee, refunded }) => (
               <li
@@ -118,7 +115,7 @@ export async function SaleContent({
                 className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
               >
                 <div className="grid min-w-0 gap-1">
-                  <span>{formatDay(day)}</span>
+                  <span>{format.day(day)}</span>
                   {items.map((name, index) => (
                     <span key={index} className="text-muted-foreground wrap-anywhere">
                       {name}
@@ -126,12 +123,12 @@ export async function SaleContent({
                   ))}
                   {fee > 0 && (
                     <span className="text-muted-foreground">
-                      {money(refunded)} refunded, {money(fee)} fee
+                      {texts.refundedWithFee(money(refunded), money(fee))}
                     </span>
                   )}
                 </div>
                 <span className="flex flex-wrap items-center gap-2">
-                  {canceled && <Badge variant="secondary">Canceled</Badge>}
+                  {canceled && <Badge variant="secondary">{texts.situations.canceled}</Badge>}
                   {canceled ? <s>{money(amount)}</s> : money(amount)}
                 </span>
                 {canCancel && (

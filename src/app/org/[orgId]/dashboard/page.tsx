@@ -6,13 +6,17 @@ import { TV_PERMISSIONS } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { getDashboard } from "@/server/dashboard/service";
 import type { Direction, Order } from "@/server/dashboard/view";
+import { getTexts } from "@/server/language";
 import { requireOrganization } from "@/server/organizations/service";
+import { dashboardTexts } from "@/texts/dashboard";
 import { ChartCard } from "./chart-card";
 import { MonthStrip } from "./month-strip";
 import { TeamGoals } from "./team-goals";
 import { TopProductsCard } from "./top-products";
 
-export const metadata: Metadata = { title: "Dashboard" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getTexts(dashboardTexts)).title };
+}
 
 /** The parameters of the address, without the ones that have the default value. */
 function rankingQuery(order: Order, direction: Direction): Record<string, string> {
@@ -32,6 +36,7 @@ export default async function DashboardPage({
       order: query.order,
       direction: query.direction,
     });
+  const texts = await getTexts(dashboardTexts);
   const pageUrl = `/org/${orgId}/dashboard`;
   const hasLeftColumn = days !== null || products !== null;
 
@@ -47,16 +52,26 @@ export default async function DashboardPage({
         actions={
           TV_PERMISSIONS.some((permission) => permissions.includes(permission)) && (
             <Button asChild variant="outline" size="sm">
-              <Link href={`/tv/${orgId}`}>TV mode</Link>
+              <Link href={`/tv/${orgId}`}>{texts.tvMode}</Link>
             </Button>
           )
         }
       />
       {own && (
-        <MonthStrip title="Your month" goalLabel="Your goal" summary={own} currency={currency} />
+        <MonthStrip
+          title={texts.yourMonth}
+          goalLabel={texts.yourGoal}
+          summary={own}
+          currency={currency}
+        />
       )}
       {company && (
-        <MonthStrip title="Company" goalLabel="Company goal" summary={company} currency={currency} />
+        <MonthStrip
+          title={texts.company}
+          goalLabel={texts.companyGoal}
+          summary={company}
+          currency={currency}
+        />
       )}
       {(ranking || hasLeftColumn) && (
         <div

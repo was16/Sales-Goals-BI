@@ -5,7 +5,9 @@ import { cn } from "cn"
 import { XIcon } from "lucide-react"
 import { Dialog as SheetPrimitive } from "radix-ui"
 
+import { useTexts } from "@/components/language"
 import { Button } from "@/components/ui/button"
+import { commonTexts } from "@/texts/common"
 
 function Sheet({ ...props }: React.ComponentProps<typeof SheetPrimitive.Root>) {
   return <SheetPrimitive.Root data-slot="sheet" {...props} />
@@ -23,6 +25,7 @@ function SheetContent({
   children,
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Content>) {
+  const texts = useTexts(commonTexts)
   return (
     <SheetPrimitive.Portal>
       <SheetPrimitive.Overlay
@@ -46,7 +49,7 @@ function SheetContent({
             className="absolute top-4 right-3"
           >
             <XIcon aria-hidden />
-            <span className="sr-only">Close</span>
+            <span className="sr-only">{texts.close}</span>
           </Button>
         </SheetPrimitive.Close>
       </SheetPrimitive.Content>

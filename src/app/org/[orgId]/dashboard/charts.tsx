@@ -15,9 +15,11 @@ import {
   YAxis,
   usePlotArea,
 } from "recharts";
-import { formatDay } from "@/lib/day";
-import { formatMoney, formatShortMoney, type Currency } from "@/lib/money";
+import { useFormat, useTexts } from "@/components/language";
+import type { Currency } from "@/lib/money";
 import type { Day } from "@/server/dashboard/view";
+import { commonTexts } from "@/texts/common";
+import { dashboardTexts } from "@/texts/dashboard";
 
 type ChartProps = { days: Day[]; currency: Currency };
 
@@ -53,9 +55,10 @@ function ChartFrame({ children }: { children: ReactNode }) {
 }
 
 function ChartTooltip({ day, children }: { day: string; children: ReactNode }) {
+  const format = useFormat();
   return (
     <div className="grid gap-1 rounded-lg border bg-popover px-3 py-2 text-popover-foreground shadow-sm">
-      <p className="text-muted-foreground">{formatDay(day)}</p>
+      <p className="text-muted-foreground">{format.day(day)}</p>
       {children}
     </div>
   );
@@ -88,14 +91,17 @@ function GoalMark({ x, y, dayCount }: { x: number; y: number; dayCount: number }
 }
 
 export function DailyChart({ days, currency }: ChartProps) {
+  const texts = useTexts(dashboardTexts);
+  const common = useTexts(commonTexts);
+  const format = useFormat();
   const hasGoal = days.some(({ dailyGoal }) => dailyGoal !== null);
 
   /** Null when there is nothing to say about the goal of the day. */
   function goalText({ isWorkingDay, dailyGoal }: Day) {
     if (!hasGoal) return null;
-    if (!isWorkingDay) return "Day off";
+    if (!isWorkingDay) return texts.dayOff;
     if (dailyGoal === null) return null;
-    return dailyGoal === 0 ? "Goal reached" : formatMoney(dailyGoal, currency);
+    return dailyGoal === 0 ? common.goalReached : format.money(dailyGoal, currency);
   }
 
   return (
@@ -103,20 +109,20 @@ export function DailyChart({ days, currency }: ChartProps) {
       <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
         <li className="flex items-center gap-2">
           <BarSample />
-          Net amount: sold − returned
+          {texts.netLegend}
         </li>
         {hasGoal && (
           <li className="flex items-center gap-2">
             <LineSample line={GOAL_MARK} />
-            Daily goal
+            {texts.dailyGoal}
           </li>
         )}
       </ul>
       <ChartFrame>
-        <ComposedChart data={days} margin={MARGIN} title="Sales per day, net amount">
+        <ComposedChart data={days} margin={MARGIN} title={texts.dailyChart}>
           <CartesianGrid vertical={false} stroke="var(--border)" />
           <XAxis {...X_AXIS} />
-          <YAxis {...Y_AXIS} tickFormatter={(amount: number) => formatShortMoney(amount, currency)} />
+          <YAxis {...Y_AXIS} tickFormatter={(amount: number) => format.shortMoney(amount, currency)} />
           <Tooltip
             isAnimationActive={false}
             cursor={{ stroke: "var(--border)" }}
@@ -132,8 +138,8 @@ export function DailyChart({ days, currency }: ChartProps) {
                   {day.net !== null && (
                     <p className="flex items-center gap-2">
                       {hasGoal && <BarSample />}
-                      <span className="font-medium">{formatMoney(day.net, currency)}</span>
-                      {hasGoal && <span className="text-muted-foreground">Net amount</span>}
+                      <span className="font-medium">{format.money(day.net, currency)}</span>
+                      {hasGoal && <span className="text-muted-foreground">{texts.netAmount}</span>}
                     </p>
                   )}
                   {goal !== null && (
@@ -142,7 +148,7 @@ export function DailyChart({ days, currency }: ChartProps) {
                         <>
                           <LineSample line={GOAL_MARK} />
                           <span className="font-medium">{goal}</span>
-                          <span className="text-muted-foreground">Daily goal</span>
+                          <span className="text-muted-foreground">{texts.dailyGoal}</span>
                         </>
                       ) : (
                         goal
@@ -180,6 +186,8 @@ export function DailyChart({ days, currency }: ChartProps) {
 }
 
 export function AccumulatedChart({ days, currency }: ChartProps) {
+  const texts = useTexts(dashboardTexts);
+  const format = useFormat();
   const last = days.findLast(({ accumulated }) => accumulated !== null);
   const hasGoal = days.some(({ pace }) => pace !== null);
 
@@ -188,20 +196,20 @@ export function AccumulatedChart({ days, currency }: ChartProps) {
       <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
         <li className="flex items-center gap-2">
           <LineSample line={ACCUMULATED_LINE} />
-          Accumulated
+          {texts.accumulated}
         </li>
         {hasGoal && (
           <li className="flex items-center gap-2">
             <LineSample line={PACE_LINE} />
-            Even pace to the goal
+            {texts.paceLegend}
           </li>
         )}
       </ul>
       <ChartFrame>
-        <LineChart data={days} margin={MARGIN} title="Accumulated net amount">
+        <LineChart data={days} margin={MARGIN} title={texts.accumulatedChart}>
           <CartesianGrid vertical={false} stroke="var(--border)" />
           <XAxis {...X_AXIS} />
-          <YAxis {...Y_AXIS} tickFormatter={(amount: number) => formatShortMoney(amount, currency)} />
+          <YAxis {...Y_AXIS} tickFormatter={(amount: number) => format.shortMoney(amount, currency)} />
           <Tooltip
             isAnimationActive={false}
             cursor={{ stroke: "var(--border)" }}
@@ -213,15 +221,15 @@ export function AccumulatedChart({ days, currency }: ChartProps) {
                   {day.accumulated !== null && (
                     <p className="flex items-center gap-2">
                       <LineSample line={ACCUMULATED_LINE} />
-                      <span className="font-medium">{formatMoney(day.accumulated, currency)}</span>
-                      <span className="text-muted-foreground">Accumulated</span>
+                      <span className="font-medium">{format.money(day.accumulated, currency)}</span>
+                      <span className="text-muted-foreground">{texts.accumulated}</span>
                     </p>
                   )}
                   {day.pace !== null && (
                     <p className="flex items-center gap-2">
                       <LineSample line={PACE_LINE} />
-                      <span className="font-medium">{formatMoney(day.pace, currency)}</span>
-                      <span className="text-muted-foreground">Even pace</span>
+                      <span className="font-medium">{format.money(day.pace, currency)}</span>
+                      <span className="text-muted-foreground">{texts.evenPace}</span>
                     </p>
                   )}
                 </ChartTooltip>

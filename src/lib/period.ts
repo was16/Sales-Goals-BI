@@ -1,20 +1,20 @@
 // The days that the audit searches. A day is a "YYYY-MM-DD" string, in the time zone of the
 // organization, so `today` always comes from the server.
-import { formatDay } from "@/lib/day";
+import type { Format } from "@/lib/format";
 import { isMonth, shiftMonth } from "@/lib/month";
 
 export const PERIOD_OPTIONS = [
-  { value: "today", label: "Today" },
-  { value: "yesterday", label: "Yesterday" },
-  { value: "last-7-days", label: "Last 7 days" },
-  { value: "last-30-days", label: "Last 30 days" },
-  { value: "this-month", label: "This month" },
-  { value: "last-month", label: "Last month" },
-  { value: "this-year", label: "This year" },
-  { value: "all", label: "All time" },
+  "today",
+  "yesterday",
+  "last-7-days",
+  "last-30-days",
+  "this-month",
+  "last-month",
+  "this-year",
+  "all",
 ] as const;
 
-export type PeriodOption = (typeof PERIOD_OPTIONS)[number]["value"];
+export type PeriodOption = (typeof PERIOD_OPTIONS)[number];
 
 /** Both days are included. All time has none. */
 export type Days = { from: string; to: string } | { from: null; to: null };
@@ -26,7 +26,7 @@ export const FIRST_DAY = "2000-01-01";
 const LAST_DAY = "2099-12-31";
 
 const isOption = (value: unknown): value is PeriodOption =>
-  PERIOD_OPTIONS.some((option) => option.value === value);
+  PERIOD_OPTIONS.some((option) => option === value);
 
 const firstOfMonth = (month: string) => `${month}-01`;
 const monthOf = (day: string) => day.slice(0, "YYYY-MM".length);
@@ -116,11 +116,13 @@ export function readPeriod(
 }
 
 /** For example, "Last 7 days", "Dec 1, 2026" or "Dec 1, 2026 to Dec 5, 2026". */
-export function periodText({ option, from, to }: Period) {
-  if (option !== null || from === null) {
-    return PERIOD_OPTIONS.find(({ value }) => value === (option ?? "all"))?.label ?? "";
-  }
-  return from === to ? formatDay(from) : `${formatDay(from)} to ${formatDay(to)}`;
+export function periodText(
+  { option, from, to }: Period,
+  texts: { options: Record<PeriodOption, string>; between: (from: string, to: string) => string },
+  format: Format,
+) {
+  if (option !== null || from === null) return texts.options[option ?? "all"];
+  return from === to ? format.day(from) : texts.between(format.day(from), format.day(to));
 }
 
 /** What the address says. An option stays relative: "last 7 days" always ends today. */

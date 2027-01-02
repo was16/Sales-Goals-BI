@@ -3,36 +3,39 @@ import Link from "next/link";
 import { ProgressBar } from "@/components/progress-bar";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { countText } from "@/lib/count";
+import type { Format } from "@/lib/format";
 import { initials } from "@/lib/initials";
-import { formatMoney, formatPercent, type Currency } from "@/lib/money";
-import { placeText, splitPodium } from "@/lib/podium";
+import type { Currency } from "@/lib/money";
+import { splitPodium } from "@/lib/podium";
 import { cn } from "@/lib/utils";
 import type { Direction, Order, RankedSeller } from "@/server/dashboard/view";
+import { getFormat, getTexts } from "@/server/language";
+import { commonTexts } from "@/texts/common";
+import { dashboardTexts } from "@/texts/dashboard";
 import { SellerDetails } from "./seller-details";
 
-const ORDERS: { value: Order; label: string }[] = [
-  { value: "net", label: "Net amount" },
-  { value: "goal", label: "% of goal" },
-  { value: "sales", label: "Number of sales" },
-];
+const ORDERS: Order[] = ["net", "goal", "sales"];
 
 type SellerProps = { seller: RankedSeller; order: Order; currency: Currency };
 
 /** The number of the seller in the chosen order. */
-function resultText({ seller, order, currency }: SellerProps) {
+function resultText(
+  { seller, order, currency }: SellerProps,
+  common: (typeof commonTexts)["en"],
+  format: Format,
+) {
   switch (order) {
     case "net":
-      return formatMoney(seller.net, currency);
+      return format.money(seller.net, currency);
     case "goal":
-      return seller.percent === null ? "No goal" : formatPercent(seller.percent);
+      return seller.percent === null ? common.noGoal : format.percent(seller.percent);
     case "sales":
-      return countText(seller.saleCount, "sale");
+      return common.sales(seller.saleCount, format.count(seller.saleCount));
   }
 }
 
 /** The goals of the sellers: the three first on a podium, and the others in a list. */
-export function TeamGoals({
+export async function TeamGoals({
   sellers,
   currency,
   order,
@@ -47,6 +50,7 @@ export function TeamGoals({
   link: (order: Order, direction: Direction) => string;
   className?: string;
 }) {
+  const [texts, common] = await Promise.all([getTexts(dashboardTexts), getTexts(commonTexts)]);
   const highestFirst = direction === "desc";
   const Arrow = highestFirst ? ArrowDown : ArrowUp;
   // A podium shows the best, so with the lowest first there is only the list.
@@ -56,17 +60,15 @@ export function TeamGoals({
     <Card className={cn("min-w-0 gap-3 [--card-spacing:--spacing(4)]", className)}>
       <CardHeader>
         <CardTitle>
-          <h2>Team goals</h2>
+          <h2>{texts.teamGoals}</h2>
         </CardTitle>
         {order === "sales" && (
-          <CardDescription className="text-xs">
-            Sales returned in full do not count in this order.
-          </CardDescription>
+          <CardDescription className="text-xs">{texts.fullReturnsInOrder}</CardDescription>
         )}
       </CardHeader>
       <CardContent className="flex flex-1 flex-col gap-3">
-        <nav aria-label="Order" className="flex flex-wrap gap-1.5">
-          {ORDERS.map(({ value, label }) => (
+        <nav aria-label={common.order} className="flex flex-wrap gap-1.5">
+          {ORDERS.map((value) => (
             <Button
               key={value}
               asChild
@@ -79,7 +81,7 @@ export function TeamGoals({
                 scroll={false}
                 aria-current={value === order ? "true" : undefined}
               >
-                {label}
+                {common.orders[value]}
               </Link>
             </Button>
           ))}
@@ -87,19 +89,13 @@ export function TeamGoals({
             <Link
               href={link(order, highestFirst ? "asc" : "desc")}
               scroll={false}
-              aria-label={
-                highestFirst
-                  ? "Highest first. Change to lowest first"
-                  : "Lowest first. Change to highest first"
-              }
+              aria-label={highestFirst ? texts.highestFirst : texts.lowestFirst}
             >
               <Arrow aria-hidden />
             </Link>
           </Button>
         </nav>
-        {sellers.length === 0 && (
-          <p className="text-muted-foreground">No sellers have joined yet.</p>
-        )}
+        {sellers.length === 0 && <p className="text-muted-foreground">{common.noSellers}</p>}
         {podium.length > 0 && (
           <ol className="flex min-h-52 justify-center gap-2 xl:max-h-68 xl:flex-[1_0_auto]">
             {podium.map((seller, index) => (
@@ -124,7 +120,8 @@ export function TeamGoals({
 /** Where each place goes on the screen. The first one is in the middle, and the highest. */
 const PODIUM = ["order-2", "order-1 pt-5", "order-3 pt-9"];
 
-function PodiumPlace({ index, ...props }: SellerProps & { index: number }) {
+async function PodiumPlace({ index, ...props }: SellerProps & { index: number }) {
+  const [common, format] = await Promise.all([getTexts(commonTexts), getFormat()]);
   const { seller, order, currency } = props;
   const { name, position, percent } = seller;
   // Someone who shares the first position is also first.
@@ -158,16 +155,18 @@ function PodiumPlace({ index, ...props }: SellerProps & { index: number }) {
         >
           <span className="flex items-center justify-center gap-1 text-xs">
             <Prize aria-hidden className="size-4" />
-            {position !== null && placeText(position)}
+            {position !== null && common.place(position)}
           </span>
-          <span className="font-semibold wrap-anywhere sm:text-sm">{resultText(props)}</span>
+          <span className="font-semibold wrap-anywhere max-sm:tracking-tight sm:text-sm">
+            {resultText(props, common, format)}
+          </span>
           {percent === null ? (
-            order !== "goal" && <span>No goal</span>
+            order !== "goal" && <span>{common.noGoal}</span>
           ) : (
             <>
               <ProgressBar percent={percent} />
               {/* In the order by goal, it is already the result. */}
-              {order !== "goal" && <span className="text-xs">{formatPercent(percent)}</span>}
+              {order !== "goal" && <span className="text-xs">{format.percent(percent)}</span>}
             </>
           )}
         </span>
@@ -176,7 +175,12 @@ function PodiumPlace({ index, ...props }: SellerProps & { index: number }) {
   );
 }
 
-function SellerRow(props: SellerProps) {
+async function SellerRow(props: SellerProps) {
+  const [texts, common, format] = await Promise.all([
+    getTexts(dashboardTexts),
+    getTexts(commonTexts),
+    getFormat(),
+  ]);
   const { seller, currency } = props;
   const { name, position, goal, percent, difference } = seller;
 
@@ -200,23 +204,23 @@ function SellerRow(props: SellerProps) {
           <span aria-hidden className="min-w-0 font-medium wrap-anywhere">
             {name}
           </span>
-          <span className="shrink-0 font-semibold">{resultText(props)}</span>
+          <span className="shrink-0 font-semibold">{resultText(props, common, format)}</span>
         </span>
         {goal === null || percent === null || difference === null ? (
-          props.order !== "goal" && <span className="text-muted-foreground">No goal</span>
+          props.order !== "goal" && <span className="text-muted-foreground">{common.noGoal}</span>
         ) : (
           <>
             <ProgressBar percent={percent} />
             <span className="flex flex-wrap justify-between gap-x-3 text-muted-foreground">
               <span>
-                {formatPercent(percent)} of {formatMoney(goal, currency)}
+                {texts.percentOfGoal(format.percent(percent), format.money(goal, currency))}
               </span>
               {difference < 0 ? (
-                <span>{formatMoney(-difference, currency)} left</span>
+                <span>{texts.left(format.money(-difference, currency))}</span>
               ) : (
                 <span className="flex items-center gap-1 text-foreground">
                   <Check aria-hidden className="size-3.5" />
-                  Goal reached
+                  {common.goalReached}
                 </span>
               )}
             </span>

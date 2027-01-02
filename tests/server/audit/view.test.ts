@@ -1,23 +1,27 @@
 import { describe, expect, it } from "vitest";
+import type { Language } from "@/lib/language";
 import { ACTIONS_BY_SUBJECT } from "@/server/audit/schema";
 import { groupByDay, toEntry, type EntryRow } from "@/server/audit/view";
 
 const seller_id = "a1000000-0000-0000-0000-000000000003";
 const token_id = "a4000000-0000-0000-0000-000000000001";
 
-const entry = (row: Partial<EntryRow>) =>
-  toEntry({
-    id: "e1",
-    action: "tv.link_ended",
-    payload: {},
-    day: "2026-12-28",
-    time: "14:05",
-    author_kind: "member",
-    author_name: "Marta",
-    seller_name: "Ana",
-    token_label: null,
-    ...row,
-  });
+const entry = (row: Partial<EntryRow>, language: Language = "en") =>
+  toEntry(
+    {
+      id: "e1",
+      action: "tv.link_ended",
+      payload: {},
+      day: "2026-12-28",
+      time: "14:05",
+      author_kind: "member",
+      author_name: "Marta",
+      seller_name: "Ana",
+      token_label: null,
+      ...row,
+    },
+    language,
+  );
 
 // The payloads are the ones that the functions of the migrations write.
 const sale = { number: 12, seller_id, day: "2026-12-05", currency: "BRL", amount: 1499.9 };
@@ -121,6 +125,12 @@ const cases: [action: string, payload: object, text: string, changes?: string[]]
     { old: ["view_members", "record_sales", "view_goals"], new: [] },
     "Changed the permissions of Ana.",
     ["Permissions: Record own sales, Goals, Members → None"],
+  ],
+  [
+    "member.name_changed",
+    { old: "Ana", new: "Ana Souza" },
+    "Changed their own name.",
+    ["Name: Ana → Ana Souza"],
   ],
   [
     "organization.details_changed",
@@ -248,9 +258,152 @@ describe("toEntry, the text", () => {
   });
 });
 
+const S = "\u00a0";
+const portuguese: [action: string, payload: object, text: string, changes?: string[]][] = [
+  [
+    "sale.recorded",
+    { ...sale, items: [{ name: "Entrega" }, { name: "Vaso" }], external_id: "ORDER-1042" },
+    `Registrou a venda #12 de Ana: R$${S}1.499,90. Produtos: Entrega; Vaso. Número no outro sistema: ORDER-1042.`,
+  ],
+  ["sale.canceled", sale, `Cancelou a venda #12 de Ana, do dia 5 de dez. de 2026: R$${S}1.499,90.`],
+  [
+    "return.recorded",
+    { ...saleReturn, items: [{ name: "Entrega" }], fee: 50 },
+    `Registrou uma devolução da venda #12 de Ana: R$${S}200,00. Produtos: Entrega. Taxa: R$${S}50,00.`,
+  ],
+  [
+    "return.canceled",
+    saleReturn,
+    `Cancelou uma devolução da venda #12 de Ana, do dia 6 de dez. de 2026: R$${S}200,00.`,
+  ],
+  [
+    "product.created",
+    { ...product, currency: "BRL" },
+    `Criou o produto Installation, código INSTALL: R$${S}420,00.`,
+  ],
+  [
+    "product.updated",
+    { currency: "BRL", old: product, new: { name: "Setup", code: "SETUP", price: 450.5 } },
+    "Mudou o produto Installation.",
+    [
+      "Nome: Installation → Setup",
+      "Código: INSTALL → SETUP",
+      `Preço: R$${S}420,00 → R$${S}450,50`,
+    ],
+  ],
+  ["product.archived", product, "Arquivou o produto Installation."],
+  ["product.restored", product, "Restaurou o produto Installation."],
+  [
+    "goal.created",
+    { ...goal, new_amount: 40000.5 },
+    "Definiu a meta de Ana para dezembro de 2026.",
+    [`Meta: Sem meta → US$${S}40.000,50`],
+  ],
+  [
+    "goal.updated",
+    { ...goal, seller_id: null, old_amount: 1, new_amount: 2 },
+    "Mudou a meta da empresa para dezembro de 2026.",
+    [`Meta: US$${S}1,00 → US$${S}2,00`],
+  ],
+  [
+    "goal.removed",
+    { ...goal, old_amount: 45000 },
+    "Removeu a meta de Ana para dezembro de 2026.",
+    [`Meta: US$${S}45.000,00 → Sem meta`],
+  ],
+  [
+    "permissions.changed",
+    { old: ["view_members", "record_sales", "view_goals"], new: [] },
+    "Mudou as permissões de Ana.",
+    ["Permissões: Registrar as próprias vendas, Metas, Membros → Nenhuma"],
+  ],
+  ["member.name_changed", { old: "Ana", new: "Ana Souza" }, "Mudou o próprio nome.", ["Nome: Ana → Ana Souza"]],
+  [
+    "organization.details_changed",
+    { old: { name: "Aurora", phone: null }, new: { name: "Aurora Casa", phone: "+55 11 5555-0100" } },
+    "Mudou os dados da empresa.",
+    ["Nome da empresa: Aurora → Aurora Casa", "Telefone: Vazio → +55 11 5555-0100"],
+  ],
+  ["organization.currency_changed", { old: "BRL", new: "USD" }, "Mudou a moeda.", ["Moeda: BRL → USD"]],
+  [
+    "organization.time_zone_changed",
+    { old: "UTC", new: "America/Sao_Paulo" },
+    "Mudou o fuso horário.",
+    ["Fuso horário: UTC → America/Sao_Paulo"],
+  ],
+  [
+    "organization.work_week_changed",
+    { old: [], new: [1, 7] },
+    "Mudou os dias úteis da semana.",
+    ["Dias úteis: Nenhum → Segunda-feira, Domingo"],
+  ],
+  [
+    "calendar_date.added",
+    date,
+    "Adicionou Christmas ao calendário, em 25 de dez. de 2026, todos os anos: folga.",
+  ],
+  [
+    "calendar_date.removed",
+    { ...date, repeats: false, kind: "work_day" },
+    "Removeu Christmas do calendário, em 25 de dez. de 2026: dia de trabalho.",
+  ],
+  ["token.created", { label: "Loja" }, "Criou o token do webhook Loja."],
+  ["token.revoked", { label: "Loja" }, "Revogou o token do webhook Loja."],
+  [
+    "tv.settings_changed",
+    {
+      old: tv,
+      new: { show_ranking: false, show_company: false, show_amounts: true, ranking_order: "net" },
+    },
+    "Mudou o que o link da TV mostra.",
+    [
+      "Ranking: Ligado → Desligado",
+      "Empresa: Ligado → Desligado",
+      "Valores: Desligado → Ligado",
+      "Ordem: % da meta → Valor líquido",
+    ],
+  ],
+  ["tv.link_created", { replaced: true }, "Criou um novo link da TV, que substituiu o anterior."],
+  ["tv.link_ended", {}, "Desligou o link da TV."],
+  [
+    "tv.amounts_refused",
+    {},
+    "Tentou ver os valores ocultos com o link da TV. A tentativa foi bloqueada.",
+  ],
+];
+
+describe("toEntry, in Portuguese", () => {
+  it.each(portuguese)("%s", (action, payload, text, changes = []) => {
+    const result = entry({ action, payload }, "pt-BR");
+    expect(result.text).toBe(text);
+    expect(result.changes.map(({ label, before, after }) => `${label}: ${before} → ${after}`)).toEqual(
+      changes,
+    );
+  });
+
+  it("covers every action", () => {
+    expect(portuguese.map(([action]) => action)).toEqual(Object.values(ACTIONS_BY_SUBJECT).flat());
+  });
+
+  it("names who has no name, and the days", () => {
+    const unknown = { action: "sale.recorded", payload: sale, seller_name: null };
+    expect(entry(unknown, "pt-BR").text).toBe(
+      `Registrou a venda #12 de Pessoa desconhecida: R$${S}1.499,90.`,
+    );
+    expect(entry({ author_kind: "outsider" }, "pt-BR").author).toBe("Alguém de fora da empresa");
+    const days = ["2026-12-28", "2026-12-27", "2026-12-26"].map((day) => entry({ day }, "pt-BR"));
+    expect(groupByDay(days, "2026-12-28", "pt-BR").map(({ title }) => title)).toEqual([
+      "Hoje",
+      "Ontem",
+      "26 de dez. de 2026",
+    ]);
+  });
+});
+
 describe("toEntry, the subject", () => {
   it.each([
     ["sale.recorded", "sales"],
+    ["member.name_changed", "members"],
     ["organization.details_changed", "settings"],
     ["tv.amounts_refused", "tv"],
     ["sale.merged", null],
@@ -268,7 +421,7 @@ describe("toEntry, the subject", () => {
 describe("groupByDay", () => {
   const on = (id: string, day: string, action = "tv.link_ended") => entry({ id, day, action });
   const group = (today: string, ...entries: ReturnType<typeof entry>[]) =>
-    groupByDay(entries, today).map(({ title, entries: inDay }) => [
+    groupByDay(entries, today, "en").map(({ title, entries: inDay }) => [
       title,
       ...inDay.map(({ id }) => id),
     ]);
@@ -294,7 +447,7 @@ describe("groupByDay", () => {
   });
 
   it("has nothing without entries", () => {
-    expect(groupByDay([], "2026-12-28")).toEqual([]);
+    expect(groupByDay([], "2026-12-28", "en")).toEqual([]);
   });
 });
 

@@ -4,12 +4,16 @@ import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { FieldError, FormMessage, SelectField, SubmitButton, TextField } from "@/components/form";
+import { useFormat, useTexts } from "@/components/language";
 import { Button } from "@/components/ui/button";
 import type { FindSaleState, FormState, RecordSaleState } from "@/lib/form-state";
-import { formatMoney, toCents, type Currency } from "@/lib/money";
+import type { Format } from "@/lib/format";
+import { toCents, type Currency } from "@/lib/money";
 import { lineErrors, typedCents } from "@/lib/sale-lines";
 import { submitWith } from "@/lib/submit-with";
 import { findSaleAction, recordSaleAction } from "@/server/sales/actions";
+import { commonTexts } from "@/texts/common";
+import { salesTexts } from "@/texts/sales";
 
 const MAX_LINES = 50;
 
@@ -42,6 +46,8 @@ export function RecordSaleForm({
   onRecorded: (number: number) => void;
   onCancel: () => void;
 }) {
+  const texts = useTexts(salesTexts);
+  const common = useTexts(commonTexts);
   const [state, action, pending] = useActionState(
     async (previous: RecordSaleState, formData: FormData) => {
       const result = await recordSaleAction(previous, formData);
@@ -69,9 +75,9 @@ export function RecordSaleForm({
         currency={currency}
       />
       <div className="flex flex-wrap gap-2">
-        <SubmitButton disabled={pending}>Record sale</SubmitButton>
+        <SubmitButton disabled={pending}>{texts.recordSale}</SubmitButton>
         <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>
-          Cancel
+          {common.cancel}
         </Button>
       </div>
     </form>
@@ -91,6 +97,8 @@ function SaleFields({
   products: Product[];
   currency: Currency;
 }) {
+  const texts = useTexts(salesTexts);
+  const format = useFormat();
   const [lines, setLines] = useState([emptyLine(0)]);
   const nextId = useRef(1);
   const addButton = useRef<HTMLButtonElement>(null);
@@ -109,9 +117,9 @@ function SaleFields({
       {sellers ? (
         <div className="sm:max-w-sm">
           <SelectField
-            label="Seller"
+            label={texts.seller}
             name="sellerId"
-            placeholder="Choose a seller"
+            placeholder={texts.chooseSeller}
             options={sellers.map(({ id, display_name }) => ({ value: id, label: display_name }))}
             defaultValue=""
             errors={state.errors?.sellerId}
@@ -119,7 +127,7 @@ function SaleFields({
         </div>
       ) : (
         <div className="grid gap-2">
-          <p className="font-medium">Seller</p>
+          <p className="font-medium">{texts.seller}</p>
           <p className="wrap-anywhere">{sellerName}</p>
         </div>
       )}
@@ -150,25 +158,27 @@ function SaleFields({
         disabled={lines.length >= Math.min(MAX_LINES, products.length)}
         onClick={() => setLines([...lines, emptyLine(nextId.current++)])}
       >
-        Add product
+        {texts.addProduct}
       </Button>
 
       <p>
-        Total: <output className="font-medium wrap-anywhere">{totalText(lines, currency)}</output>
+        {texts.total(
+          <output className="font-medium wrap-anywhere">{totalText(lines, currency, format)}</output>,
+        )}
       </p>
     </>
   );
 }
 
 /** Only information: the database works out the amount of the sale. */
-function totalText(lines: Line[], currency: Currency) {
+function totalText(lines: Line[], currency: Currency, format: Format) {
   let total = 0;
   for (const { productId, price } of lines) {
     const cents = typedCents(price);
     if (!productId || !cents) return "—";
     total += cents;
   }
-  return formatMoney(total / 100, currency);
+  return format.money(total / 100, currency);
 }
 
 function LineFields({
@@ -191,17 +201,19 @@ function LineFields({
   /** Undefined for the only line. */
   onRemove?: () => void;
 }) {
+  const texts = useTexts(salesTexts);
+  const format = useFormat();
   const product = products.find(({ id }) => id === line.productId);
   const isOtherPrice = product && typedCents(line.price) !== toCents(product.price);
 
   return (
     <fieldset className="min-w-0 rounded-lg border p-3">
-      <legend className="px-1 font-medium">Product {number}</legend>
+      <legend className="px-1 font-medium">{texts.productNumber(String(number))}</legend>
       <div className="grid grid-cols-2 items-start gap-3 sm:grid-cols-[minmax(0,1fr)_9rem_auto]">
         <div className="col-span-2 min-w-0 sm:col-span-1">
           <SelectField
-            label="Product"
-            placeholder="Choose a product"
+            label={texts.product}
+            placeholder={texts.chooseProduct}
             options={products.map(({ id, name, chosen }) => ({
               value: id,
               label: name,
@@ -219,12 +231,12 @@ function LineFields({
           />
         </div>
         <TextField
-          label="Price"
+          label={texts.price}
           type="text"
           inputMode="decimal"
           autoComplete="off"
           value={line.price}
-          hint={isOtherPrice ? `List price: ${formatMoney(product.price, currency)}` : undefined}
+          hint={isOtherPrice ? texts.listPrice(format.money(product.price, currency)) : undefined}
           errors={errorsOf("price")}
           onChange={(event) => onChange({ price: event.target.value })}
         />
@@ -232,11 +244,11 @@ function LineFields({
           type="button"
           variant="outline"
           className="mt-5.5 justify-self-start"
-          aria-label={`Remove product ${number}`}
+          aria-label={texts.removeProduct(String(number))}
           disabled={!onRemove}
           onClick={onRemove}
         >
-          Remove
+          {texts.remove}
         </Button>
       </div>
     </fieldset>
@@ -245,6 +257,7 @@ function LineFields({
 
 export function FindSaleForm({ organizationId }: { organizationId: string }) {
   const router = useRouter();
+  const texts = useTexts(salesTexts);
   const [state, action] = useActionState(async (previous: FindSaleState, formData: FormData) => {
     const result = await findSaleAction(previous, formData);
     if (result.number !== undefined) {
@@ -258,7 +271,7 @@ export function FindSaleForm({ organizationId }: { organizationId: string }) {
       <input type="hidden" name="organizationId" value={organizationId} />
       <div className="min-w-0 flex-1">
         <TextField
-          label="Sale number"
+          label={texts.saleNumber}
           name="number"
           type="text"
           autoComplete="off"
@@ -267,7 +280,7 @@ export function FindSaleForm({ organizationId }: { organizationId: string }) {
         />
       </div>
       <SubmitButton variant="outline" className="mt-5.5">
-        Open
+        {texts.openSale}
       </SubmitButton>
     </form>
   );

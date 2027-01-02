@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 import { Geist_Mono, Inter, Outfit } from "next/font/google";
+import { LanguageProvider } from "@/components/language";
 import { ThemeSync } from "@/components/theme";
 import { THEME_SCRIPT } from "@/lib/theme";
+import { getPageLanguage } from "@/server/language";
+import { commonTexts } from "@/texts/common";
 import "./globals.css";
 
 const inter = Inter({
@@ -20,15 +23,18 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-export const metadata: Metadata = {
-  title: { default: "Sales Goals BI", template: "%s · Sales Goals BI" },
-  description: "Monthly sales goals and a live leaderboard for retail teams.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return {
+    title: { default: "Sales Goals BI", template: "%s · Sales Goals BI" },
+    description: commonTexts[await getPageLanguage()].appDescription,
+  };
+}
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  const language = await getPageLanguage();
   return (
     <html
-      lang="en"
+      lang={language}
       className={`${inter.variable} ${outfit.variable} ${geistMono.variable} h-full antialiased`}
       // The script adds data-theme before React starts.
       suppressHydrationWarning
@@ -38,7 +44,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       </head>
       <body className="min-h-full flex flex-col">
         <ThemeSync />
-        {children}
+        {/* For the error page and the 404 page. Each part of the app has its own. */}
+        <LanguageProvider language={language}>{children}</LanguageProvider>
       </body>
     </html>
   );

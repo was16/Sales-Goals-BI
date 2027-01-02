@@ -1,12 +1,14 @@
 import { z } from "zod";
 import { isMonth } from "@/lib/month";
+import { say } from "@/lib/say";
 import { amountSchema, POSITIVE_MESSAGE, refundSchema } from "@/server/amount";
 import { organizationIdSchema } from "@/server/organizations/schema";
+import type { Message } from "@/texts/messages";
 
-const NUMBER_MESSAGE = "Enter a sale number like 1042.";
-export const LINES_MESSAGE = "Add from 1 to 50 products.";
-export const REPEATED_MESSAGE = "This product is already in the sale.";
-export const RETURN_LINES_MESSAGE = "Choose at least one product.";
+const NUMBER_MESSAGE = say("Enter a sale number like 1042.");
+export const LINES_MESSAGE = say("Add from 1 to 50 products.");
+export const REPEATED_MESSAGE = say("This product is already in the sale.");
+export const RETURN_LINES_MESSAGE = say("Choose at least one product.");
 
 export const saleNumberSchema = z
   .string(NUMBER_MESSAGE)
@@ -35,7 +37,7 @@ export const listSchema = z.object({
 });
 
 /** From 1 to 50 lines, which a form sends as JSON in one field, with the values as typed. */
-function linesSchema<Line extends z.ZodType>(line: Line, message: string) {
+function linesSchema<Line extends z.ZodType>(line: Line, message: Message) {
   return z
     .string(message)
     .transform((text, context): unknown => {
@@ -52,7 +54,7 @@ function linesSchema<Line extends z.ZodType>(line: Line, message: string) {
 export const recordSaleSchema = z.object({
   organizationId: organizationIdSchema,
   items: linesSchema(
-    z.object({ productId: z.uuid("Choose a product."), price: amountSchema }),
+    z.object({ productId: z.uuid(say("Choose a product.")), price: amountSchema }),
     LINES_MESSAGE,
   ).superRefine((lines, context) => {
     const ids = lines.map(({ productId }) => productId.toLowerCase());
@@ -64,7 +66,7 @@ export const recordSaleSchema = z.object({
     });
   }),
   // Sellers do not send it, because they always record for themselves.
-  sellerId: z.uuid("Choose a seller.").optional(),
+  sellerId: z.uuid(say("Choose a seller.")).optional(),
 });
 
 export const cancelSaleSchema = z.object({
