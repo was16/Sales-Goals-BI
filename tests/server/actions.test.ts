@@ -234,6 +234,19 @@ describe("landing pages", () => {
   });
 });
 
+it("acceptInvitationAction keeps the name that the service refuses", async () => {
+  vi.mocked(invitations.acceptInvitation).mockResolvedValue({
+    error: refusal("Use at least one visible character.", "displayName"),
+  });
+  vi.mocked(getLanguage).mockResolvedValue("pt-BR");
+  const input = { token: "a".repeat(43), displayName: "Ana" };
+  expect(await invitationActions.acceptInvitationAction({}, form(input))).toEqual({
+    errors: { displayName: ["Use pelo menos um caractere visível."] },
+    values: input,
+  });
+  expect(redirect).not.toHaveBeenCalled();
+});
+
 describe("sales actions", () => {
   it("say which sale was recorded", async () => {
     vi.mocked(sales.recordSale).mockResolvedValue({ number: 1042 });

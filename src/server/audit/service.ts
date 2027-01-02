@@ -38,7 +38,9 @@ export async function getAudit(organizationId: string, requested: Requested, lan
   const subject = subjectSchema.parse(requested.subject);
   const period = readPeriod(requested, today);
   const person =
-    ["webhook", "tv", ...people.map(({ id }) => id)].find((id) => id === requested.person) ?? null;
+    ["webhook", "tv", "outsider", ...people.map(({ id }) => id)].find(
+      (id) => id === requested.person,
+    ) ?? null;
   const before = beforeSchema.parse(requested.before);
 
   const { data, error } = await supabase.rpc("audit_entries", {
@@ -59,7 +61,7 @@ export async function getAudit(organizationId: string, requested: Requested, lan
     subject,
     /** The days that were searched, in the time zone of the organization. */
     period,
-    /** "webhook", "tv" or the id of a member. Null for everyone. */
+    /** "webhook", "tv", "outsider" or the id of a member. Null for everyone. */
     person,
     today,
     people,

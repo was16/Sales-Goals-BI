@@ -6,7 +6,7 @@ export const dismissSchema = z.object({ organizationId: z.uuid(), lastAttempt: z
 export type Notice = {
   organizationId: string;
   organizationName: string;
-  /** At most one attempt a minute is recorded. */
+  /** One for each person and action in a minute, and up to 10 for each person. */
   recorded: number;
   /** The id of the last one, up to which the notice is dismissed. */
   lastAttempt: string;
@@ -14,6 +14,10 @@ export type Notice = {
   lastDay: string;
   /** For example, "14:05". */
   lastTime: string;
+  /** Who made the last one, in the language of the person. */
+  author: string;
+  /** What the last one was, as in the audit. */
+  text: string;
 };
 
 export type AttemptNotices = {

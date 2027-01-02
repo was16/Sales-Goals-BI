@@ -153,12 +153,12 @@ function NoticeCard({
   /** Called when the card leaves the page with the focus inside. */
   onLeaveWithFocus: (organizationId: string) => void;
 }) {
-  const { organizationId, organizationName, recorded, lastDay, lastTime } = notice;
+  const { organizationId, organizationName, recorded, lastDay, lastTime, author, text } = notice;
   const router = useRouter();
   const texts = useTexts(noticesTexts);
   const format = useFormat();
   const card = useRef<HTMLDivElement>(null);
-  const auditUrl = `/org/${organizationId}/audit?subject=tv&period=all`;
+  const auditUrl = `/org/${organizationId}/audit?subject=attempts&period=all`;
 
   const leave = useRef(onLeaveWithFocus);
   useLayoutEffect(() => {
@@ -180,6 +180,9 @@ function NoticeCard({
       {/* Atomic, so that a change of the number or of the time is read with the organization. */}
       <div aria-atomic="true" className="grid gap-1 wrap-anywhere">
         <p>{texts.attempt(<strong>{organizationName}</strong>)}</p>
+        <p>
+          <strong>{author}</strong> · {text}
+        </p>
         <p className="text-muted-foreground">
           {texts.recorded(recorded, format.count(recorded), format.day(lastDay), lastTime)}
         </p>

@@ -6,7 +6,7 @@ import { dismissAttempts, getAttemptNotices } from "@/server/notices/service";
 const headers = { "Cache-Control": "no-store" };
 const answer = (status: number) => new NextResponse(null, { status, headers });
 
-/** The attempts to see hidden amounts that the user has not seen. */
+/** The blocked attempts that the user has not seen. */
 export async function GET() {
   // The proxy found the user just now, so this is a failure to reach Auth and not a sign-out.
   if (!(await getUser())) return answer(503);

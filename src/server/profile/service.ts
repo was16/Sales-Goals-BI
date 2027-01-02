@@ -3,6 +3,7 @@ import type { z } from "zod";
 import type { Problem } from "@/lib/form-state";
 import { requireUser } from "@/server/auth/service";
 import { getLanguage } from "@/server/language";
+import { VISIBLE_MESSAGE } from "@/server/organizations/schema";
 import { requireOrganization } from "@/server/organizations/service";
 import { createClient } from "@/server/supabase/server";
 import type { saveProfileSchema } from "./schema";
@@ -38,6 +39,9 @@ export async function saveProfile({
     const { error } = await supabase.rpc("set_my_name", { display_name: name });
     if (error?.code === "SG044") {
       return { error: { errors: { name: [{ sentence: "Use 2 to 80 characters." }] } } };
+    }
+    if (error?.code === "SG045") {
+      return { error: { errors: { name: [{ sentence: VISIBLE_MESSAGE }] } } };
     }
     if (error) throw error;
   }

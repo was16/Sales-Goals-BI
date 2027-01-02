@@ -1,6 +1,6 @@
 # Story — Portuguese, English and the profile page (V5)
 
-> **Status:** Implemented and tested by the user (2027-01-02). Rev. 4, accepted by the user. Analysis: GO in round 3, 10/10. [Spec](spec-v5-language-and-profile.md) approved in round 3, score 4.4
+> **Status:** Done (2027-01-02): merged in PR #13. Rev. 4, accepted by the user. Analysis: GO in round 3, 10/10. [Spec](spec-v5-language-and-profile.md) approved in round 3, score 4.4
 > **Branch (proposed):** `feat/v5-language-and-profile`
 > **Original request:** "fiz o merge, pode iniciar-demanda V5 na branch nova". Brief, §6: "**V5 — Portuguese and English** (after V4) — A page for the profile of the person, where each one chooses their language." User, 2026-12-31: "idioma por usuario … perfil". Approved prototype, page Profile: name, email (read only) and language, with the texts "Only yours. It follows you in every company." and "Texts, dates and numbers. The currency stays the one of the company."
 > **Working rule:** the agent applies migrations to the local Supabase only; remote databases are the user's job; no commit without an explicit request.

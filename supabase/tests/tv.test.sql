@@ -1,11 +1,49 @@
 -- TV mode: its numbers, settings and link, the attempts to get hidden amounts, and the announcements.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(189);
+select plan(190);
 
 create function pg_temp.act_as(user_id uuid) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object('sub', user_id, 'role', 'authenticated')::text, true),
          set_config('role', 'authenticated', true);
+$$;
+
+-- Every call of the app has its own transaction, and here all of them share one. So each statement
+-- starts clean: without the answer of the one before, and with its attempts two minutes older.
+create function pg_temp.start_clean() returns void language sql security definer as $$
+  select set_config(s, '', true) from unnest(array['response.status', 'response.headers', 'app.direct_write', 'app.direct_call']) s;
+  select set_config('app.noted_' || replace(o.id::text, '-', ''), '', true) from public.organizations o;
+  update public.audit_log set created_at = created_at - interval '2 minutes' where action = 'access.refused';
+$$;
+-- Changes when any table does. The attempts do not count.
+create function pg_temp.data() returns text language plpgsql security definer as $$
+declare
+  hash text;
+  hashes text := '';
+  t text;
+begin
+  for t in select c.relname from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' order by 1 loop
+    execute format('select sum(hashtextextended(r::text, 0))::text from public.%I r', t)
+      || case t when 'audit_log' then ' where r.action <> ''access.refused''' else '' end into hash;
+    hashes := hashes || coalesce(hash, '-');
+  end loop;
+  return hashes;
+end;
+$$;
+-- Whether the statement raised nothing, answered with a refusal, and changed nothing.
+create function pg_temp.refused(statement text, code text default '42501') returns boolean language plpgsql as $$
+declare
+  before text := pg_temp.data();
+begin
+  perform pg_temp.start_clean();
+  execute statement;
+  return current_setting('response.status') = case code when '42501' then '403' else '400' end
+    and current_setting('response.headers') = format('[{"x-refusal":"%s"}]', code)
+    and pg_temp.data() = before;
+exception when others then
+  raise warning '% raised %: %', statement, sqlstate, sqlerrm;
+  return false;
+end;
 $$;
 
 -- Who did an entry of the log. Members cannot read actor_id, so it is read as postgres.
@@ -322,8 +360,8 @@ select results_eq(
   'each link is logged, without the token or its hash');
 
 -- Who can configure it -------------------------------------------------------
-create function pg_temp.refused(person text, org_id uuid) returns setof text language sql as $$
-  select throws_ok(format(call, org_id), '42501', 'Only owners and managers of this organization can do this', person || ': ' || split_part(call, '(', 1))
+create function pg_temp.all_refused(person text, org_id uuid) returns setof text language sql as $$
+  select ok(pg_temp.refused(format(call, org_id)), person || ': ' || split_part(call, '(', 1))
   from (values
     ($q$select public.set_tv_settings(%L, true, true, true, 'net')$q$),
     ($q$select public.create_tv_link(%L, repeat('a', 64))$q$),
@@ -331,15 +369,15 @@ create function pg_temp.refused(person text, org_id uuid) returns setof text lan
   ) as v (call);
 $$;
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000003');
-select pg_temp.refused('a seller', 'aaaaaaaa-0000-0000-0000-000000000000');
+select pg_temp.all_refused('a seller', 'aaaaaaaa-0000-0000-0000-000000000000');
 select is_empty('select organization_id from public.tv_settings', 'a seller reads no settings');
 select pg_temp.act_as('b0000000-0000-0000-0000-000000000001');
-select pg_temp.refused('a member of another organization', 'aaaaaaaa-0000-0000-0000-000000000000');
+select pg_temp.all_refused('a member of another organization', 'aaaaaaaa-0000-0000-0000-000000000000');
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000001');
-select pg_temp.refused('an unknown organization', '99999999-0000-0000-0000-000000000000');
+select pg_temp.all_refused('an unknown organization', '99999999-0000-0000-0000-000000000000');
 select throws_ok(format('select %I from public.tv_settings', c), '42501', null, 'an owner cannot read ' || c)
-from unnest(array['token_hash', 'channel', 'last_refusal_at']) c;
-select throws_ok($$ update public.tv_settings set show_amounts = true $$, '42501', null, 'or write directly');
+from unnest(array['token_hash', 'channel', 'owner_channel', 'last_refusal_at']) c;
+select ok(pg_temp.refused($$ update public.tv_settings set show_amounts = true $$), 'or write directly');
 select pg_temp.act_as_anon();
 select throws_ok(v.call, '42501', 'permission denied for function ' || v.name, 'a signed-out caller cannot call ' || v.name)
 from (values
@@ -459,10 +497,10 @@ select is(pg_temp.parts(), 'array null', 'a seller with only the ranking');
 select pg_temp.allow('{view_company_progress}');
 select is(pg_temp.parts(), 'null object', 'a seller with only the company');
 select pg_temp.allow('{view_own_progress,view_charts,view_top_products}');
-select throws_ok('select pg_temp.parts()', '42501', 'You do not have permission to do this', 'a seller with neither');
+select ok(pg_temp.refused('select pg_temp.parts()'), 'a seller with neither');
 select pg_temp.act_as('b0000000-0000-0000-0000-000000000001');
-select throws_ok('select pg_temp.parts()', '42501', 'You do not have permission to do this', 'a member of another organization');
-select throws_ok($$ select pg_temp.parts('99999999-0000-0000-0000-000000000000') $$, '42501', 'You do not have permission to do this', 'an unknown organization');
+select ok(pg_temp.refused('select pg_temp.parts()'), 'a member of another organization');
+select ok(pg_temp.refused($$ select pg_temp.parts('99999999-0000-0000-0000-000000000000') $$), 'an unknown organization');
 
 -- Announcements --------------------------------------------------------------
 -- As postgres, with the user only in the claims.

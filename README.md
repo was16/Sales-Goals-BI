@@ -22,7 +22,7 @@ This is a portfolio project under active development. All companies, people and 
 - A daily goal for each working day: what is left of the month, divided by the working days left, so a bad day makes the next goals higher. The dashboard also forecasts where the month ends at the current rate
 - TV mode for the sales room: a full-screen podium, ranking and company progress that updates by itself and celebrates each goal as it is reached. It opens with a secret link, without an account
 - An audit page for owners and managers: who did what and when, with the values before and after, and filters by subject, person and any period
-- A notice for owners and managers, on any page, when someone tries to see the amounts that the TV link hides
+- A notice for owners and managers, on any page, when someone goes around the app to do what it does not let them do, such as a seller who calls the database to change a product, or someone who asks for the amounts that the TV link hides. It says who tried and what
 - Permissions that decide what each seller can do and see, including each part of the dashboard, with a warning when one page shows what another permission hides. Goals, members and the other settings are only for owners and managers
 - Settings in tabs: the company, with its details, region and working calendar; goals; products; members; and integrations
 - Currency (USD, BRL or EUR) and time zone per organization
@@ -98,7 +98,7 @@ There are two ways to open it:
 - **With the secret link.** An owner or a manager creates it in Settings, under Integrations, and opens it once on the TV. The link has no account behind it and only shows numbers. What appears is decided in the same place: the ranking, the company progress, the order, and whether amounts of money are shown. There is one link per organization, for any number of TVs. Creating a new one, or turning it off, ends the previous one on every TV.
 - **Signed in, from the dashboard.** Each member sees the parts that their permissions allow, and chooses the order and the amounts for themselves.
 
-Amounts start off. While they are off, the database does not send them to the link, only percentages, so they are not in the page or in its data either. If someone with the link asks for them anyway, the request is refused and recorded in `audit_log`. Every owner and manager gets a notice, on any page of the app, which stays until they dismiss it. It leads to the audit page, where they can turn the link off.
+Amounts start off. While they are off, the database does not send them to the link, only percentages, so they are not in the page or in its data either. If someone with the link asks for them anyway, the request is refused and recorded in `audit_log`, and the owner and the managers get a [notice](#blocked-attempts). It leads to the audit page, where they can turn the link off.
 
 When a sale, a goal, the calendar or the settings change, the database announces it on a Supabase Realtime channel. The announcement has no data: it only tells the open screens to ask the server for the numbers again. They also ask once a minute, so a lost announcement only causes a delay. The notices of attempts work in the same way, on another channel that only owners and managers receive.
 
@@ -114,9 +114,36 @@ The confirmation email is in the language that the person had when signing up. I
 
 ## Audit
 
-Owners and managers have an Audit page with everything that `audit_log` records: sales and returns with their products, the list of products, goals, permissions, changed names of members, settings, webhook tokens and the TV link, including the attempts to see hidden amounts. Invitations, new members and signing in are not recorded. They search by subject, person and period: a ready one, such as the last 7 days, or any two days, in the time zone of the organization.
+Owners and managers have an Audit page with everything that `audit_log` records: sales and returns with their products, the list of products, goals, permissions, changed names of members, settings, webhook tokens, the TV link and the blocked attempts. Invitations, new members and signing in are not recorded. They search by subject, person and period: a ready one, such as the last 7 days, or any two days, in the time zone of the organization.
 
-Nobody can change or delete an entry, on the page or through the API. The database gives the name of the author and not the id, and someone who is not a member of the organization stays anonymous.
+Nobody can change or delete an entry, on the page or through the API. The database gives the name of the author and not the id, and someone who is not a member of the organization stays anonymous. Someone who joins later stays anonymous in the entries from before.
+
+## Blocked attempts
+
+The app only shows what each person can do. Who calls the database without the app, to do something else, is refused, and the attempt is recorded in the organization that it was against. This is true for the functions, for any change straight in a table, and for the sales of another seller, which get the same answer as one that does not exist. Reading is not recorded: the database only leaves out what the person cannot see.
+
+The notice appears on any page of the app, without reloading, and stays until each person dismisses it. It has who tried and what they tried, and leads to the subject "Blocked attempts" of the audit.
+
+| Who tried | Who gets the notice, and finds it in the audit |
+| --- | --- |
+| A seller, someone outside the organization, or the TV link | The owner and the managers |
+| A manager | The owner. The other managers only find it in the audit, and the manager who tried does not find it |
+| The owner | Nobody gets a notice. The owner and the managers find it in the audit |
+
+- At most one entry a minute is recorded for each person and action, and 10 a minute for each person. The others are refused in the same way.
+- A failure to record never changes the answer: the attempt is refused anyway.
+- A person who loses a permission with a page open only gets a message, and is not recorded.
+- The names of people and of companies need a character that can be seen, so that nobody appears in a notice without a name.
+
+Some calls are refused in the same way, but leave no record:
+
+- a call without a session
+- a function called with `GET`
+- a direct write with `PUT`, or that asks for exactly one row back (`.single()`)
+- a change or deletion without any filter
+- a new row that names no organization, or one that does not exist
+- a change or deletion by someone outside the organization, because the database cannot tell which rows they were after
+- a call with an unknown column, a wrong type, or a filter by a column that nobody can read. Nobody can read `goal_versions` and `attempt_dismissals`, so there only a new row is recorded
 
 ## Sales webhook
 
@@ -173,9 +200,20 @@ The sales webhook and the TV link are the two cases without a signed-in user, so
 
 The cost is that access rules live in SQL and need tests of their own. [`supabase/tests/`](supabase/tests/) signs in as users of different organizations and roles and tries to cross each boundary. One test also fails if any new table is created without RLS, and another if signed-out callers can run any other function.
 
+### A refusal is an answer, and not an error
+
+An error undoes everything that the call wrote, and the record of the attempt with it. So the functions open to signed-in people catch their own refusal, record it, and answer 403 with the header `x-refusal`, which [`src/server/supabase/refusal.ts`](src/server/supabase/refusal.ts) turns into an error again. The function that does the work has the same name, in the schema `private`, where nobody can call it. A direct change reaches triggers that refuse and record it. Policies that let nobody change a row are a second barrier, which holds without the triggers.
+
+A new table or function has to follow this, and [`attempts.test.sql`](supabase/tests/attempts.test.sql) fails until it does:
+
+- **A function** that refuses by role or permission has both parts, and goes in the list of that test and in the sentences of [`src/texts/audit.ts`](src/texts/audit.ts). One that does not refuse goes in the other list, with the reason.
+- **A table** has the same grants, three triggers and three policies as the others, and its name in the same texts.
+
+GraphQL (`pg_graphql`) must stay off, as it is in the local setup. It is another way to the tables, which these tests do not cover.
+
 ### Business rules on the server
 
-Pages only present data. Validation and rules live in [`src/server/`](src/server/), so they hold no matter which client makes the request. Some writes are SQL functions instead, because they change two tables that must change together: creating an organization, accepting an invitation, recording a sale from the webhook, and every change to goals, products, sales, returns, seller permissions, webhook tokens, working days, settings and the name of a member, which also adds an entry to `audit_log`. These functions are the only way to write that data, so no client can skip their rules or the record.
+Pages only present data. Validation and rules live in [`src/server/`](src/server/), so they hold no matter which client makes the request. Some writes are SQL functions instead, because they change two tables that must change together: creating an organization, creating, revoking and accepting an invitation, recording a sale from the webhook, and every change to goals, products, sales, returns, seller permissions, webhook tokens, working days, settings and the name of a member, which also adds an entry to `audit_log`. These functions are the only way to write that data, so no client can skip their rules or the record.
 
 The numbers of TV mode are the exception among the reads: they are worked out in SQL. The TV link can be used without the app, so the database itself has to turn amounts into percentages. This repeats part of the calculation of the dashboard, and `npm run test:parity` runs both on the same cases and fails if they differ.
 

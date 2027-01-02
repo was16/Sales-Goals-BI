@@ -1,7 +1,7 @@
 -- The notice of attempts to see hidden amounts, and the reading of the audit log.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(83);
+select plan(86);
 
 create function pg_temp.act_as(user_id uuid) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object('sub', user_id, 'role', 'authenticated')::text, true),
@@ -9,6 +9,44 @@ create function pg_temp.act_as(user_id uuid) returns void language sql as $$
 $$;
 create function pg_temp.act_as_anon() returns void language sql as $$
   select set_config('request.jwt.claims', '{"role":"anon"}', true), set_config('role', 'anon', true);
+$$;
+
+-- Every call of the app has its own transaction, and here all of them share one. So each statement
+-- starts clean: without the answer of the one before, and with its attempts two minutes older.
+create function pg_temp.start_clean() returns void language sql security definer as $$
+  select set_config(s, '', true) from unnest(array['response.status', 'response.headers', 'app.direct_write', 'app.direct_call']) s;
+  select set_config('app.noted_' || replace(o.id::text, '-', ''), '', true) from public.organizations o;
+  update public.audit_log set created_at = created_at - interval '2 minutes' where action = 'access.refused';
+$$;
+-- Changes when any table does. The attempts do not count.
+create function pg_temp.data() returns text language plpgsql security definer as $$
+declare
+  hash text;
+  hashes text := '';
+  t text;
+begin
+  for t in select c.relname from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' order by 1 loop
+    execute format('select sum(hashtextextended(r::text, 0))::text from public.%I r', t)
+      || case t when 'audit_log' then ' where r.action <> ''access.refused''' else '' end into hash;
+    hashes := hashes || coalesce(hash, '-');
+  end loop;
+  return hashes;
+end;
+$$;
+-- Whether the statement raised nothing, answered with a refusal, and changed nothing.
+create function pg_temp.refused(statement text, code text default '42501') returns boolean language plpgsql as $$
+declare
+  before text := pg_temp.data();
+begin
+  perform pg_temp.start_clean();
+  execute statement;
+  return current_setting('response.status') = case code when '42501' then '403' else '400' end
+    and current_setting('response.headers') = format('[{"x-refusal":"%s"}]', code)
+    and pg_temp.data() = before;
+exception when others then
+  raise warning '% raised %: %', statement, sqlstate, sqlerrm;
+  return false;
+end;
 $$;
 
 -- CI has no Realtime service. The announcements go to a table, and everything before them is real.
@@ -19,7 +57,7 @@ security definer set search_path = '' as $$
 $$;
 create or replace function private.send_to_managers(channel uuid) returns void language sql
 security definer set search_path = '' as $$
-  insert into pg_temp.sent values ('managers', send_to_managers.channel);
+  insert into pg_temp.sent values ('people', send_to_managers.channel);
 $$;
 
 -- Someone manages B and sells in A. Nobody has the last user as a member.
@@ -64,36 +102,36 @@ $$;
 
 -- Announcement ---------------------------------------------------------------
 create function pg_temp.sent_to() returns text[] language sql security definer as $$
-  select coalesce(array_agg(concat_ws(' ', e.receiver, o.name) order by o.name), '{}')
+  select coalesce(array_agg(concat_ws(' ', e.receiver, case e.channel when s.owner_channel then 'owner' when s.attempts_channel then 'managers' end, o.name) order by e.channel = s.attempts_channel, o.name), '{}')
   from pg_temp.sent e
-  left join public.tv_settings s on e.channel = s.attempts_channel
+  left join public.tv_settings s on e.channel in (s.attempts_channel, s.owner_channel)
   left join public.organizations o on o.id = s.organization_id;
 $$;
 create function pg_temp.attempts() returns bigint language sql security definer as $$
   select count(*) from public.audit_log where action = 'tv.amounts_refused';
 $$;
-select is((select count(distinct c) from public.tv_settings s cross join unnest(array[s.channel, s.attempts_channel]) c
-  where s.organization_id in ('aaaaaaaa-0000-0000-0000-000000000000', 'bbbbbbbb-0000-0000-0000-000000000000')), 4::bigint, 'each organization has a channel of its own, which is not the one of the TV');
+select is((select count(distinct c) from public.tv_settings s cross join unnest(array[s.channel, s.attempts_channel, s.owner_channel]) c
+  where s.organization_id in ('aaaaaaaa-0000-0000-0000-000000000000', 'bbbbbbbb-0000-0000-0000-000000000000')), 6::bigint, 'each organization has two channels of its own, which are not the one of the TV');
 delete from sent;
 select set_config('app.tv_announced', '', true);
 select pg_temp.act_as_anon();
 select is(public.tv_by_link('tv-a', true), '{"status": "refused"}'::jsonb, 'an attempt is refused');
 select is(pg_temp.attempts(), 1::bigint, 'and recorded');
-select is(pg_temp.sent_to(), array['managers Org A'], 'it is announced once, to the managers of its organization and not to the TV');
+select is(pg_temp.sent_to(), array['people owner Org A', 'people managers Org A'], 'it is announced once, to the owner and to the managers of its organization, and not to the TV');
 select is(public.tv_by_link('tv-a', true), '{"status": "refused"}'::jsonb, 'another one within a minute is refused too');
-select is(pg_temp.sent_to(), array['managers Org A'], 'but neither recorded nor announced');
+select is(pg_temp.sent_to(), array['people owner Org A', 'people managers Org A'], 'but neither recorded nor announced');
 reset role;
 delete from sent;
 select pg_temp.act_as_anon();
 select is(public.tv_by_link('tv-b', true) ->> 'status', 'refused', 'an attempt in B');
-select is(pg_temp.sent_to(), array['managers Org B'], 'is announced to the managers of B');
+select is(pg_temp.sent_to(), array['people owner Org B', 'people managers Org B'], 'is announced to the owner and the managers of B');
 reset role;
 delete from sent;
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000001');
 select lives_ok($$ select public.set_time_zone('aaaaaaaa-0000-0000-0000-000000000000', 'UTC') $$, 'a change of the settings');
 select lives_ok($$ select public.set_time_zone('aaaaaaaa-0000-0000-0000-000000000000', 'America/Sao_Paulo') $$, 'and another one');
 reset role;
-select is_empty($$ select 1 from sent where receiver = 'managers' $$, 'are not announced to the managers');
+select is_empty($$ select 1 from sent where receiver = 'people' $$, 'are not announced to them');
 
 create or replace function private.send_to_managers(channel uuid) returns void language plpgsql
 security definer set search_path = '' as $$ begin raise exception 'Realtime is down'; end; $$;
@@ -109,14 +147,16 @@ security definer set search_path = '' as $$ $$;
 -- Counting -------------------------------------------------------------------
 delete from public.audit_log;
 create function pg_temp.notice() returns table (name text, recorded bigint, last_attempt uuid, last_day date, last_time text) language sql as $$
-  select t.organization_name, t.recorded, t.last_attempt, t.last_day, t.last_time from public.tv_attempts() t;
+  select t.organization_name, t.recorded, t.last_attempt, t.last_day, t.last_time from public.attempts() t;
 $$;
-create function pg_temp.channel_of_a() returns uuid language sql security definer as $$
-  select s.attempts_channel from public.tv_settings s where s.organization_id = 'aaaaaaaa-0000-0000-0000-000000000000';
+create function pg_temp.channel_of_a(reader text) returns uuid language sql security definer as $$
+  select case reader when 'owner' then s.owner_channel else s.attempts_channel end from public.tv_settings s where s.organization_id = 'aaaaaaaa-0000-0000-0000-000000000000';
 $$;
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000001');
 select results_eq('select * from pg_temp.notice()', $$ values ('Org A', 0::bigint, null::uuid, null::date, null::text) $$, 'without attempts, there is still a row');
-select is((select channel from public.tv_attempts()), pg_temp.channel_of_a(), 'with the channel of the managers');
+select is((select channel from public.attempts()), pg_temp.channel_of_a('owner'), 'with the channel of the owner');
+select pg_temp.act_as('a0000000-0000-0000-0000-000000000002');
+select is((select channel from public.attempts()), pg_temp.channel_of_a('manager'), 'and the manager has the one of the managers');
 reset role;
 -- The manager joined on June 10. Entry 3 is still in July in São Paulo.
 select pg_temp.add(1, '2026-06-01 12:00+00'),
@@ -131,10 +171,10 @@ select results_eq('select * from pg_temp.notice()', $$ values ('Org A', 2::bigin
 
 -- Dismissing -----------------------------------------------------------------
 create function pg_temp.dismiss(number int, org_id uuid default 'aaaaaaaa-0000-0000-0000-000000000000') returns void language sql as $$
-  select public.dismiss_tv_attempts(org_id, pg_temp.entry(number));
+  select public.dismiss_attempts(org_id, pg_temp.entry(number));
 $$;
 create function pg_temp.recorded() returns bigint language sql as $$
-  select recorded from public.tv_attempts();
+  select recorded from public.attempts();
 $$;
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000001');
 select lives_ok('select pg_temp.dismiss(4)', 'dismissing up to an entry that is not an attempt');
@@ -158,24 +198,25 @@ select results_eq('select recorded, last_attempt from pg_temp.notice()', $$ valu
 -- Two organizations ----------------------------------------------------------
 select pg_temp.act_as('b0000000-0000-0000-0000-000000000002');
 select results_eq('select name, recorded, last_attempt from pg_temp.notice()', $$ values ('Org B', 1::bigint, pg_temp.entry(5)) $$, 'who manages B and sells in A only gets B');
-select throws_ok('select pg_temp.dismiss(6)', '42501', 'Only owners and managers of this organization can do this', 'and cannot dismiss in A');
+select ok(pg_temp.refused('select pg_temp.dismiss(6)'), 'and cannot dismiss in A');
 
 -- Roles ----------------------------------------------------------------------
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000003');
-select is_empty('select * from public.tv_attempts()', 'a seller gets no attempts and no channel');
-select throws_ok('select pg_temp.dismiss(6)', '42501', 'Only owners and managers of this organization can do this', 'cannot dismiss');
-select throws_ok($$ select * from public.audit_entries('aaaaaaaa-0000-0000-0000-000000000000', 10) $$, '42501', 'Only owners and managers of this organization can do this', 'and cannot read the log');
+select is_empty('select * from public.attempts()', 'a seller gets no attempts and no channel');
+select ok(pg_temp.refused('select pg_temp.dismiss(6)'), 'cannot dismiss');
+select ok(pg_temp.refused($$ select * from public.audit_entries('aaaaaaaa-0000-0000-0000-000000000000', 10) $$), 'and cannot read the log');
 select pg_temp.act_as('c0000000-0000-0000-0000-000000000001');
-select is_empty('select * from public.tv_attempts()', 'neither can a non-member: no attempts');
-select throws_ok('select pg_temp.dismiss(6)', '42501', 'Only owners and managers of this organization can do this', 'no dismissal');
-select throws_ok($$ select * from public.audit_entries('aaaaaaaa-0000-0000-0000-000000000000', 10) $$, '42501', 'Only owners and managers of this organization can do this', 'no log');
+select is_empty('select * from public.attempts()', 'neither can a non-member: no attempts');
+select ok(pg_temp.refused('select pg_temp.dismiss(6)'), 'no dismissal');
+select ok(pg_temp.refused($$ select * from public.audit_entries('aaaaaaaa-0000-0000-0000-000000000000', 10) $$), 'no log');
 select pg_temp.act_as_anon();
-select throws_ok('select * from public.tv_attempts()', '42501', 'permission denied for function tv_attempts', 'signed out: no attempts');
-select throws_ok('select pg_temp.dismiss(6)', '42501', 'permission denied for function dismiss_tv_attempts', 'no dismissal');
+select throws_ok('select * from public.attempts()', '42501', 'permission denied for function attempts', 'signed out: no attempts');
+select throws_ok('select pg_temp.dismiss(6)', '42501', 'permission denied for function dismiss_attempts', 'no dismissal');
 select throws_ok($$ select * from public.audit_entries('aaaaaaaa-0000-0000-0000-000000000000', 10) $$, '42501', 'permission denied for function audit_entries', 'no log');
 select pg_temp.act_as('a0000000-0000-0000-0000-000000000001');
 select throws_ok('select member_id from public.attempt_dismissals', '42501', null, 'not even an owner selects the dismissals');
 select throws_ok('select attempts_channel from public.tv_settings', '42501', null, 'nor the channel');
+select throws_ok('select owner_channel from public.tv_settings', '42501', null, 'nor their own');
 
 -- Names ----------------------------------------------------------------------
 reset role;
@@ -221,7 +262,8 @@ create function pg_temp.found(actions text[] default null, from_day date default
 $$;
 select is(pg_temp.found('{permissions.changed,goal.created}'), '{9,4}', 'by actions');
 select is(pg_temp.found(done_by => 'webhook'), '{10,3,2}', 'by the webhook');
-select is(pg_temp.found(done_by => 'tv'), '{8,7,5}', 'by the TV link: also outsiders, but not members');
+select is(pg_temp.found(done_by => 'tv'), '{5}', 'by the TV link: only without a person');
+select is(pg_temp.found(done_by => 'outsider'), '{8,7}', 'by someone outside: only attempts');
 select is(pg_temp.found(done_by => 'a1000000-0000-0000-0000-000000000003'), '{6}', 'by a member, also an attempt');
 select is(pg_temp.found(done_by => 'a1000000-0000-0000-0000-000000000001'), '{4}', 'by a member, without the calls of the webhook');
 select is(pg_temp.found(done_by => 'b1000000-0000-0000-0000-000000000001'), '{}', 'a member of another organization finds nothing');
@@ -239,7 +281,7 @@ select is(pg_temp.found(from_day => '2026-07-01', to_day => '2026-07-01'), '{12}
 select is(pg_temp.found(from_day => '2026-07-31'), '{14,13}', 'only the start');
 select is(pg_temp.found(to_day => '2026-07-01'), '{12,11}', 'only the end');
 select is(pg_temp.found(from_day => '2026-07-31', to_day => '2026-07-01'), '{}', 'the wrong order finds nothing');
-select is(pg_temp.found('{tv.amounts_refused}', '2026-07-01', '2026-07-31', 'tv'), '{13,8,7,5,12}', 'all of them together');
+select is(pg_temp.found('{tv.amounts_refused}', '2026-07-01', '2026-07-31', 'tv'), '{13,5,12}', 'all of them together');
 select is(pg_temp.found('{goal.created}', '2026-07-01', '2026-07-31', 'tv'), '{}', 'which can leave nothing');
 select is(pg_temp.found('{tv.amounts_refused}'), '{14,13,8,7,6,5,12,11}', 'all days');
 
@@ -299,17 +341,17 @@ select pg_temp.act_as('a0000000-0000-0000-0000-000000000001');
 select is((select count(*) from public.audit_entries('aaaaaaaa-0000-0000-0000-000000000000', 1000)), 100::bigint, 'nobody gets more than 100 at a time');
 
 -- Isolation ------------------------------------------------------------------
-select throws_ok($$ select * from public.audit_entries('bbbbbbbb-0000-0000-0000-000000000000', 10) $$, '42501', 'Only owners and managers of this organization can do this', 'the owner of A cannot read the log of B');
-select throws_ok($$ select pg_temp.dismiss(20, 'bbbbbbbb-0000-0000-0000-000000000000') $$, '42501', 'Only owners and managers of this organization can do this', 'nor dismiss in B');
-select results_eq('select organization_name from public.tv_attempts()', array['Org A'], 'nor get its attempts');
+select ok(pg_temp.refused($$ select * from public.audit_entries('bbbbbbbb-0000-0000-0000-000000000000', 10) $$), 'the owner of A cannot read the log of B');
+select ok(pg_temp.refused($$ select pg_temp.dismiss(20, 'bbbbbbbb-0000-0000-0000-000000000000') $$), 'nor dismiss in B');
+select results_eq('select organization_name from public.attempts()', array['Org A'], 'nor get its attempts');
 select throws_ok('select actor_id from public.audit_log', '42501', null, 'the id of the author cannot be selected');
 select throws_ok('select * from public.audit_log', '42501', null, 'not even with everything');
 select throws_ok($$ select id from public.audit_log where actor_id = 'c0000000-0000-0000-0000-000000000001' $$, '42501', null, 'nor filtered');
 select results_eq($$ select id, organization_id, action, entity, payload, created_at from public.audit_log where id = pg_temp.entry(8) $$,
   $$ values (pg_temp.entry(8), 'aaaaaaaa-0000-0000-0000-000000000000'::uuid, 'tv.amounts_refused', 'test', '{}'::jsonb, '2026-07-12 12:00+00'::timestamptz) $$, 'the other columns can');
-select throws_ok($$ insert into public.audit_log (organization_id, action, entity, entity_id, payload) values ('aaaaaaaa-0000-0000-0000-000000000000', 'tv.amounts_refused', 'x', gen_random_uuid(), '{}') $$, '42501', null, 'an owner cannot add an entry');
-select throws_ok($$ update public.audit_log set action = 'x' $$, '42501', null, 'change one');
-select throws_ok($$ delete from public.audit_log $$, '42501', null, 'or delete one');
+select ok(pg_temp.refused($$ insert into public.audit_log (organization_id, action, entity, entity_id, payload) values ('aaaaaaaa-0000-0000-0000-000000000000', 'tv.amounts_refused', 'x', gen_random_uuid(), '{}') $$), 'an owner cannot add an entry');
+select ok(pg_temp.refused($$ update public.audit_log set action = 'x' $$), 'change one');
+select ok(pg_temp.refused($$ delete from public.audit_log $$), 'or delete one');
 
 select * from finish();
 rollback;

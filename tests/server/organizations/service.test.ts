@@ -246,6 +246,15 @@ describe("settingsError", () => {
     expect(inEnglish(settingsError({ code }))).toEqual({ errors: { [field]: [message] } });
   });
 
+  it.each([
+    ["display_name", "displayName"],
+    ["name", "name"],
+  ])("puts SG045 on the field of %s", (details, field) => {
+    expect(inEnglish(settingsError({ code: "SG045", details }))).toEqual({
+      errors: { [field]: ["Use at least one visible character."] },
+    });
+  });
+
   it("translates SG043, which is about no field", () => {
     expect(inEnglish(settingsError({ code: "SG043" }))).toEqual({
       message: "Check the details and try again.",

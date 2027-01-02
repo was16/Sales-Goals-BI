@@ -1,7 +1,9 @@
 import "server-only";
 import type { z } from "zod";
+import type { Problem } from "@/lib/form-state";
 import { requireUser } from "@/server/auth/service";
 import { env } from "@/server/env";
+import { VISIBLE_MESSAGE } from "@/server/organizations/schema";
 import { requireOrganization } from "@/server/organizations/service";
 import { createClient } from "@/server/supabase/server";
 import { createToken, hashToken } from "@/server/token";
@@ -53,17 +55,8 @@ export async function createInvitation({
 }: z.infer<typeof createInvitationSchema>) {
   await requireOwner(organizationId);
   const supabase = await createClient();
-
-  const replaced = await supabase
-    .from("invitations")
-    .delete()
-    .eq("organization_id", organizationId)
-    .eq("email", email)
-    .is("accepted_at", null);
-  if (replaced.error) throw replaced.error;
-
   const token = createToken();
-  const { error } = await supabase.from("invitations").insert({
+  const { error } = await supabase.rpc("create_invitation", {
     organization_id: organizationId,
     email,
     role,
@@ -80,12 +73,10 @@ export async function revokeInvitation({
 }: z.infer<typeof revokeInvitationSchema>) {
   await requireOwner(organizationId);
   const supabase = await createClient();
-  const { error } = await supabase
-    .from("invitations")
-    .delete()
-    .eq("organization_id", organizationId)
-    .eq("id", invitationId)
-    .is("accepted_at", null);
+  const { error } = await supabase.rpc("revoke_invitation", {
+    organization_id: organizationId,
+    invitation_id: invitationId,
+  });
   if (error) throw error;
 }
 
@@ -97,10 +88,19 @@ export async function previewInvitation(token: string) {
   return { organizationName: data.organization_name, role: data.role };
 }
 
-export async function acceptInvitation({ token, displayName }: z.infer<typeof acceptInvitationSchema>) {
+export async function acceptInvitation({
+  token,
+  displayName,
+}: z.infer<typeof acceptInvitationSchema>): Promise<
+  InvitationProblem | { organizationId: string; problem?: never } | { error: Problem; problem?: never }
+> {
   await requireUser(`/invite/${token}`);
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("accept_invitation", { token, display_name: displayName });
+  // Only if the database refuses what the schema accepted.
+  if (error?.code === "SG045") {
+    return { error: { errors: { displayName: [{ sentence: VISIBLE_MESSAGE }] } } };
+  }
   if (error) return invitationProblem(error);
   return { organizationId: data };
 }

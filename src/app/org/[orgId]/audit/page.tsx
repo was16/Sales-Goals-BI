@@ -6,6 +6,7 @@ import {
   Plug,
   Receipt,
   Settings,
+  ShieldX,
   Tv,
   Users,
   type LucideIcon,
@@ -42,6 +43,7 @@ const SUBJECTS: Record<Subject, LucideIcon> = {
   settings: Settings,
   integrations: Plug,
   tv: Tv,
+  attempts: ShieldX,
 };
 
 export default async function AuditPage({ params, searchParams }: PageProps<"/org/[orgId]/audit">) {
@@ -73,7 +75,8 @@ export default async function AuditPage({ params, searchParams }: PageProps<"/or
         <CardContent>
           <Form
             action={pageUrl}
-            className="grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto]"
+            // The second field has the longest option, and shows it whole at every width.
+            className="grid items-end gap-4 sm:grid-cols-2 xl:grid-cols-[1fr_1.2fr_1fr_auto]"
           >
             <SelectField
               label={texts.subject}
@@ -95,6 +98,7 @@ export default async function AuditPage({ params, searchParams }: PageProps<"/or
                 ...people.map(({ id, name }) => ({ value: id, label: name })),
                 { value: "webhook", label: texts.webhook },
                 { value: "tv", label: texts.tvLink },
+                { value: "outsider", label: texts.outsider },
               ]}
               defaultValue={person ?? "all"}
             />
@@ -111,7 +115,7 @@ export default async function AuditPage({ params, searchParams }: PageProps<"/or
         </CardContent>
       </Card>
 
-      {subject === "tv" && <TvLinkCard organizationId={orgId} />}
+      {(subject === "tv" || subject === "attempts") && <TvLinkCard organizationId={orgId} />}
 
       {days.length === 0 ? (
         <p className="text-sm text-muted-foreground">{texts.nothing}</p>

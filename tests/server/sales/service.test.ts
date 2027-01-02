@@ -389,6 +389,25 @@ describe("writes", () => {
     expect(await returnSale({ organizationId, saleId: id, amount: 5 })).toEqual(refused);
     expect(await cancelReturn({ organizationId, returnId: id })).toEqual(refused);
   });
+
+  it.each([
+    ["recordSale", "record_sales", () => recordSale({ organizationId, items })],
+    ["cancelSale", "cancel_sales", () => cancelSale({ organizationId, saleId: id })],
+    ["returnSale", "return_sales", () => returnSale({ organizationId, saleId: id, amount: 5 })],
+    ["cancelReturn", "return_sales", () => cancelReturn({ organizationId, returnId: id })],
+  ] as const)("%s without %s does not call the database", async (_, permission, call) => {
+    signInAs("seller", ALL_PERMISSIONS.filter((other) => other !== permission));
+    const refused = await call();
+    expect(inEnglish(refused.error)).toEqual({
+      message: "You no longer have permission to do this.",
+    });
+    expect(createClient).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+
+    signInAs("seller", [permission]);
+    expect((await call()).error).toBeUndefined();
+    expect(rpc).toHaveBeenCalledOnce();
+  });
 });
 
 it.each([

@@ -9,6 +9,7 @@ export const MESSAGES = {
   "Check this value.": "Confira este valor.",
   "Enter a name.": "Digite um nome.",
   "Use at least 2 characters.": "Use pelo menos 2 caracteres.",
+  "Use at least one visible character.": "Use pelo menos um caractere visível.",
   "Use 1 to 80 characters.": "Use de 1 a 80 caracteres.",
   "Use at most 30 characters.": "Use no máximo 30 caracteres.",
   "Use at most 40 characters.": "Use no máximo 40 caracteres.",
